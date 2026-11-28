@@ -3,6 +3,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import 'booking_form_validator.dart';
+import 'booking_storage_resolver.dart';
 import 'booking_widgets.dart';
 import 'booking_experience.dart';
 
@@ -642,10 +643,10 @@ class BookingSecureEvidenceViewer {
     String? errorMsg;
     try {
       if (storagePath.isNotEmpty) {
-        final ref = FirebaseStorage.instance.ref(storagePath);
+        final ref = BookingStorageResolver.refFor(storagePath);
         bytes = await ref.getData(10 * 1024 * 1024);
       } else if (fileUrl.isNotEmpty) {
-        final ref = FirebaseStorage.instance.refFromURL(fileUrl);
+        final ref = BookingStorageResolver.refFor(fileUrl);
         bytes = await ref.getData(10 * 1024 * 1024);
       }
     } on FirebaseException catch (e) {

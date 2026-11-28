@@ -160,12 +160,14 @@ class BookingMediaService {
   }
 
   static String videoUrl(String bucket, String path) {
-    var project = bucket.replaceFirst(
-        RegExp(r'\.(firebasestorage\.app|appspot\.com)$'), '');
+    var project = '';
+    try {
+      project = Firebase.app().options.projectId;
+    } catch (_) {}
     if (project.isEmpty) {
-      try {
-        project = Firebase.app().options.projectId;
-      } catch (_) {}
+      project = bucket
+          .replaceFirst(RegExp(r'\.(firebasestorage\.app|appspot\.com)$'), '')
+          .replaceFirst(RegExp(r'-media-canary$'), '');
     }
     final id = path.split('/').last.split('.').first;
     final base = emulatorHost == null

@@ -15,8 +15,8 @@ import 'dart:io';
 import 'booking_filters.dart';
 import 'booking_pricing_draft.dart';
 import 'package:flutter/material.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:video_player/video_player.dart';
+import 'booking_storage_resolver.dart';
 import 'booking_video_resolver.dart';
 
 bool isBookingVideoPath(String path) {
@@ -85,7 +85,7 @@ class _BookingMediaGalleryState extends State<BookingMediaGallery> {
         path.startsWith('booking_media_v3/') ||
         path.startsWith('booking_media/')) return BookingMediaImage(url: path);
     return FutureBuilder(
-        future: FirebaseStorage.instance.ref(path).getData(10 * 1024 * 1024),
+        future: BookingStorageResolver.refFor(path).getData(10 * 1024 * 1024),
         builder: (context, s) {
           if (s.hasError) return const Center(child: Text('تعذر تحميل الصورة'));
           if (!s.hasData)

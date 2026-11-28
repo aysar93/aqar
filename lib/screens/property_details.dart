@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import '../utils/property_default_images.dart';
 import '../widgets/media_image.dart';
 import '../services/trusted_inbox.dart';
 import '../core/data/shared_stream.dart';
@@ -1168,22 +1169,18 @@ class _PropertyDetailsState extends State<PropertyDetails> {
                 itemCount: widget.images.isEmpty ? 1 : widget.images.length,
                 pageController: PageController(initialPage: initialIndex),
                 builder: (context, index) {
+                  final galleryUrl = widget.images.isEmpty
+                      ? PropertyDefaultImages.resolveDisplayImage(
+                          images: widget.images,
+                          imageUrl: widget.imageUrl,
+                          propertyType: widget.propertyType,
+                        )
+                      : widget.images[index].toString();
                   return PhotoViewGalleryPageOptions(
-                    imageProvider: (widget.images.isEmpty
-                                ? widget.imageUrl
-                                : widget.images[index])
-                            .toString()
-                            .startsWith('assets/')
-                        ? AssetImage(
-                            widget.images.isEmpty
-                                ? widget.imageUrl
-                                : widget.images[index],
-                          )
-                        : CachedNetworkImageProvider(
-                            widget.images.isEmpty
-                                ? widget.imageUrl
-                                : widget.images[index],
-                          ) as ImageProvider,
+                    imageProvider: galleryUrl.startsWith('assets/')
+                        ? AssetImage(galleryUrl)
+                        : CachedNetworkImageProvider(galleryUrl)
+                            as ImageProvider,
                     minScale: PhotoViewComputedScale.contained,
                     maxScale: PhotoViewComputedScale.covered * 3,
                   );
@@ -2304,8 +2301,14 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
         thumbnailUrl: effectiveVideoThumb,
       ));
     } else {
-      mediaSlides
-          .add(_PropertyMediaSlide.photo(url: widget.imageUrl, photoIndex: 0));
+      mediaSlides.add(_PropertyMediaSlide.photo(
+        url: PropertyDefaultImages.resolveDisplayImage(
+          images: widget.images,
+          imageUrl: widget.imageUrl,
+          propertyType: widget.propertyType,
+        ),
+        photoIndex: 0,
+      ));
     }
 
     return Scaffold(
@@ -2464,10 +2467,13 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                             ),
                           ),
                           child: IconButton(
-                            icon: Icon(
-                              Icons.arrow_forward_ios_rounded,
-                              color: Colors.white,
-                              size: AqarSizes.detailsTopIcon(context),
+                            icon: Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Icon(
+                                Icons.arrow_back_ios_new_rounded,
+                                color: Colors.white,
+                                size: AqarSizes.detailsTopIcon(context),
+                              ),
                             ),
                             onPressed: () {
                               Navigator.pop(context);
@@ -2578,8 +2584,8 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                   right: 12,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(
-                      minWidth: 124,
-                      maxWidth: 192,
+                      minWidth: 92,
+                      maxWidth: 156,
                     ),
                     child: Container(
                       decoration: BoxDecoration(
@@ -2589,160 +2595,165 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                           color: Colors.white.withValues(alpha: 0.15),
                         ),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // =========================
-                          // السعر
-                          // =========================
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 5,
+                      child: Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // =========================
+                            // السعر
+                            // =========================
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 5,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                textDirection: TextDirection.rtl,
+                                children: [
+                                  const Icon(
+                                    Icons.payments_rounded,
+                                    color: Color(0xffC5A16B),
+                                    size: 13,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerRight,
+                                          child: Text(
+                                            widget.price,
+                                            textAlign: TextAlign.right,
+                                            textDirection: TextDirection.rtl,
+                                            maxLines: 1,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12.0,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.negotiable) ...[
+                                          const SizedBox(height: 2),
+                                          const Text(
+                                            "قابل للتفاوض",
+                                            textAlign: TextAlign.right,
+                                            style: TextStyle(
+                                              color: Color(0xffC5A16B),
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              textDirection: TextDirection.rtl,
-                              children: [
-                                const Icon(
-                                  Icons.payments_rounded,
-                                  color: Color(0xffC5A16B),
-                                  size: 13,
-                                ),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+
+                            const Divider(height: 1, color: Colors.white24),
+
+                            // =========================
+                            // حالة التوفر
+                            // =========================
+                            StreamBuilder<
+                                DocumentSnapshot<Map<String, dynamic>>>(
+                              stream: _liveProperty,
+                              builder: (context, snapshot) {
+                                final data = snapshot.data?.data();
+
+                                final status =
+                                    (data?['status'] ?? 'approved').toString();
+
+                                final availabilityStatus =
+                                    (data?['availabilityStatus'] ??
+                                            widget.availabilityStatus)
+                                        .toString();
+
+                                late final IconData statusIcon;
+                                late final Color statusColor;
+                                late final String statusText;
+
+                                if (status == 'rejected') {
+                                  statusIcon = Icons.cancel_rounded;
+                                  statusColor = const Color(0xFFE35D5D);
+                                  statusText = 'مرفوض';
+                                } else if (status == 'pending') {
+                                  statusIcon = Icons.hourglass_top_rounded;
+                                  statusColor = const Color(0xFFF4B042);
+                                  statusText = 'قيد المراجعة';
+                                } else {
+                                  switch (availabilityStatus) {
+                                    case 'reserved':
+                                      statusIcon = Icons.schedule_rounded;
+                                      statusColor = const Color(0xFFF4B042);
+                                      statusText = 'محجوز';
+                                      break;
+
+                                    case 'sold':
+                                      statusIcon = Icons.gpp_bad_rounded;
+                                      statusColor = const Color(0xFFE35D5D);
+                                      statusText = 'تم البيع';
+                                      break;
+
+                                    case 'rented':
+                                      statusIcon = Icons.key_rounded;
+                                      statusColor = const Color(0xFF64B5F6);
+                                      statusText = 'تم التأجير';
+                                      break;
+
+                                    case 'available':
+                                    default:
+                                      statusIcon = Icons.verified_rounded;
+                                      statusColor = const Color(0xFF35C76F);
+                                      statusText = 'متوفر';
+                                      break;
+                                  }
+                                }
+
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 5,
+                                  ),
+                                  child: Row(
                                     mainAxisSize: MainAxisSize.min,
+                                    textDirection: TextDirection.rtl,
                                     children: [
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerRight,
+                                      Icon(
+                                        statusIcon,
+                                        color: statusColor,
+                                        size: 13,
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Flexible(
                                         child: Text(
-                                          widget.price,
+                                          statusText,
                                           textAlign: TextAlign.right,
-                                          textDirection: TextDirection.rtl,
                                           maxLines: 1,
-                                          style: const TextStyle(
-                                            color: Colors.white,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: statusColor,
+                                            fontSize: 10.5,
                                             fontWeight: FontWeight.bold,
-                                            fontSize: 12.0,
                                           ),
                                         ),
                                       ),
-                                      if (widget.negotiable) ...[
-                                        const SizedBox(height: 2),
-                                        const Text(
-                                          "قابل للتفاوض",
-                                          textAlign: TextAlign.right,
-                                          style: TextStyle(
-                                            color: Color(0xffC5A16B),
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
                                     ],
                                   ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
-                          ),
-
-                          const Divider(height: 1, color: Colors.white24),
-
-                          // =========================
-                          // حالة التوفر
-                          // =========================
-                          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                            stream: _liveProperty,
-                            builder: (context, snapshot) {
-                              final data = snapshot.data?.data();
-
-                              final status =
-                                  (data?['status'] ?? 'approved').toString();
-
-                              final availabilityStatus =
-                                  (data?['availabilityStatus'] ??
-                                          widget.availabilityStatus)
-                                      .toString();
-
-                              late final IconData statusIcon;
-                              late final Color statusColor;
-                              late final String statusText;
-
-                              if (status == 'rejected') {
-                                statusIcon = Icons.cancel_rounded;
-                                statusColor = const Color(0xFFE35D5D);
-                                statusText = 'مرفوض';
-                              } else if (status == 'pending') {
-                                statusIcon = Icons.hourglass_top_rounded;
-                                statusColor = const Color(0xFFF4B042);
-                                statusText = 'قيد المراجعة';
-                              } else {
-                                switch (availabilityStatus) {
-                                  case 'reserved':
-                                    statusIcon = Icons.schedule_rounded;
-                                    statusColor = const Color(0xFFF4B042);
-                                    statusText = 'محجوز';
-                                    break;
-
-                                  case 'sold':
-                                    statusIcon = Icons.gpp_bad_rounded;
-                                    statusColor = const Color(0xFFE35D5D);
-                                    statusText = 'تم البيع';
-                                    break;
-
-                                  case 'rented':
-                                    statusIcon = Icons.key_rounded;
-                                    statusColor = const Color(0xFF64B5F6);
-                                    statusText = 'تم التأجير';
-                                    break;
-
-                                  case 'available':
-                                  default:
-                                    statusIcon = Icons.verified_rounded;
-                                    statusColor = const Color(0xFF35C76F);
-                                    statusText = 'متوفر';
-                                    break;
-                                }
-                              }
-
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 5,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  textDirection: TextDirection.rtl,
-                                  children: [
-                                    Icon(
-                                      statusIcon,
-                                      color: statusColor,
-                                      size: 13,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        statusText,
-                                        textAlign: TextAlign.right,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: statusColor,
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),

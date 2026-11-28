@@ -82,7 +82,7 @@ class _BookingSearchScreenState extends State<BookingSearchScreen> {
     {'id': 'airConditioning', 'label': 'تكييف', 'icon': Icons.ac_unit},
     {'id': 'kitchen', 'label': 'مطبخ مجهز', 'icon': Icons.kitchen},
     {'id': 'playground', 'label': 'ألعاب أطفال', 'icon': Icons.child_care},
-    {'id': 'bbq', 'label': 'مكان شواء', 'icon': Icons.outdoor_grill},
+    {'id': 'grill', 'label': 'شواية', 'icon': Icons.outdoor_grill},
     {'id': 'accessible', 'label': 'سهولة الوصول', 'icon': Icons.accessible},
   ];
 

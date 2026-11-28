@@ -2,7 +2,7 @@
 const {onRequest} = require('firebase-functions/v2/https');
 const {getAuth} = require('firebase-admin/auth');
 const {getFirestore} = require('firebase-admin/firestore');
-const {getStorage} = require('firebase-admin/storage');
+const {bookingStorageBucket} = require('./booking_storage_bucket');
 const {createHash} = require('node:crypto');
 const CHUNK = 4 * 1024 * 1024;
 async function identity(req) {
@@ -51,7 +51,7 @@ exports.bookingMediaContent = onRequest({cors:true, timeoutSeconds:120, memory:'
   try {
     const u = await identity(req), c = await context(req.query.mediaId, req.query.path);
     if (!canRead(c,u)) return res.status(403).end();
-    const file = getStorage().bucket().file(c.m.path), [meta] = await file.getMetadata();
+    const file = bookingStorageBucket().file(c.m.path), [meta] = await file.getMetadata();
     if (meta.contentType !== c.m.type || (c.m.schemaVersion === 3 && String(meta.generation) !== c.m.generation)) return res.status(403).end();
     const size = Number(meta.size); let start=0, end=size-1;
     if (req.get('range')) {
@@ -79,7 +79,7 @@ exports.uploadBookingVideoChunk = onRequest({cors:true, timeoutSeconds:120, memo
     if(!canUpload(c,u)) return res.status(403).end();
     const count=Math.ceil(c.m.size/CHUNK), bytes=req.rawBody;
     if(!Number.isInteger(index) || index<0 || index>=count || !bytes || bytes.length!==Math.min(CHUNK,c.m.size-index*CHUNK)) return res.status(400).end();
-    const file=getStorage().bucket().file(`_booking_upload_parts/${id}/${index}`), digest=createHash('sha256').update(bytes).digest('hex');
+    const file=bookingStorageBucket().file(`_booking_upload_parts/${id}/${index}`), digest=createHash('sha256').update(bytes).digest('hex');
     try {await file.save(bytes,{resumable:false,preconditionOpts:{ifGenerationMatch:0},metadata:{metadata:{sha256:digest},cacheControl:'private, no-store'}});}
     catch(e) {if(e.code!==412) throw e; const [meta]=await file.getMetadata(); if(meta.metadata?.sha256!==digest) return res.status(409).end();}
     if(!canUpload(await context(id),await identity(req))) return res.status(403).end();

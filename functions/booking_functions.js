@@ -2,7 +2,7 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onDocumentWritten} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
-const {getStorage} = require('firebase-admin/storage');
+const {bookingStorageBucket} = require('./booking_storage_bucket');
 const {createHash, randomBytes} = require('node:crypto');
 const {overlaps, blocks, money, venueDeposit, pricingConfig, quote, cancellationPolicy, refund, ownerSettlement, refundSettlement, resolveBookingRecipients, validateGuestInput} = require('./booking_policy');
 const db = getFirestore();
@@ -22,7 +22,7 @@ exports.discardInvalidBookingReceipt = onCall({memory:'512MiB',timeoutSeconds:12
   if(!path.startsWith(`booking_receipts/${bookingId}/${u.uid}/`) || !/\/[0-9]+\.jpg$/.test(path)) fail('إيصال غير صالح');
   const b=(await db.doc(`bookings/${bookingId}`).get()).data();
   if(!b || b.customerId!==u.uid || b.receiptPath===path) fail('لا يمكن إزالة إيصال مرتبط أو غير مملوك');
-  const file=getStorage().bucket().file(path);
+  const file=bookingStorageBucket().file(path);
   let meta;
   try { [meta]=await file.getMetadata(); } catch(e) { if(e.code===404) return {ok:true,alreadyAbsent:true}; throw e; }
   // Only malformed, unsubmitted files qualify. Valid receipts remain immutable.
@@ -241,7 +241,7 @@ exports.issueBookingCheckInCode = onCall(async r=>{
 exports.submitBookingOwnershipProof = onCall(async r=>{
   const u=await actor(r), venueId=id(r.data.venueId), path=text(r.data.path,512);
   if(!path.startsWith(`booking_ownership_documents/${venueId}/${u.uid}/`) || !/\/[A-Za-z0-9_-]+\.(jpg|png|pdf)$/.test(path)) fail('ملف غير صالح');
-  const [meta]=await getStorage().bucket().file(path).getMetadata();
+  const [meta]=await bookingStorageBucket().file(path).getMetadata();
   if(!['image/jpeg','image/png','application/pdf'].includes(meta.contentType) || Number(meta.size)<=0 || Number(meta.size)>10*1024*1024) fail('ملف غير صالح');
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), v=(await tx.get(db.doc(`booking_venues/${venueId}`))).data();
@@ -253,7 +253,7 @@ exports.submitBookingOwnershipProof = onCall(async r=>{
 exports.submitBookingMedia = onCall(async r=>{
   const u=await actor(r), venueId=id(r.data.venueId), path=text(r.data.path,512);
   if(!path.startsWith(`booking_media/${venueId}/${u.uid}/`) || !/\/[A-Za-z0-9_-]+\.(jpg|png|mp4)$/.test(path)) fail('ملف غير صالح');
-  const [meta]=await getStorage().bucket().file(path).getMetadata();
+  const [meta]=await bookingStorageBucket().file(path).getMetadata();
   const max=meta.contentType==='video/mp4'?50*1024*1024:10*1024*1024;
   if(!['image/jpeg','image/png','video/mp4'].includes(meta.contentType) || Number(meta.size)<=0 || Number(meta.size)>max) fail('حجم أو نوع ملف غير صالح');
   const filename=path.split('/').pop(), ref=db.doc(`booking_media_reviews/${venueId}_${filename}`);
@@ -290,8 +290,11 @@ exports.reviewBookingOwnershipProof = onCall(async r=>{
 
 exports.approveBookingVenue = onCall(async r => {
   const venueId = id(r.data.venueId);
+  const shouldPublish = r.data.publish !== false;
   const overrideReason = r.data.overrideReason ? text(r.data.overrideReason, 1000) : null;
-  const reason = r.data.reason ? text(r.data.reason, 1000) : 'اعتماد إداري وتفعيل نشر المكان';
+  const reason = r.data.reason
+    ? text(r.data.reason, 1000)
+    : (shouldPublish ? 'اعتماد إداري وتفعيل نشر المكان' : 'اعتماد إداري للمكان دون نشر فوري');
   const venueRef = db.doc(`booking_venues/${venueId}`);
   const proofRef = db.doc(`booking_ownership_proofs/${venueId}`);
 
@@ -303,8 +306,8 @@ exports.approveBookingVenue = onCall(async r => {
     const v = vSnap.data();
     if (v.ownerId === u.uid) fail('مراجعة إدارية مستقلة مطلوبة؛ لا يمكن للمالك اعتماد مكانه بنفسه');
 
-    if (v.verificationStatus === 'verified' && v.active === true && !overrideReason) {
-      fail('المكان معتمد ومفعل مسبقاً؛ يلزم ذكر سبب إعادة الاعتماد (overrideReason)');
+    if (v.verificationStatus === 'verified' && v.active === shouldPublish && !overrideReason) {
+      fail('المكان في نفس الحالة المطلوبة مسبقاً؛ يلزم ذكر سبب إعادة الاعتماد (overrideReason)');
     }
 
     const proofSnap = await tx.get(proofRef);
@@ -330,7 +333,7 @@ exports.approveBookingVenue = onCall(async r => {
 
     tx.update(venueRef, {
       verificationStatus: 'verified',
-      active: true,
+      active: shouldPublish,
       reviewedBy: u.uid,
       reviewedAt: FieldValue.serverTimestamp(),
       verifiedBy: u.uid,
@@ -342,18 +345,18 @@ exports.approveBookingVenue = onCall(async r => {
     tx.create(db.collection('booking_venue_audit').doc(), {
       venueId,
       actorUid: u.uid,
-      action: 'approveVenue',
+      action: shouldPublish ? 'approveVenue' : 'approveVenueOnly',
       before: previousStatus,
       after: {
         verificationStatus: 'verified',
-        active: true,
+        active: shouldPublish,
       },
       reason,
       overrideReason,
       createdAt: FieldValue.serverTimestamp(),
     });
   });
-  return { ok: true, venueId };
+  return { ok: true, venueId, active: shouldPublish };
 });
 
 exports.setBookingVenueActive = onCall(async r => {
@@ -368,7 +371,7 @@ exports.setBookingVenueActive = onCall(async r => {
     const vSnap = await tx.get(venueRef);
     if (!vSnap.exists) fail('المكان غير موجود');
     const v = vSnap.data();
-    if (active && ['pending', 'rejected'].includes(v.verificationStatus)) {
+    if (active && ['pending', 'rejected', 'needs_revision'].includes(v.verificationStatus || 'pending')) {
       fail('وثّق الملكية قبل تفعيل نشر المكان');
     }
 
@@ -389,6 +392,90 @@ exports.setBookingVenueActive = onCall(async r => {
     });
   });
   return { ok: true, venueId, active };
+});
+
+exports.rejectBookingVenue = onCall(async r => {
+  const venueId = id(r.data.venueId);
+  const reason = text(r.data.reason, 1000);
+  if (!reason) fail('سبب الرفض مطلوب');
+  const venueRef = db.doc(`booking_venues/${venueId}`);
+
+  await db.runTransaction(async tx => {
+    const u = await actor(r, tx);
+    if (u.isAdmin !== true) throw new HttpsError('permission-denied', 'للإدارة فقط');
+    const vSnap = await tx.get(venueRef);
+    if (!vSnap.exists) fail('المكان غير موجود');
+    const v = vSnap.data();
+
+    tx.update(venueRef, {
+      verificationStatus: 'rejected',
+      rejectReason: reason,
+      active: false,
+      reviewedBy: u.uid,
+      reviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      bookingRevision: FieldValue.increment(1),
+    });
+
+    tx.create(db.collection('booking_venue_audit').doc(), {
+      venueId,
+      actorUid: u.uid,
+      action: 'rejectVenue',
+      before: {
+        verificationStatus: v.verificationStatus || null,
+        active: v.active === true,
+      },
+      after: {
+        verificationStatus: 'rejected',
+        active: false,
+      },
+      reason,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true, venueId, verificationStatus: 'rejected', active: false };
+});
+
+exports.returnBookingVenueForRevision = onCall(async r => {
+  const venueId = id(r.data.venueId);
+  const reason = text(r.data.reason, 1000);
+  if (!reason) fail('سبب الإعادة للتعديل مطلوب');
+  const venueRef = db.doc(`booking_venues/${venueId}`);
+
+  await db.runTransaction(async tx => {
+    const u = await actor(r, tx);
+    if (u.isAdmin !== true) throw new HttpsError('permission-denied', 'للإدارة فقط');
+    const vSnap = await tx.get(venueRef);
+    if (!vSnap.exists) fail('المكان غير موجود');
+    const v = vSnap.data();
+
+    tx.update(venueRef, {
+      verificationStatus: 'needs_revision',
+      revisionReason: reason,
+      active: false,
+      reviewedBy: u.uid,
+      reviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      bookingRevision: FieldValue.increment(1),
+    });
+
+    tx.create(db.collection('booking_venue_audit').doc(), {
+      venueId,
+      actorUid: u.uid,
+      action: 'returnVenueForRevision',
+      before: {
+        verificationStatus: v.verificationStatus || null,
+        active: v.active === true,
+      },
+      after: {
+        verificationStatus: 'needs_revision',
+        active: false,
+      },
+      reason,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true, venueId, verificationStatus: 'needs_revision', active: false };
 });
 
 exports.setPlatformBookingKillSwitch = onCall(async r => {
@@ -762,7 +849,10 @@ exports.saveBookingVenue = onCall(async r => {
   const ownerId = id(d.ownerId), owner = (await db.doc(`users/${ownerId}`).get()).data();
   if (!owner || owner.isBlocked) fail('حساب المالك غير متاح');
   const ownerDetails = person(owner);
-  const pricing = policy(()=>pricingConfig(d));
+  // Admin-only deposit enforcement
+  const requestedDeposit = (u.isAdmin === true && (d.deposit ?? d.pricing?.deposit) != null) ? (d.deposit ?? d.pricing?.deposit) : undefined;
+  const initialDeposit = requestedDeposit !== undefined ? policy(() => venueDeposit({ ...d, deposit: requestedDeposit })) : 50000;
+  const pricing = policy(()=>pricingConfig({ ...d, deposit: initialDeposit }));
   const cancellation = policy(()=>cancellationPolicy(d.cancellationPolicy));
   const basePrice = pricing.pricingMode==='shifts' ? pricing.shifts[0].price : pricing.pricingMode==='hourly' ? pricing.hourlyPrice : d.price;
   const geo={};
@@ -770,9 +860,6 @@ exports.saveBookingVenue = onCall(async r => {
     if(typeof d.latitude!=='number' || !Number.isFinite(d.latitude) || d.latitude < -90 || d.latitude > 90 || typeof d.longitude!=='number' || !Number.isFinite(d.longitude) || d.longitude < -180 || d.longitude > 180) fail('إحداثيات غير صالحة');
     Object.assign(geo,{latitude:d.latitude,longitude:d.longitude});
   }
-  // Admin-only deposit enforcement
-  const requestedDeposit = (u.isAdmin === true && (d.deposit ?? d.pricing?.deposit) != null) ? (d.deposit ?? d.pricing?.deposit) : undefined;
-  const initialDeposit = requestedDeposit !== undefined ? policy(() => venueDeposit({ ...d, deposit: requestedDeposit })) : 50000;
   if (!['chalet','farm','hall','other'].includes(d.category)) fail('نوع المكان غير صالح');
   const ref = d.id ? db.doc(`booking_venues/${id(d.id)}`) : db.collection('booking_venues').doc();
   await db.runTransaction(async tx => {
@@ -862,7 +949,7 @@ exports.actOnBooking = onCall({memory:'512MiB',timeoutSeconds:120},async r => {
   if (d.action === 'submitPayment') {
     const path = text(d.receiptPath,512);
     if (!path.startsWith(`booking_receipts/${ref.id}/${u.uid}/`) || !/\/[0-9]+\.jpg$/.test(path)) fail('إيصال غير صالح');
-    const file=getStorage().bucket().file(path), [meta] = await file.getMetadata();
+    const file=bookingStorageBucket().file(path), [meta] = await file.getMetadata();
     if (!await validReceiptFile(file,meta)) fail('إيصال غير صالح أو رفع غير مكتمل');
     receipt = path;
   }

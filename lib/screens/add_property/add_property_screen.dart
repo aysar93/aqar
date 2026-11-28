@@ -7,7 +7,6 @@ import '../../analytics/services/app_activity_service.dart';
 
 import '../../models/add_property_data.dart';
 import '../../services/media_store.dart';
-import '../../utils/property_default_images.dart';
 import '../../reels/services/reel_service.dart';
 
 import 'step1_ad_type.dart';
@@ -557,12 +556,6 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
             imageUrls.add(url);
           }
         }
-      }
-
-      if (imageUrls.isEmpty) {
-        imageUrls.add(
-          PropertyDefaultImages.getImage(property.propertyType),
-        );
       }
 
       property.imageUrls = imageUrls;

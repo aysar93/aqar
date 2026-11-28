@@ -219,51 +219,12 @@ class BookingBrowseContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (featuredPreview)
         const Padding(
             padding: EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: Text('المميزة — بيانات معاينة محلية فقط',
                 style: TextStyle(fontSize: 12))),
-      if (onRefresh != null)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              const Spacer(),
-              TextButton.icon(
-                onPressed: refreshing ? null : onRefresh,
-                icon: refreshing
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: bookingGold,
-                        ),
-                      )
-                    : Icon(Icons.refresh_rounded,
-                        size: 18, color: dark ? bookingGold : bookingNavy),
-                label: Text(
-                  refreshing ? 'جارٍ التحديث…' : 'تحديث',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: dark ? bookingGold : bookingNavy,
-                  ),
-                ),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-            ],
-          ),
-        ),
       section(context, 'المميزة', featuredVenues,
           'لا توجد أماكن ذات تمييز معتمد حاليًا.',
           subtitle: 'أماكن مختارة بعناية'),
