@@ -1,13 +1,29 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
-import '../../booking_widgets.dart' show bookingMoney, isBookingVenueFeatured, getBookingFeaturedStatus, BookingFeaturedStatus;
+import '../../booking_filters.dart' show bookingAmenities;
+import '../../booking_media_image.dart';
+import '../../booking_widgets.dart'
+    show
+        bookingMoney,
+        isBookingVenueFeatured,
+        getBookingFeaturedStatus,
+        BookingFeaturedStatus,
+        BookingMediaGallery,
+        isBookingVideoPath;
 import '../../booking_screen.dart' show bookingCall;
 
 class BookingAdminVenuesTab extends StatefulWidget {
   final Stream<QuerySnapshot<Map<String, dynamic>>>? venuesStream;
+  final List<Map<String, dynamic>>? testVenues;
+  final Future<dynamic> Function(String name, Map<String, dynamic> data)? callHook;
 
-  const BookingAdminVenuesTab({super.key, this.venuesStream});
+  const BookingAdminVenuesTab({
+    super.key,
+    this.venuesStream,
+    this.testVenues,
+    this.callHook,
+  });
 
   @override
   State<BookingAdminVenuesTab> createState() => _BookingAdminVenuesTabState();
@@ -33,6 +49,10 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
   Widget build(BuildContext context) {
     super.build(context);
     final dark = BookingAdminTheme.isDark(context);
+
+    if (widget.testVenues != null) {
+      return _buildBody(context, widget.testVenues!);
+    }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: widget.venuesStream ??
@@ -65,6 +85,13 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
           return map;
         }).toList();
 
+        return _buildBody(context, rawDocs);
+      },
+    );
+  }
+
+  Widget _buildBody(BuildContext context, List<Map<String, dynamic>> rawDocs) {
+
         final cleanDocs =
             BookingAdminDataSanitizer.prepareCleanVenuesList(rawDocs);
 
@@ -91,12 +118,11 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
             return active &&
                 (verification == 'verified' || verification == 'approved');
           } else if (_filterMode == 'pending') {
-            return verification == 'pending' ||
-                (verification != 'verified' &&
-                    verification != 'approved' &&
-                    !active);
+            return verification == 'pending';
           } else if (_filterMode == 'needs_revision') {
             return verification == 'needs_revision';
+          } else if (_filterMode == 'rejected') {
+            return verification == 'rejected';
           } else if (_filterMode == 'inactive') {
             return !active;
           }
@@ -108,13 +134,16 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
           final v = (data['verificationStatus'] ?? 'pending')
               .toString()
               .toLowerCase();
-          final active = data['active'] == true;
-          return v == 'pending' ||
-              (v != 'verified' && v != 'approved' && !active);
+          return v == 'pending';
         }).length;
 
-        final publishedCount =
-            cleanDocs.where((data) => data['active'] == true).length;
+        final publishedCount = cleanDocs.where((data) {
+          final v = (data['verificationStatus'] ?? 'pending')
+              .toString()
+              .toLowerCase();
+          return data['active'] == true &&
+              (v == 'verified' || v == 'approved');
+        }).length;
 
         return Column(
           children: [
@@ -200,8 +229,6 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
             ),
           ],
         );
-      },
-    );
   }
 
   Widget _buildSearchAndFilters({
@@ -276,6 +303,7 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
                   highlight: pendingCount > 0,
                 ),
                 _chip('بحاجة لتعديل المالك', 'needs_revision'),
+                _chip('مرفوضة', 'rejected'),
                 _chip('معطلة / متوقفة', 'inactive'),
               ],
             ),
@@ -350,21 +378,20 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
                         border: Border.all(
                             color: BookingAdminTheme.border(context)),
                       ),
-                      child: mediaPaths.isNotEmpty
+                      child: mediaPaths.isNotEmpty &&
+                              !isBookingVideoPath(mediaPaths.first.toString())
                           ? ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.network(
-                                mediaPaths.first.toString(),
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Icon(
-                                  Icons.villa_outlined,
-                                  color: BookingAdminTheme.icon(context),
-                                  size: 28,
-                                ),
+                              child: BookingMediaImage(
+                                url: mediaPaths.first.toString(),
+                                width: 68,
+                                height: 68,
                               ),
                             )
                           : Icon(
-                              Icons.villa_outlined,
+                              mediaPaths.isNotEmpty
+                                  ? Icons.play_circle_outline_rounded
+                                  : Icons.villa_outlined,
                               color: BookingAdminTheme.icon(context),
                               size: 28,
                             ),
@@ -393,16 +420,27 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
                               ),
                               const SizedBox(width: 6),
                               BookingAdminStatusBadge(
-                                status: active
+                                status: active &&
+                                        (verification == 'verified' ||
+                                            verification == 'approved')
                                     ? 'approved'
                                     : (verification == 'needs_revision'
                                         ? 'needs_revision'
-                                        : 'pending'),
-                                label: active
+                                        : (verification == 'rejected'
+                                            ? 'rejected'
+                                            : 'pending')),
+                                label: active &&
+                                        (verification == 'verified' ||
+                                            verification == 'approved')
                                     ? 'منشور'
-                                    : (verification == 'needs_revision'
-                                        ? 'بحاجة لتعديل المالك'
-                                        : 'بانتظار الاعتماد'),
+                                    : (verification == 'verified' ||
+                                            verification == 'approved')
+                                        ? 'معتمد (غير منشور)'
+                                        : (verification == 'needs_revision'
+                                            ? 'بحاجة لتعديل المالك'
+                                            : (verification == 'rejected'
+                                                ? 'مرفوض'
+                                                : 'بانتظار الاعتماد')),
                               ),
                               if (getBookingFeaturedStatus(v) == BookingFeaturedStatus.legacyNeedsDate) ...[
                                 const SizedBox(width: 6),
@@ -550,8 +588,11 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) =>
-          _VenueInspectionSheet(venueId: venueId, initialData: v),
+      builder: (context) => _VenueInspectionSheet(
+        venueId: venueId,
+        initialData: v,
+        callHook: widget.callHook,
+      ),
     );
   }
 
@@ -573,9 +614,13 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
 class _VenueInspectionSheet extends StatefulWidget {
   final String venueId;
   final Map<String, dynamic> initialData;
+  final Future<dynamic> Function(String name, Map<String, dynamic> data)? callHook;
 
-  const _VenueInspectionSheet(
-      {required this.venueId, required this.initialData});
+  const _VenueInspectionSheet({
+    required this.venueId,
+    required this.initialData,
+    this.callHook,
+  });
 
   @override
   State<_VenueInspectionSheet> createState() => _VenueInspectionSheetState();
@@ -584,28 +629,30 @@ class _VenueInspectionSheet extends StatefulWidget {
 class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
   bool _busy = false;
 
+  Future<dynamic> _call(String name, Map<String, dynamic> data) =>
+      (widget.callHook ?? bookingCall)(name, data);
+
   @override
   Widget build(BuildContext context) {
     final dark = BookingAdminTheme.isDark(context);
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('booking_venues')
-          .doc(widget.venueId)
-          .snapshots(),
-      builder: (context, snapshot) {
-        final rawData = snapshot.data?.data() ?? widget.initialData;
-        final data = BookingAdminDataSanitizer.sanitizeVenueMap({
-          ...widget.initialData,
-          ...rawData,
-        });
-        final active = data['active'] == true;
-        final verification =
-            (data['verificationStatus'] ?? 'pending').toString();
-        final media = (data['mediaPaths'] as List?) ?? [];
-        final videoUrl = data['videoUrl']?.toString();
+    Widget buildSheet(Map<String, dynamic> rawData) {
+      final data = BookingAdminDataSanitizer.sanitizeVenueMap({
+        ...widget.initialData,
+        ...rawData,
+      });
+      final active = data['active'] == true;
+      final verification =
+          (data['verificationStatus'] ?? 'pending').toString();
+      final isVerified =
+          verification == 'verified' || verification == 'approved';
+      final media = (data['mediaPaths'] as List?) ?? [];
+      final videoUrl = data['videoUrl']?.toString();
+      final amenitiesList = (data['amenities'] as List? ?? [])
+          .map((e) => bookingAmenities[e.toString()] ?? e.toString())
+          .toList();
 
-        return Container(
+      return Container(
           height: MediaQuery.of(context).size.height * 0.90,
           decoration: BoxDecoration(
             color: dark ? BookingAdminTheme.bgPrimary : const Color(0xFFF8FAFC),
@@ -669,8 +716,16 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                     ),
                     const SizedBox(width: 8),
                     BookingAdminStatusBadge(
-                      status: active ? 'approved' : verification,
-                      label: active ? 'منشور للعامة' : 'معلق / غير منشور',
+                      status: active && isVerified ? 'approved' : verification,
+                      label: active && isVerified
+                          ? 'منشور للعامة'
+                          : (isVerified
+                              ? 'معتمد (غير منشور)'
+                              : (verification == 'needs_revision'
+                                  ? 'بحاجة لتعديل المالك'
+                                  : (verification == 'rejected'
+                                      ? 'مرفوض'
+                                      : 'بانتظار الاعتماد'))),
                     ),
                   ],
                 ),
@@ -700,52 +755,88 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                           scrollDirection: Axis.horizontal,
                           children: [
                             for (final img in media)
-                              Container(
-                                width: 110,
-                                margin: const EdgeInsets.only(left: 8),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                      color: BookingAdminTheme.border(context)),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: Image.network(
-                                    img.toString(),
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Center(
-                                      child: Icon(Icons.broken_image_outlined,
-                                          color:
-                                              BookingAdminTheme.icon(context)),
+                              if (isBookingVideoPath(img.toString()))
+                                InkWell(
+                                  onTap: () => _openMediaPreview(
+                                      context, img.toString()),
+                                  child: Container(
+                                    width: 110,
+                                    margin: const EdgeInsets.only(left: 8),
+                                    decoration: BoxDecoration(
+                                      color: BookingAdminTheme.surfaceSecondary(
+                                          context),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                          color: BookingAdminTheme.gold),
+                                    ),
+                                    child: const Center(
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.play_circle_fill_rounded,
+                                              color: BookingAdminTheme.gold,
+                                              size: 36),
+                                          SizedBox(height: 4),
+                                          Text('معاينة الفيديو',
+                                              style: TextStyle(
+                                                  color: BookingAdminTheme.gold,
+                                                  fontSize: 11,
+                                                  fontFamily: 'Cairo')),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Container(
+                                  width: 110,
+                                  margin: const EdgeInsets.only(left: 8),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color:
+                                            BookingAdminTheme.border(context)),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: BookingMediaImage(
+                                      url: img.toString(),
+                                      width: 110,
+                                      height: 110,
                                     ),
                                   ),
                                 ),
-                              ),
                             if (videoUrl != null && videoUrl.isNotEmpty)
-                              Container(
-                                width: 110,
-                                margin: const EdgeInsets.only(left: 8),
-                                decoration: BoxDecoration(
-                                  color: BookingAdminTheme.surfaceSecondary(
-                                      context),
-                                  borderRadius: BorderRadius.circular(12),
-                                  border:
-                                      Border.all(color: BookingAdminTheme.gold),
-                                ),
-                                child: const Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(Icons.play_circle_fill_rounded,
-                                          color: BookingAdminTheme.gold,
-                                          size: 36),
-                                      SizedBox(height: 4),
-                                      Text('فيديو المكان',
-                                          style: TextStyle(
-                                              color: BookingAdminTheme.gold,
-                                              fontSize: 11,
-                                              fontFamily: 'Cairo')),
-                                    ],
+                              InkWell(
+                                onTap: () =>
+                                    _openMediaPreview(context, videoUrl),
+                                child: Container(
+                                  width: 110,
+                                  margin: const EdgeInsets.only(left: 8),
+                                  decoration: BoxDecoration(
+                                    color: BookingAdminTheme.surfaceSecondary(
+                                        context),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border:
+                                        Border.all(color: BookingAdminTheme.gold),
+                                  ),
+                                  child: const Center(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(Icons.play_circle_fill_rounded,
+                                            color: BookingAdminTheme.gold,
+                                            size: 36),
+                                        SizedBox(height: 4),
+                                        Text('فيديو المكان',
+                                            style: TextStyle(
+                                                color: BookingAdminTheme.gold,
+                                                fontSize: 11,
+                                                fontFamily: 'Cairo')),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -768,6 +859,17 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                           _infoItem('معرف المالك (UID):',
                               data['ownerId'] ?? 'غير متوفر'),
                           _infoItem(
+                              'التصنيف:',
+                              _BookingAdminVenuesTabState._categoryLabel(
+                                  (data['category'] ?? 'chalet').toString())),
+                          _infoItem('السعة / الغرف:',
+                              '${data['capacity'] ?? 0} ضيف · ${data['bedrooms'] ?? 0} غرف'),
+                          _infoItem(
+                              'المرافق:',
+                              amenitiesList.isEmpty
+                                  ? 'لا توجد مرافق محددة'
+                                  : amenitiesList.join(' · ')),
+                          _infoItem(
                               'السعر الأساسي:', bookingMoney(data['price'])),
                           _infoItem('العربون المطلوب:',
                               bookingMoney(data['deposit'])),
@@ -775,6 +877,12 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                               '${data['commissionBps'] ?? 0} نقطة أساس'),
                           _infoItem('الشروط والتعليمات:',
                               data['terms'] ?? 'لا توجد شروط مدونة'),
+                          if ((data['revisionReason'] ?? '').toString().isNotEmpty)
+                            _infoItem('سبب الإعادة للتعديل:',
+                                data['revisionReason'].toString()),
+                          if ((data['rejectReason'] ?? '').toString().isNotEmpty)
+                            _infoItem('سبب الرفض:',
+                                data['rejectReason'].toString()),
                         ],
                       ),
                     ),
@@ -792,7 +900,43 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
             ],
           ),
         );
-      },
+    }
+
+    if (widget.callHook != null) {
+      return buildSheet(widget.initialData);
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('booking_venues')
+          .doc(widget.venueId)
+          .snapshots(),
+      builder: (context, snapshot) =>
+          buildSheet(snapshot.data?.data() ?? widget.initialData),
+    );
+  }
+
+  void _openMediaPreview(BuildContext context, String path) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              BookingMediaGallery(paths: [path]),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إغلاق',
+                    style: TextStyle(color: Colors.white, fontFamily: 'Cairo')),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -832,6 +976,9 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
   }
 
   Widget _buildProofOfOwnershipSection() {
+    if (widget.callHook != null) {
+      return const SizedBox.shrink();
+    }
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
           .collection('booking_ownership_proofs')
@@ -919,7 +1066,7 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                         color: BookingAdminTheme.gold)))
           else ...[
             // زر الاعتماد والتفعيل
-            if (!active || verification != 'verified') ...[
+            if (verification != 'verified' && verification != 'approved') ...[
               BookingAdminButton(
                 isFullWidth: true,
                 isPrimary: true,
@@ -933,8 +1080,15 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                         'سيتم توثيق المكان وتفعيله فورياً ليظهر في نتائج البحث لجميع المستخدمين.',
                     confirmLabel: 'نعم، اعتمد المكان',
                   );
-                  if (ok) _approveAndActivateVenue(venue);
+                  if (ok) _approveAndActivateVenue(venue, publish: true);
                 },
+              ),
+              const SizedBox(height: 8),
+              BookingAdminButton(
+                isFullWidth: true,
+                icon: Icons.verified_outlined,
+                label: 'اعتماد المكان فقط (دون نشر)',
+                onPressed: () => _approveAndActivateVenue(venue, publish: false),
               ),
               const SizedBox(height: 8),
             ],
@@ -948,7 +1102,7 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
             ),
             const SizedBox(height: 8),
 
-            // زر إيقاف / إعادة تفعيل النشر
+            // زر إيقاف / إعادة تفعيل النشر (للمكان المعتمد فقط)
             if (active) ...[
               BookingAdminButton(
                 isFullWidth: true,
@@ -967,11 +1121,13 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
                   if (ok) _toggleActiveState(venue, false);
                 },
               ),
-            ] else ...[
+            ] else if (verification == 'verified' ||
+                verification == 'approved') ...[
               BookingAdminButton(
                 isFullWidth: true,
+                isPrimary: true,
                 icon: Icons.play_circle_outline,
-                label: 'إعادة تفعيل النشر للجمهور',
+                label: 'نشر المكان للجمهور',
                 onPressed: () => _toggleActiveState(venue, true),
               ),
             ],
@@ -1018,20 +1174,28 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
     );
   }
 
-  Future<void> _approveAndActivateVenue(Map<String, dynamic> v) async {
+  Future<void> _approveAndActivateVenue(
+    Map<String, dynamic> v, {
+    bool publish = true,
+  }) async {
     setState(() => _busy = true);
     try {
-      await bookingCall('approveBookingVenue', {
+      await _call('approveBookingVenue', {
         'venueId': widget.venueId,
-        'reason': 'اعتماد وتفعيل من لوحة الإدارة',
+        'publish': publish,
+        'reason': publish
+            ? 'اعتماد وتفعيل من لوحة الإدارة'
+            : 'اعتماد إداري دون نشر فوري',
       });
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'تم اعتماد وتفعيل نشر المكان بنجاح وبأمان سحابي تام',
-              style: TextStyle(fontFamily: 'Cairo'),
+              publish
+                  ? 'تم اعتماد وتفعيل نشر المكان بنجاح وبأمان سحابي تام'
+                  : 'تم اعتماد المكان بنجاح؛ يمكنك نشره للجمهور في أي وقت',
+              style: const TextStyle(fontFamily: 'Cairo'),
             ),
           ),
         );
@@ -1055,7 +1219,7 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
   Future<void> _toggleActiveState(Map<String, dynamic> v, bool active) async {
     setState(() => _busy = true);
     try {
-      await bookingCall('setBookingVenueActive', {
+      await _call('setBookingVenueActive', {
         'venueId': widget.venueId,
         'active': active,
         'reason':
@@ -1223,7 +1387,7 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
         final until = enableFeatured
             ? (DateTime.now().millisecondsSinceEpoch + selectedDays * 86400000)
             : null;
-        await bookingCall('setVenueFeatured', {
+        await _call('setVenueFeatured', {
           'venueId': widget.venueId,
           'isFeatured': enableFeatured,
           'priority': priority,
@@ -1308,13 +1472,9 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
     if (confirm == true && ctrl.text.trim().isNotEmpty) {
       setState(() => _busy = true);
       try {
-        await FirebaseFirestore.instance
-            .collection('booking_venues')
-            .doc(widget.venueId)
-            .update({
-          'verificationStatus': 'needs_revision',
-          'revisionReason': ctrl.text.trim(),
-          'active': false,
+        await _call('returnBookingVenueForRevision', {
+          'venueId': widget.venueId,
+          'reason': ctrl.text.trim(),
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -1384,13 +1544,9 @@ class _VenueInspectionSheetState extends State<_VenueInspectionSheet> {
     if (confirm == true && ctrl.text.trim().isNotEmpty) {
       setState(() => _busy = true);
       try {
-        await FirebaseFirestore.instance
-            .collection('booking_venues')
-            .doc(widget.venueId)
-            .update({
-          'verificationStatus': 'rejected',
-          'rejectReason': ctrl.text.trim(),
-          'active': false,
+        await _call('rejectBookingVenue', {
+          'venueId': widget.venueId,
+          'reason': ctrl.text.trim(),
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

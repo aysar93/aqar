@@ -21,6 +21,7 @@ import 'booking_workspace.dart';
 import 'booking_experience.dart';
 import 'booking_location.dart';
 import 'booking_media_service.dart';
+import 'booking_storage_resolver.dart';
 import 'booking_filters.dart';
 import 'booking_extras.dart';
 import 'dart:convert';
@@ -186,16 +187,18 @@ Future<void> bookingRun(
   try {
     await task();
   } catch (e) {
-    if (kDebugMode) {
-      debugPrint('bookingRun error: $e');
-    }
+    debugPrint('bookingRun error (${e.runtimeType}): $e');
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(e is BookingReceiptIntegrityException
+      final msg = e is BookingReceiptIntegrityException
+          ? e.message
+          : e is StateError
               ? e.message
-              : e is FirebaseFunctionsException
-                  ? e.message ?? 'تعذر تنفيذ العملية'
-                  : 'تعذر تنفيذ العملية، حاول مجدداً')));
+              : e is TimeoutException
+                  ? 'انتهت مهلة الاتصال؛ تحقق من الإنترنت وأعد المحاولة'
+                  : e is FirebaseException
+                      ? e.message ?? 'تعذر تنفيذ العملية (${e.code})'
+                      : 'تعذر تنفيذ العملية، حاول مجدداً';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 }
@@ -3951,8 +3954,8 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                           : () => bookingRun(context, () async {
                                 final bytes = widget.readReceiptBytes != null
                                     ? await widget.readReceiptBytes!()
-                                    : await FirebaseStorage.instance
-                                        .ref(b['receiptPath'].toString())
+                                    : await BookingStorageResolver.refFor(
+                                            b['receiptPath'].toString())
                                         .getData(10 * 1024 * 1024);
                                 if (!context.mounted ||
                                     bytes == null ||
@@ -4015,7 +4018,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                                   final path =
                                       'booking_receipts/${widget.bookingId}/$uid/${BookingMediaService.receiptFileName(bytes)}';
                                   final receipt =
-                                      FirebaseStorage.instance.ref(path);
+                                      BookingStorageResolver.refFor(path);
                                   await BookingMediaService
                                       .uploadVerifiedReceipt(bytes,
                                           reuseExisting: true,
@@ -4253,6 +4256,7 @@ class BookingVenueEditor extends StatefulWidget {
 }
 
 class _BookingVenueEditorState extends State<BookingVenueEditor> {
+  late String? _venueId = widget.venueId;
   late bool morningActive;
   late final TextEditingController morningInCtrl;
   late final TextEditingController morningOutCtrl;
@@ -4491,7 +4495,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
       if (video) {
         await BookingMediaService.uploadVideo(
           bytes,
-          widget.venueId!,
+          _venueId!,
           widget.call,
           onProgress: (p, s) {
             if (mounted) {
@@ -4512,7 +4516,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
         await BookingMediaService.uploadImage(
           bytes,
           widget.call,
-          venueId: widget.venueId!,
+          venueId: _venueId!,
         );
       }
       if (mounted) {
@@ -4690,9 +4694,10 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   }
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> _venueMediaStream() {
+    if (_venueId == null) return const Stream.empty();
     try {
       return mediaDocument(FirebaseFirestore.instance
-          .doc('booking_venues/${widget.venueId}')
+          .doc('booking_venues/$_venueId')
           .snapshots(includeMetadataChanges: true));
     } catch (_) {
       return const Stream.empty();
@@ -4700,11 +4705,12 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _venueMediaReviewsStream() {
+    if (_venueId == null) return const Stream.empty();
     try {
       final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
       return mediaQuery(FirebaseFirestore.instance
           .collection('booking_media_reviews')
-          .where('venueId', isEqualTo: widget.venueId)
+          .where('venueId', isEqualTo: _venueId)
           .where('ownerId', isEqualTo: uid)
           .snapshots(includeMetadataChanges: true));
     } catch (_) {
@@ -5167,69 +5173,92 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 setState(() => _fieldErrors.clear());
               }
               setState(() => busy = true);
+              final parsedDeposit = int.tryParse(fields['deposit']!.text.trim());
+              final existingDeposit = widget.data['deposit'] is num &&
+                      (widget.data['deposit'] as num) > 0
+                  ? (widget.data['deposit'] as num).toInt()
+                  : null;
+              final effectiveDeposit = parsedDeposit ??
+                  (widget.ownerMode ? (existingDeposit ?? 50000) : 0);
+
               await bookingRun(tabContext, () async {
                 if (pricingMode == 'shifts') {
                   if (!morningActive && !eveningActive && !fullDayActive) {
                     throw StateError(
                         'يجب تفعيل فترة واحدة على الأقل في نظام الفترات اليومية');
                   }
-                  if (morningActive) {
-                    final inM = bookingMinute(morningInCtrl.text);
-                    final outM = bookingMinute(morningOutCtrl.text);
-                    final p = int.tryParse(morningPriceCtrl.text) ?? 0;
-                    if (inM == null || outM == null)
-                      throw StateError('يرجى تحديد أوقات الفترة الصباحية');
-                    if (inM == outM)
+                  void checkShift(
+                    String label,
+                    TextEditingController inCtrl,
+                    TextEditingController outCtrl,
+                    TextEditingController priceCtrl,
+                  ) {
+                    final inM = bookingMinute(inCtrl.text);
+                    final outM = bookingMinute(outCtrl.text);
+                    final p = int.tryParse(priceCtrl.text.trim()) ?? 0;
+                    if (inM == null) {
+                      throw StateError('وقت البداية غير محدد في $label');
+                    }
+                    if (outM == null) {
+                      throw StateError('وقت النهاية غير محدد في $label');
+                    }
+                    if (inM == outM) {
                       throw StateError(
-                          'وقت الدخول والخروج للفترة الصباحية متطابق');
-                    if (p <= 0)
-                      throw StateError('يرجى إدخال سعر صحيح للفترة الصباحية');
+                          'وقت الدخول والخروج متطابق في $label');
+                    }
+                    if (p <= 0) {
+                      throw StateError('يرجى إدخال سعر صحيح أكبر من صفر في $label');
+                    }
+                    if (effectiveDeposit > 0 && p < effectiveDeposit) {
+                      throw StateError(
+                          'سعر $label ($p د.ع) يجب ألا يقل عن قيمة العربون ($effectiveDeposit د.ع)');
+                    }
+                  }
+
+                  if (morningActive) {
+                    checkShift('الفترة الصباحية', morningInCtrl,
+                        morningOutCtrl, morningPriceCtrl);
                   }
                   if (eveningActive) {
-                    final inM = bookingMinute(eveningInCtrl.text);
-                    final outM = bookingMinute(eveningOutCtrl.text);
-                    final p = int.tryParse(eveningPriceCtrl.text) ?? 0;
-                    if (inM == null || outM == null)
-                      throw StateError('يرجى تحديد أوقات الفترة المسائية');
-                    if (inM == outM)
-                      throw StateError(
-                          'وقت الدخول والخروج للفترة المسائية متطابق');
-                    if (p <= 0)
-                      throw StateError('يرجى إدخال سعر صحيح للفترة المسائية');
+                    checkShift('الفترة المسائية', eveningInCtrl,
+                        eveningOutCtrl, eveningPriceCtrl);
                   }
                   if (fullDayActive) {
-                    final inM = bookingMinute(fullDayInCtrl.text);
-                    final outM = bookingMinute(fullDayOutCtrl.text);
-                    final p = int.tryParse(fullDayPriceCtrl.text) ?? 0;
-                    if (inM == null || outM == null)
-                      throw StateError('يرجى تحديد أوقات اليوم الكامل');
-                    if (inM == outM)
-                      throw StateError(
-                          'وقت الدخول والخروج لليوم الكامل متطابق');
-                    if (p <= 0)
-                      throw StateError('يرجى إدخال سعر صحيح لليوم الكامل');
+                    checkShift('اليوم الكامل', fullDayInCtrl, fullDayOutCtrl,
+                        fullDayPriceCtrl);
                   }
                   if (morningActive && eveningActive) {
                     final mOut = bookingMinute(morningOutCtrl.text) ?? 840;
                     final eIn = bookingMinute(eveningInCtrl.text) ?? 900;
                     if (mOut > eIn) {
                       throw StateError(
-                          'وقت نهاية الفترة الصباحية يتداخل مع وقت بداية الفترة المسائية');
+                          'يوجد تداخل بين وقت نهاية الفترة الصباحية وبداية الفترة المسائية');
                     }
                   }
                 }
-                await widget.call('saveBookingVenue', {
-                  'id': widget.venueId,
+                final effectiveOwnerId =
+                    fields['ownerId']!.text.trim().isNotEmpty
+                        ? fields['ownerId']!.text.trim()
+                        : (widget.ownerMode
+                            ? (FirebaseAuth.instance.currentUser?.uid ?? '')
+                            : '');
+                final wasNew = _venueId == null;
+                final res = await widget.call('saveBookingVenue', {
+                  'id': _venueId,
                   for (final e in fields.entries)
-                    e.key: [
-                      'price',
-                      'deposit',
-                      'hourlyPrice',
-                      'freeCancellationHours',
-                      'lateRefundPercent'
-                    ].contains(e.key)
-                        ? int.tryParse(e.value.text)
-                        : e.value.text,
+                    e.key: e.key == 'ownerId'
+                        ? effectiveOwnerId
+                        : e.key == 'deposit'
+                            ? (parsedDeposit ??
+                                (widget.ownerMode ? effectiveDeposit : null))
+                            : [
+                                'price',
+                                'hourlyPrice',
+                                'freeCancellationHours',
+                                'lateRefundPercent'
+                              ].contains(e.key)
+                                ? int.tryParse(e.value.text)
+                                : e.value.text,
                   'capacity': int.tryParse(fields['capacity']!.text) ?? 0,
                   'bedrooms': int.tryParse(fields['bedrooms']!.text) ?? 0,
                   'bathrooms': int.tryParse(fields['bathrooms']!.text) ?? 0,
@@ -5239,7 +5268,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                   'area': int.tryParse(fields['area']!.text) ?? 0,
                   'amenities': amenities.toList(),
                   'pricingMode': pricingMode,
-                  'shifts': compiledShifts,
+                  'shifts': pricingMode == 'shifts' ? compiledShifts : const [],
                   'cancellationPolicy': {
                     'freeCancellationHours':
                         int.tryParse(fields['freeCancellationHours']!.text),
@@ -5257,8 +5286,20 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                   'latitude': double.tryParse(fields['latitude']!.text),
                   'longitude': double.tryParse(fields['longitude']!.text),
                 });
+                final savedId = res['id']?.toString().trim();
+                if (savedId != null && savedId.isNotEmpty && mounted) {
+                  setState(() => _venueId = savedId);
+                }
                 if (context.mounted) {
-                  if (widget.onSaved != null) {
+                  if (wasNew && _venueId != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                            'تم إنشاء المكان بنجاح! يمكنك الآن رفع الصور والفيديو.'),
+                      ),
+                    );
+                    DefaultTabController.maybeOf(tabContext)?.animateTo(4);
+                  } else if (widget.onSaved != null) {
                     widget.onSaved!();
                   } else {
                     Navigator.pop(context);
@@ -5724,7 +5765,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 icon: Icons.perm_media_outlined,
                 children: [
                   BookingMediaPanel(children: [
-                    if (widget.venueId != null)
+                    if (_venueId != null)
                       StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                           stream: _venueMediaStream(),
                           builder: (context, s) => Column(children: [
@@ -5747,12 +5788,12 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                                         ? 'removeBookingExternalMedia'
                                                         : 'removeBookingMedia',
                                                     {
-                                                      'venueId': widget.venueId,
+                                                      'venueId': _venueId,
                                                       'path': path
                                                     });
                                               })))
                               ])),
-                    if (widget.ownerMode && widget.venueId != null)
+                    if (widget.ownerMode && _venueId != null)
                       StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                           stream: _venueMediaReviewsStream(),
                           builder: (context, snapshot) => BookingVerifiedGate(
@@ -5817,7 +5858,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                                                           'removeBookingExternalMedia',
                                                                           {
                                                                             'venueId':
-                                                                                widget.venueId,
+                                                                                _venueId,
                                                                             'path':
                                                                                 doc.data()['path']
                                                                           });
@@ -5830,7 +5871,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                               ])),
                                         ])),
                               )),
-                    if (widget.ownerMode && widget.venueId != null) ...[
+                    if (widget.ownerMode && _venueId != null) ...[
                       Wrap(children: [
                         for (final video in [false, true])
                           TextButton.icon(
@@ -5845,9 +5886,9 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                       _buildMediaUploadProgressCard(),
                     ],
                     if (widget.ownerMode &&
-                        widget.venueId != null &&
-                        ['pending', 'rejected']
-                            .contains(widget.data['verificationStatus']))
+                        _venueId != null &&
+                        ['pending', 'rejected'].contains(
+                            widget.data['verificationStatus'] ?? 'pending'))
                       FilledButton(
                           onPressed: busy
                               ? null
@@ -5860,7 +5901,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                     final uid = FirebaseAuth
                                             .instance.currentUser!.uid,
                                         path =
-                                            'booking_ownership_documents/${widget.venueId}/$uid/${DateTime.now().microsecondsSinceEpoch}.jpg';
+                                            'booking_ownership_documents/$_venueId/$uid/${DateTime.now().microsecondsSinceEpoch}.jpg';
                                     final bytes = await FlutterImageCompress
                                         .compressWithList(
                                             await image.readAsBytes(),
@@ -5869,17 +5910,14 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                     if (bytes.isEmpty ||
                                         bytes.length > 10 * 1024 * 1024)
                                       throw StateError('حجم الصورة غير صالح');
-                                    await FirebaseStorage.instance
-                                        .ref(path)
+                                    await BookingStorageResolver.refFor(path)
                                         .putData(
                                             bytes,
                                             SettableMetadata(
                                                 contentType: 'image/jpeg'));
                                     await bookingCall(
-                                        'submitBookingOwnershipProof', {
-                                      'venueId': widget.venueId,
-                                      'path': path
-                                    });
+                                        'submitBookingOwnershipProof',
+                                        {'venueId': _venueId, 'path': path});
                                     if (context.mounted)
                                       ScaffoldMessenger.of(context)
                                           .showSnackBar(const SnackBar(
@@ -5888,7 +5926,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                   }),
                           child: const Text(
                               'رفع صورة إثبات الملكية — خاصة بالإدارة')),
-                    if (widget.venueId == null)
+                    if (_venueId == null)
                       const Text(
                           'احفظ المكان أولًا لتتمكن من رفع الصور والفيديو وإثبات الملكية.'),
                   ]),

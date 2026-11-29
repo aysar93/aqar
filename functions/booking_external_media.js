@@ -3,7 +3,7 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
-const {getStorage} = require('firebase-admin/storage');
+const {bookingStorageBucket} = require('./booking_storage_bucket');
 const {randomUUID} = require('node:crypto');
 const sharp = require('sharp');
 const {LIMITS, validId, imageBytes} = require('./booking_media_policy');
@@ -51,7 +51,7 @@ exports.uploadBookingImage = onCall({timeoutSeconds:300,memory:'512MiB'},async r
   } catch (_) { error('صورة أو حجم غير صالح'); }
   const result = await reserve(r,file.type,file.bytes.length);
   // No download tokens or public ACLs. Client uploads to this image namespace are denied.
-  await getStorage().bucket().file(result.path).save(file.bytes,{resumable:false,preconditionOpts:{ifGenerationMatch:0},metadata:{contentType:file.type,cacheControl:'private, no-store'}});
+  await bookingStorageBucket().file(result.path).save(file.bytes,{resumable:false,preconditionOpts:{ifGenerationMatch:0},metadata:{contentType:file.type,cacheControl:'private, no-store'}});
   await finish(r,result.mediaId);
   return result;
 });
@@ -62,7 +62,7 @@ exports.reserveBookingVideo = onCall(async r=>{
 async function finish(r,mediaId) {
   const mRef=ref(mediaId), m=(await mRef.get()).data();
   if(!m || m.provider!=='firebase' || m.status!=='uploading' || m.expiresAt<Date.now() || m.ownerUid!==r.auth?.uid || !canonical(m,mediaId)) error('ملف غير صالح');
-  const bucket=getStorage().bucket(), file=bucket.file(m.path);
+  const bucket=bookingStorageBucket(), file=bucket.file(m.path);
   if(m.type==='video/mp4' && !(await file.exists())[0]) {
     // Recheck before assembly; chunks never grant access to the final namespace.
     const u=await actor(r,{get:reference=>reference.get()});
@@ -98,11 +98,11 @@ exports.finishBookingVideo = onCall(async r=>{
   const u=await actor(r,{get:reference=>reference.get()});
   const v=m?.kind==='venue'?(await db.doc('booking_venues/'+m.venueId).get()).data():null;
   if(m && m.type==='video/mp4' && m.ownerUid===u.uid && v?.ownerId===u.uid && ['pending','approved'].includes(m.status)) {
-    await getStorage().bucket().deleteFiles({prefix:'_booking_upload_parts/'+id+'/'});
+    await bookingStorageBucket().deleteFiles({prefix:'_booking_upload_parts/'+id+'/'});
     return {ok:true};
   }
   await finish(r,id);
-  await getStorage().bucket().deleteFiles({prefix:'_booking_upload_parts/'+id+'/'});
+  await bookingStorageBucket().deleteFiles({prefix:'_booking_upload_parts/'+id+'/'});
   return {ok:true};
 });
 function canonical(m,id) {
@@ -153,11 +153,11 @@ async function clean(doc) {
   const m=doc.data();
   if(await referenced(m)) return;
   if(m.provider!=='firebase' || m.schemaVersion!==3 || !canonical(m,doc.id)) error('legacy_asset_retained');
-  const file=getStorage().bucket().file(m.path);
+  const file=bookingStorageBucket().file(m.path);
   // Generation protects against deleting a replaced object, including abandoned uploads.
   const [exists]=await file.exists();
   if(exists) {const [meta]=await file.getMetadata(); await file.delete({ifGenerationMatch:m.generation || meta.generation,ignoreNotFound:true});}
-  await getStorage().bucket().deleteFiles({prefix:'_booking_upload_parts/'+doc.id+'/'});
+  await bookingStorageBucket().deleteFiles({prefix:'_booking_upload_parts/'+doc.id+'/'});
   await doc.ref.update({status:'deleted',deletedAt:FieldValue.serverTimestamp(),lastError:FieldValue.delete()});
 }
 exports.cleanupBookingExternalMedia = onSchedule({schedule:'every 60 minutes',timeoutSeconds:540},async()=>{
@@ -221,7 +221,7 @@ async function cleanupLegacy() {
       if(!/^booking_media\/[^/]+\/[^/]+\/[A-Za-z0-9_-]+\.(jpg|png|mp4)$/.test(d.path)) error('invalid_legacy_path');
       const m=(await db.doc(`booking_media_reviews/${d.mediaId}`).get()).data();
       if(!m || m.status!=='removed' || m.path!==d.path || await referenced({...m,path:d.path})) continue;
-      await getStorage().bucket().file(d.path).delete({ignoreNotFound:true});
+      await bookingStorageBucket().file(d.path).delete({ignoreNotFound:true});
       await job.ref.update({status:'done',completedAt:FieldValue.serverTimestamp()});
     } catch (_) {
       const attempts=(d.attempts||0)+1;

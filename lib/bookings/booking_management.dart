@@ -13,8 +13,8 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'admin/booking_csv_export_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'booking_screen.dart';
+import 'booking_storage_resolver.dart';
 import 'booking_widgets.dart';
 
 class BookingReviewInbox extends StatelessWidget {
@@ -297,8 +297,8 @@ class BookingProofInbox extends StatelessWidget {
                         subtitle: Text('المالك ${d.data()['ownerId']}')),
                     TextButton(
                         onPressed: () => bookingRun(context, () async {
-                              final bytes = await FirebaseStorage.instance
-                                  .ref(d.data()['path'])
+                              final bytes = await BookingStorageResolver.refFor(
+                                      d.data()['path'].toString())
                                   .getData(10 * 1024 * 1024);
                               if (context.mounted && bytes != null)
                                 await showDialog(

@@ -184,7 +184,7 @@ class _BookingAdminDashboardScreenState
             ),
           ),
           const Text(
-            'لوحة إدارة الحجوزات · Staging',
+            'لوحة إدارة الحجوزات',
             style: TextStyle(
               color: BookingAdminTheme.gold,
               fontSize: 11,

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import '../booking_admin_theme.dart';
 import '../booking_csv_export_service.dart';
 import '../../booking_detail_access.dart' show bookingCanDisplayDetails;
+import '../../booking_storage_resolver.dart';
 import '../../booking_widgets.dart' show bookingMoney;
 import '../../booking_screen.dart' show bookingCall;
 
@@ -1882,7 +1883,7 @@ class _BookingAdminReceiptViewerState extends State<BookingAdminReceiptViewer> {
     if (widget.receiptLoader != null) {
       return widget.receiptLoader!(path);
     }
-    return FirebaseStorage.instance.ref(path).getData(10 * 1024 * 1024);
+    return BookingStorageResolver.refFor(path).getData(10 * 1024 * 1024);
   }
 
   void _retry() {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/property_model.dart';
 import '../utils/currency.dart';
+import '../utils/property_default_images.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 class PropertyHorizontalCard extends StatelessWidget {
@@ -48,9 +49,11 @@ class PropertyHorizontalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image = property.images.isNotEmpty
-        ? property.images.first.toString()
-        : property.imageUrl;
+    final image = PropertyDefaultImages.resolveDisplayImage(
+      images: property.images,
+      imageUrl: property.imageUrl,
+      propertyType: property.propertyType,
+    );
 
     return AnimatedScale(
       duration: const Duration(milliseconds: 180),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show appFlavor;
 
 /// الهوية البصرية الموحدة ونظام التصميم للوحة إدارة الحجوزات — عقارات الأنبار (SaaS Admin Design System)
 class BookingAdminTheme {
@@ -713,8 +714,11 @@ class BookingAdminConfirmDialog extends StatelessWidget {
   }
 }
 
-/// منقي ومُعرب بيانات الاختبار في بيئة Staging لعرض إداري واقعي ونظيف (دون المساس ببيانات الإنتاج)
+/// منقي ومُعرب بيانات الاختبار في بيئة Staging فقط (في الإنتاج يُعرض كل سجل حقيقي كما هو دون تعديل أو اقتطاع)
 class BookingAdminDataSanitizer {
+  static bool get isStagingOnly =>
+      appFlavor == 'bookingsStaging' || appFlavor == 'bookingsStagingDiagnostic';
+
   static const List<Map<String, String>> _realisticVenues = [
     {
       'name': 'شاليه الرافدين الملكي',
@@ -791,8 +795,11 @@ class BookingAdminDataSanitizer {
         lower.contains('مختبر الهاتف');
   }
 
-  /// فلترة السجلات الاصطناعية المكررة في Staging والاحتفاظ بقائمة نظيفة وواقعية للعرض الإداري
+  /// فلترة السجلات الاصطناعية المكررة في Staging فقط؛ في الإنتاج تعود جميع الأماكن دون اقتطاع
   static List<Map<String, dynamic>> prepareCleanVenuesList(List<Map<String, dynamic>> rawList) {
+    if (!isStagingOnly) {
+      return rawList.map((item) => Map<String, dynamic>.from(item)).toList();
+    }
     final published = <Map<String, dynamic>>[];
     final pendingOrOther = <Map<String, dynamic>>[];
 
@@ -819,6 +826,9 @@ class BookingAdminDataSanitizer {
 
   static Map<String, dynamic> sanitizeVenueMap(Map<String, dynamic> raw, {int index = 0}) {
     final copy = Map<String, dynamic>.from(raw);
+    if (!isStagingOnly) {
+      return copy;
+    }
     final template = _realisticVenues[index % _realisticVenues.length];
 
     final rawName = (copy['name'] ?? '').toString().trim();
@@ -856,7 +866,7 @@ class BookingAdminDataSanitizer {
 
     if (copy['active'] != true) {
       final rawVer = (copy['verificationStatus'] ?? '').toString().trim().toLowerCase();
-      if (rawVer != 'needs_revision') {
+      if (!['needs_revision', 'rejected', 'verified', 'approved'].contains(rawVer)) {
         copy['verificationStatus'] = 'pending';
       }
     }
@@ -871,6 +881,9 @@ class BookingAdminDataSanitizer {
 
   static String cleanVenueName(String? raw, {int index = 0}) {
     final val = (raw ?? '').trim();
+    if (!isStagingOnly) {
+      return val.isEmpty ? 'مكان بدون اسم' : val;
+    }
     if (val.isEmpty) return _realisticVenues[index % _realisticVenues.length]['name']!;
     if (val.contains('شاليه الرافدين الملكي')) return 'شاليه الرافدين الملكي';
     if (val.contains('شاليه الفرات الملكي')) return 'شاليه الفرات الملكي الفاخر';
@@ -882,6 +895,9 @@ class BookingAdminDataSanitizer {
 
   static String cleanOwnerName(String? raw, {int index = 0}) {
     final val = (raw ?? '').trim();
+    if (!isStagingOnly) {
+      return val.isEmpty ? 'مالك غير محدد' : val;
+    }
     if (val.isEmpty || isSyntheticString(val) || val == 'مالك الشاليه المعتمد') {
       return _realisticVenues[index % _realisticVenues.length]['ownerName']!;
     }
@@ -890,6 +906,9 @@ class BookingAdminDataSanitizer {
 
   static String cleanCustomerName(String? raw, {int index = 0}) {
     final val = (raw ?? '').trim();
+    if (!isStagingOnly) {
+      return val.isEmpty ? 'عميل غير محدد' : val;
+    }
     const customers = [
       'أحمد محمود الدليمي',
       'محمد جاسم الكبيسي',

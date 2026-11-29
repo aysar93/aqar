@@ -47,7 +47,15 @@ function pricingConfig(d) {
   if (mode === 'shifts' && (!Array.isArray(shifts) || !shifts.length || shifts.length > 12)) throw Error('أضف شفتاً');
   const ids = new Set();
   for (const s of shifts) {
-    if (!s || typeof s.id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(s.id) || ids.has(s.id) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 100 || !Number.isInteger(s.checkInMinute) || s.checkInMinute < 0 || s.checkInMinute >= 1440 || !Number.isInteger(s.checkOutMinute) || s.checkOutMinute < 0 || s.checkOutMinute >= 1440 || !money(s.price,d.deposit)) throw Error('شفت غير صالح');
+    if (!s || typeof s.id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(s.id) || ids.has(s.id) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 100) {
+      throw Error('بيانات الشفت غير صالحة (المعرف أو الاسم)');
+    }
+    if (!Number.isInteger(s.checkInMinute) || s.checkInMinute < 0 || s.checkInMinute >= 1440 || !Number.isInteger(s.checkOutMinute) || s.checkOutMinute < 0 || s.checkOutMinute >= 1440 || s.checkInMinute === s.checkOutMinute) {
+      throw Error(`أوقات الشفت غير صالحة في ${s.name.trim()}`);
+    }
+    if (!money(s.price, d.deposit)) {
+      throw Error(`سعر ${s.name.trim()} يجب أن يكون موجباً ولا يقل عن العربون`);
+    }
     ids.add(s.id);
   }
   if (mode === 'hourly' && !money(d.hourlyPrice,d.deposit)) throw Error('سعر الساعة غير صالح');

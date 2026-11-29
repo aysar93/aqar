@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../models/property_model.dart';
 import '../utils/currency.dart';
+import '../utils/property_default_images.dart';
 import '../core/design/aqar_sizes.dart';
 import '../core/design/aqar_breakpoints.dart';
 import '../core/design/aqar_spacing.dart';
@@ -51,8 +52,11 @@ class PropertyHorizontalHomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image =
-        property.images.isNotEmpty ? property.images.first : property.imageUrl;
+    final image = PropertyDefaultImages.resolveDisplayImage(
+      images: property.images,
+      imageUrl: property.imageUrl,
+      propertyType: property.propertyType,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final double imageHeight =
         AqarBreakpoints.isTablet(context) ? 145.0 : 126.0;

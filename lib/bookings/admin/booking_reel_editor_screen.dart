@@ -23,7 +23,15 @@ class BookingReelEditorScreen extends StatefulWidget {
   /// بيانات الريل الحالية (عند التعديل).
   final Map<String, dynamic>? existing;
 
-  const BookingReelEditorScreen({super.key, this.reelId, this.existing});
+  /// دالة اختبارية اختيارية للتحقق من صلاحية الرفع.
+  final Future<BookingReelUploadAccessResult> Function()? checkUploadAccess;
+
+  const BookingReelEditorScreen({
+    super.key,
+    this.reelId,
+    this.existing,
+    this.checkUploadAccess,
+  });
 
   @override
   State<BookingReelEditorScreen> createState() =>
@@ -221,6 +229,9 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
       fileName: fileName,
       sizeBytes: sizeBytes,
     );
+    debugPrint(
+      'BookingReelUpload picked: name=$fileName, ext=${BookingReelMediaService.fileExtension(fileName)}, bytes=$sizeBytes, valid=${validation.isValid}',
+    );
     if (!validation.isValid) {
       setState(() {
         _uploadError = validation.errorMessage;
@@ -258,7 +269,36 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
     if (user == null) {
       setState(() {
         _uploading = false;
-        _uploadError = 'يجب تسجيل الدخول بحساب إداري لرفع الفيديو إلى التخزين.';
+        _uploadError =
+            'انتهت جلسة الدخول؛ يرجى تسجيل الدخول بحساب إداري لرفع الفيديو.';
+      });
+      return;
+    }
+
+    if (!file.existsSync() || await file.length() <= 0) {
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _uploadError =
+            'تعذر قراءة ملف الفيديو المختار من الجهاز؛ اختره مجدداً.';
+      });
+      return;
+    }
+
+    setState(() {
+      _uploading = true;
+      _uploadProgress = 0;
+      _uploadError = null;
+    });
+
+    final access = await (widget.checkUploadAccess?.call() ??
+        BookingReelMediaService.verifyAdminUploadAccess());
+    if (!mounted) return;
+    if (!access.allowed) {
+      setState(() {
+        _uploading = false;
+        _uploadError = access.errorMessage ??
+            'ليست لديك صلاحية رفع فيديو ريلز الحجوزات؛ تأكد من تسجيل الدخول بحساب إداري.';
       });
       return;
     }
@@ -269,12 +309,6 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
       authorUid: user.uid,
     );
 
-    setState(() {
-      _uploading = true;
-      _uploadProgress = 0;
-      _uploadError = null;
-    });
-
     final task = BookingReelMediaService.startUploadTask(
       file: file,
       storagePath: storagePath,
@@ -282,12 +316,20 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
     _activeUploadTask = task;
 
     _uploadSub?.cancel();
+    var lastLoggedBucket = -1;
     _uploadSub = task.snapshotEvents.listen(
       (snap) {
         if (!mounted) return;
         final total = snap.totalBytes;
         final progress =
             total > 0 ? (snap.bytesTransferred / total).clamp(0.0, 1.0) : 0.0;
+        final pctBucket = (progress * 100) ~/ 25;
+        if (pctBucket > lastLoggedBucket) {
+          lastLoggedBucket = pctBucket;
+          debugPrint(
+            'BookingReelUpload progress: ${(progress * 100).toInt()}% (${snap.bytesTransferred}/$total)',
+          );
+        }
         setState(() => _uploadProgress = progress);
       },
       onError: (_) {},
@@ -295,7 +337,18 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
 
     try {
       final snap = await task;
-      final url = await snap.ref.getDownloadURL();
+      debugPrint(
+        'BookingReelUpload task finished: state=${snap.state.name}, bytes=${snap.bytesTransferred}/${snap.totalBytes}',
+      );
+      if (snap.state != TaskState.success) {
+        throw FirebaseException(
+          plugin: 'firebase_storage',
+          code: 'upload-incomplete',
+          message: 'لم يكتمل رفع الفيديو (${snap.state.name}).',
+        );
+      }
+      final url =
+          await BookingReelMediaService.fetchDownloadUrlWithRetry(snap.ref);
       if (!mounted) return;
       setState(() {
         _uploading = false;
@@ -317,12 +370,15 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
       }
       setState(() {
         _uploading = false;
-        _uploadError =
-            'فشل رفع الفيديو (${e.code}): ${e.message ?? e.toString()}';
+        _uploadError = BookingReelMediaService.friendlyUploadError(
+          e,
+          verifiedAdmin: true,
+        );
         _activeUploadTask = null;
       });
     } catch (e) {
       if (!mounted) return;
+      debugPrint('BookingReelUpload unexpected error: $e');
       setState(() {
         _uploading = false;
         _uploadError =

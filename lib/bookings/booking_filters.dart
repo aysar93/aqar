@@ -49,6 +49,7 @@ const bookingAmenities = {
   'garden': 'حديقة',
   'generator': 'مولد كهربائي',
   'security': 'حراسة',
+  'accessible': 'سهولة الوصول',
 };
 String bookingNormalize(String value) => value
     .toLowerCase()

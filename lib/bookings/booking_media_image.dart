@@ -3,8 +3,8 @@ import 'package:flutter/services.dart' show appFlavor;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'booking_media_service.dart';
+import 'booking_storage_resolver.dart';
 
 /// Wait for authentication before resolving NetworkImage: its cache key does
 /// not distinguish Authorization headers on the same URL.
@@ -40,7 +40,7 @@ class BookingMediaImage extends StatelessWidget {
         FirebaseAuth.instance.currentUser?.getIdToken() ??
         Future<String?>.value(null));
     return BookingMediaService.readImageData(
-        BookingMediaService.videoUrl(FirebaseStorage.instance.bucket, url),
+        BookingMediaService.videoUrl(BookingStorageResolver.currentBucket(), url),
         bearer);
   }
 

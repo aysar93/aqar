@@ -17,6 +17,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../screens/login_screen.dart';
 import 'booking_filters.dart';
 import 'booking_screen.dart';
+import 'booking_storage_resolver.dart';
 import 'booking_widgets.dart';
 
 class BookingPublishedReviews extends StatefulWidget {
@@ -727,7 +728,7 @@ class _BookingSupportEvidenceDialogState
       final storagePath =
           'booking_dispute_evidence/${widget.ticketId}/${user.uid}/$safeName';
 
-      final storageRef = FirebaseStorage.instance.ref(storagePath);
+      final storageRef = BookingStorageResolver.refFor(storagePath);
       await storageRef.putData(
           _fileBytes!, SettableMetadata(contentType: _fileType));
 

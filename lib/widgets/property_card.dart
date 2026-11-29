@@ -1,4 +1,5 @@
 import '../widgets/media_image.dart';
+import '../utils/property_default_images.dart';
 import 'package:flutter/material.dart';
 import 'property_image.dart';
 
@@ -240,9 +241,10 @@ class _PropertyCardState extends State<PropertyCard> {
 
   @override
   Widget build(BuildContext context) {
-    final displayImage = widget.images.isNotEmpty
-        ? widget.images.first.toString()
-        : widget.imageUrl;
+    final displayImage = PropertyDefaultImages.resolveDisplayImage(
+      images: widget.images,
+      imageUrl: widget.imageUrl,
+    );
 
     return Directionality(
       textDirection: TextDirection.rtl,

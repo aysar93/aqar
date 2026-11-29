@@ -1,11 +1,11 @@
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:video_player/video_player.dart';
 
 import 'booking_media_image.dart';
 import 'booking_media_service.dart';
+import 'booking_storage_resolver.dart';
 
 /// Describes a resolved video playback source ready for `VideoPlayerController`.
 class BookingResolvedVideoSource {
@@ -73,11 +73,7 @@ class BookingVideoResolver {
   }
 
   static String safeBucket() {
-    try {
-      return FirebaseStorage.instance.bucket;
-    } catch (_) {
-      return '';
-    }
+    return BookingStorageResolver.currentBucket();
   }
 
   /// Resolves [rawPathOrUrl] into either an authenticated local downloaded file
@@ -130,7 +126,7 @@ class BookingVideoResolver {
 
     if (isGsUrl(source)) {
       final resolver = resolveStorageUrl ??
-          (p) => FirebaseStorage.instance.refFromURL(p).getDownloadURL();
+          (p) => BookingStorageResolver.refFor(p).getDownloadURL();
       final downloadUrl = await resolver(source);
       final uri = Uri.parse(downloadUrl);
       return BookingResolvedVideoSource.network(uri);
@@ -141,7 +137,7 @@ class BookingVideoResolver {
     }
 
     final resolver = resolveStorageUrl ??
-        (p) => FirebaseStorage.instance.ref(p).getDownloadURL();
+        (p) => BookingStorageResolver.refFor(p).getDownloadURL();
     final downloadUrl = await resolver(source);
     final uri = Uri.tryParse(downloadUrl);
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {

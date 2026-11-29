@@ -23,4 +23,21 @@ class PropertyDefaultImages {
         return "assets/images/defaults/house.png";
     }
   }
+
+  /// إرجاع أول صورة متوفرة للعقار أو الصورة الافتراضية للعرض فقط عند خلو القائمة.
+  static String resolveDisplayImage({
+    List<dynamic>? images,
+    String? imageUrl,
+    String? propertyType,
+  }) {
+    if (images != null) {
+      for (final item in images) {
+        final s = item?.toString().trim() ?? '';
+        if (s.isNotEmpty) return s;
+      }
+    }
+    final direct = imageUrl?.trim() ?? '';
+    if (direct.isNotEmpty) return direct;
+    return getImage(propertyType);
+  }
 }

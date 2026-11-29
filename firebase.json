@@ -1,7 +1,10 @@
 {
-  "storage": {
-    "rules": "storage.rules"
-  },
+  "storage": [
+    {
+      "target": "media-canary",
+      "rules": "storage.rules"
+    }
+  ],
   "firestore": {
     "database": "(default)",
     "location": "nam5",
