@@ -806,7 +806,8 @@ class OfficeSubscriptionService {
     String? contactPhone,
     String? expectedNumber,
   }) async {
-    final accounts = await SubscriptionPaymentAccounts.load();
+    final accounts =
+        await SubscriptionPaymentAccounts.load(includeManual: true);
     final result = await FirebaseFunctions.instance
         .httpsCallable('createSubscriptionPayment')
         .call({
@@ -818,6 +819,7 @@ class OfficeSubscriptionService {
       'notes': notes,
       'receiptUrl': receiptUrl,
       'receiptPath': receiptPath,
+      'contactPhone': contactPhone,
     });
     return result.data['id'] as String;
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -9,12 +10,14 @@ class UserProvider extends ChangeNotifier {
   String phone = "";
   String photoUrl = "";
   bool isAdmin = false;
-  late final StreamSubscription<User?> _authSubscription;
+  StreamSubscription<User?>? _authSubscription;
 
   UserProvider() {
-    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
-      loadUser();
-    });
+    if (Firebase.apps.isNotEmpty) {
+      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
+        loadUser();
+      });
+    }
   }
 
   Future<void> loadUser() async {
@@ -61,7 +64,7 @@ class UserProvider extends ChangeNotifier {
 
   @override
   void dispose() {
-    _authSubscription.cancel();
+    _authSubscription?.cancel();
     super.dispose();
   }
 }

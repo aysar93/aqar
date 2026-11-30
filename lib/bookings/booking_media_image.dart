@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show appFlavor;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'dart:typed_data';
@@ -100,7 +101,9 @@ class BookingMediaImage extends StatelessWidget {
     }
     return FutureBuilder<String?>(
         future: token ??
-            FirebaseAuth.instance.currentUser?.getIdToken() ??
+            (Firebase.apps.isNotEmpty
+                ? FirebaseAuth.instance.currentUser?.getIdToken()
+                : null) ??
             Future<String?>.value(null),
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {

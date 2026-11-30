@@ -16,6 +16,7 @@ class PaymentScreen extends StatefulWidget {
   final String ownerUid;
   final SubscriptionPackageModel package;
   final OfficeSubscriptionModel? currentSubscription;
+  final Stream<Map<String, dynamic>>? accountsStream;
 
   const PaymentScreen({
     super.key,
@@ -23,6 +24,7 @@ class PaymentScreen extends StatefulWidget {
     required this.ownerUid,
     required this.package,
     this.currentSubscription,
+    this.accountsStream,
   });
 
   @override
@@ -30,7 +32,7 @@ class PaymentScreen extends StatefulWidget {
 }
 
 class _PaymentScreenState extends State<PaymentScreen> {
-  final OfficeSubscriptionService _service = OfficeSubscriptionService();
+  late final OfficeSubscriptionService _service = OfficeSubscriptionService();
   final ImagePicker _imagePicker = ImagePicker();
 
   final TextEditingController _transactionController = TextEditingController();
@@ -53,7 +55,9 @@ class _PaymentScreenState extends State<PaymentScreen> {
   @override
   void initState() {
     super.initState();
-    _accountsListener = SubscriptionPaymentAccounts.watch().listen((accounts) {
+    _accountsListener = (widget.accountsStream ??
+            SubscriptionPaymentAccounts.watch(includeManual: true))
+        .listen((accounts) {
       if (!mounted) return;
       setState(() {
         _accounts = accounts;
@@ -85,7 +89,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   bool get _requiresReceipt {
-    return _accounts.containsKey(_paymentMethod);
+    return _accounts.containsKey(_paymentMethod) && _paymentMethod != 'manual';
   }
 
   Future<void> _pickReceipt({
@@ -190,7 +194,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
       return;
     }
 
-    if (_accounts.containsKey(_paymentMethod) &&
+    if (_requiresReceipt &&
         _transactionController.text.trim().isEmpty) {
       _showMessage(
         'يرجى إدخال رقم العملية إن وجد',
@@ -483,7 +487,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             _paymentMethod = v!;
                             _qiCardNumber = _accounts[v]['number'];
                           }),
-                  title: Text(method == 'qicard' ? 'كي' : 'زين كاش')),
+                  title: Text(method == 'qicard'
+                      ? 'كي'
+                      : method == 'zaincash'
+                          ? 'زين كاش'
+                          : 'تسليم يدوي'),
+                  subtitle: Text(method == 'manual'
+                      ? 'التواصل مع الإدارة لإتمام الدفع يدويًا'
+                      : 'تحويل إلى الحساب ثم رفع صورة الإيصال')),
           ],
         ),
       ),
@@ -520,6 +531,15 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 'بالتسليم اليدوي. سيتم إرسال طلبك إلى الإدارة '
                 'لمتابعة عملية الدفع وتأكيدها',
               ),
+              if (_qiCardNumber.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _buildCopyRow(
+                  title: 'رقم هاتف الإدارة للتنسيق',
+                  value: _qiCardNumber,
+                  copyValue: _qiCardNumber,
+                  isNumber: true,
+                ),
+              ],
               const SizedBox(height: 16),
               _buildManualPhoneField(),
             ],
@@ -560,10 +580,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
               isNumber: true,
             ),
             const SizedBox(height: 14),
-            const Text(
-              'حوّل مبلغ الاشتراك إلى الحساب أعلاه '
-              'عن طريق تطبيق خدمات كي، ثم احتفظ بصورة الإيصال '
-              'وارفعها أدناه',
+            Text(
+              _paymentMethod == 'zaincash'
+                  ? 'حوّل مبلغ الاشتراك إلى الحساب أعلاه '
+                      'عن طريق تطبيق زين كاش، ثم احتفظ بصورة الإيصال '
+                      'وارفعها أدناه'
+                  : 'حوّل مبلغ الاشتراك إلى الحساب أعلاه '
+                      'عن طريق تطبيق خدمات كي، ثم احتفظ بصورة الإيصال '
+                      'وارفعها أدناه',
             ),
           ],
         ),

@@ -86,7 +86,8 @@ class _BookingWelcomeSearchState extends State<BookingWelcomeSearch> {
   @override
   void initState() {
     super.initState();
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid =
+        Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null;
     if (Firebase.apps.isNotEmpty && uid != null) {
       _notificationStream = FirebaseFirestore.instance
           .collection('users/$uid/notifications')

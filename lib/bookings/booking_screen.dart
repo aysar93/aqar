@@ -1,4 +1,5 @@
 import 'booking_access_guard.dart';
+import 'package:firebase_core/firebase_core.dart';
 import '../screens/login_screen.dart';
 import 'booking_form_validator.dart';
 import '../features/property_map/models/property_location.dart';
@@ -670,10 +671,12 @@ class _BookingScreenState extends State<BookingScreen> {
                                 children: [
                                   StreamBuilder<
                                       DocumentSnapshot<Map<String, dynamic>>>(
-                                    stream: FirebaseFirestore.instance
-                                        .doc(
-                                            'booking_settings/platform_controls')
-                                        .snapshots(),
+                                    stream: Firebase.apps.isNotEmpty
+                                        ? FirebaseFirestore.instance
+                                            .doc(
+                                                'booking_settings/platform_controls')
+                                            .snapshots()
+                                        : const Stream.empty(),
                                     builder: (context, snap) {
                                       final data = snap.data?.data();
                                       if (data == null ||
@@ -1517,8 +1520,8 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
   DateTime calendarMonth = bookingBaghdadMonth();
   late Future<Map<String, dynamic>> availability = loadAvailability();
   Future<Map<String, dynamic>> loadAvailability() async {
-    if (FirebaseAuth.instance.currentUser == null &&
-        identical(widget.call, bookingCall)) {
+    if (identical(widget.call, bookingCall) &&
+        (Firebase.apps.isEmpty || FirebaseAuth.instance.currentUser == null)) {
       return const {
         'slots': [],
         'timeZone': 'Asia/Baghdad',
@@ -1785,9 +1788,11 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
         start!.isBefore(end!) &&
         start!.isAfter(DateTime.now());
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .doc('booking_settings/platform_controls')
-          .snapshots(),
+      stream: Firebase.apps.isNotEmpty
+          ? FirebaseFirestore.instance
+              .doc('booking_settings/platform_controls')
+              .snapshots()
+          : const Stream.empty(),
       builder: (context, platformSnap) {
         final platformData = platformSnap.data?.data();
         final bool platformDisabled =
@@ -5239,7 +5244,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 final effectiveOwnerId =
                     fields['ownerId']!.text.trim().isNotEmpty
                         ? fields['ownerId']!.text.trim()
-                        : (widget.ownerMode
+                        : (widget.ownerMode && Firebase.apps.isNotEmpty
                             ? (FirebaseAuth.instance.currentUser?.uid ?? '')
                             : '');
                 final wasNew = _venueId == null;

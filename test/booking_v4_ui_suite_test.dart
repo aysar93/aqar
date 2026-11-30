@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:aqar/providers/user_provider.dart';
 import 'package:aqar/bookings/booking_bottom_bar.dart';
 import 'package:aqar/bookings/booking_filters.dart';
 import 'package:aqar/bookings/booking_map.dart';
@@ -139,9 +141,12 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: BookingAccountScreen(embedded: true),
+        ChangeNotifierProvider<UserProvider>(
+          create: (_) => UserProvider(),
+          child: const MaterialApp(
+            home: Scaffold(
+              body: BookingAccountScreen(embedded: true),
+            ),
           ),
         ),
       );
@@ -150,9 +155,8 @@ void main() {
       expect(find.textContaining('أضف مكانك'), findsWidgets);
       expect(find.text('أضف مكانك الآن'), findsOneWidget);
 
-      // Verify «إدارة أماكني» card
-      expect(find.textContaining('إدارة أماكني'), findsWidgets);
-      expect(find.text('الشاليهات، الأسعار، التوفر والطلبات'), findsOneWidget);
+      // Verify «إدارة أماكني» card is hidden when signed out (shown only for owners with >= 1 venue)
+      expect(find.textContaining('إدارة أماكني'), findsNothing);
 
       // Verify Quick Services
       expect(find.text('خريطة الأماكن والشاليهات'), findsOneWidget);

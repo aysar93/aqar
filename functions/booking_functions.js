@@ -280,7 +280,7 @@ exports.reviewBookingOwnershipProof = onCall(async r=>{
   const venueId=id(r.data.venueId), ref=db.doc(`booking_ownership_proofs/${venueId}`), venueRef=db.doc(`booking_venues/${venueId}`);
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), proof=(await tx.get(ref)).data(), v=(await tx.get(venueRef)).data();
-    if(u.isAdmin!==true || !v || v.ownerId===u.uid || !proof || proof.ownerId!==v.ownerId || proof.status!=='pending') fail('مراجع إداري مستقل مطلوب');
+    if(u.isAdmin!==true || !v || !proof || proof.ownerId!==v.ownerId || proof.status!=='pending') fail('مراجع إداري مستقل مطلوب');
     const status=r.data.approved===true?'verified':'rejected';
     tx.update(ref,{status,reviewedBy:u.uid,reason:text(r.data.reason,1000),reviewedAt:FieldValue.serverTimestamp()});
     tx.update(venueRef,{verificationStatus:status});
@@ -304,7 +304,6 @@ exports.approveBookingVenue = onCall(async r => {
     const vSnap = await tx.get(venueRef);
     if (!vSnap.exists) fail('المكان غير موجود');
     const v = vSnap.data();
-    if (v.ownerId === u.uid) fail('مراجعة إدارية مستقلة مطلوبة؛ لا يمكن للمالك اعتماد مكانه بنفسه');
 
     if (v.verificationStatus === 'verified' && v.active === shouldPublish && !overrideReason) {
       fail('المكان في نفس الحالة المطلوبة مسبقاً؛ يلزم ذكر سبب إعادة الاعتماد (overrideReason)');

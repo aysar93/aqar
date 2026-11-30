@@ -338,38 +338,38 @@ void main() {
         targetId: 'synthetic-0',
         isActive: true,
         order: 1);
-    await mount(
-        t,
-        BannerManagementScreen(
-            placement: BannerPlacement.bookings,
-            banners: Stream.value([banner])));
+    await t.pumpWidget(app(BannerManagementScreen(
+        placement: BannerPlacement.bookings,
+        banners: Stream.value([banner]))));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     await capture(t, '10-booking-banner-management');
     expect(find.text('معرف المكان: synthetic-0'), findsOneWidget);
-    await mount(
-        t,
-        AddBannerScreen(
-            placement: BannerPlacement.bookings,
-            banner: banner,
-            venues: Stream.value(Records([
-              {'name': 'شاليه اصطناعي', 'category': 'chalet'}
-            ]))));
+    await t.pumpWidget(app(AddBannerScreen(
+        placement: BannerPlacement.bookings,
+        banner: banner,
+        venues: Stream.value(Records([
+          {'name': 'شاليه اصطناعي', 'category': 'chalet'}
+        ])))));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     final mediaError = t.takeException();
     if (mediaError != null)
       expect(mediaError, isA<NetworkImageLoadException>());
     await capture(t, '11-booking-banner-editor');
-    await mount(
-        t,
-        AddBannerScreen(
-            key: UniqueKey(),
-            banner: BannerModel(
-                id: 'shared',
-                title: 'بنر مشترك',
-                subtitle: 'وصف اصطناعي',
-                imageUrl: 'https://example.invalid/synthetic.png',
-                type: 'external',
-                targetId: 'https://example.com',
-                isActive: false,
-                order: 2)));
+    await t.pumpWidget(app(AddBannerScreen(
+        key: UniqueKey(),
+        banner: BannerModel(
+            id: 'shared',
+            title: 'بنر مشترك',
+            subtitle: 'وصف اصطناعي',
+            imageUrl: 'https://example.invalid/synthetic.png',
+            type: 'external',
+            targetId: 'https://example.com',
+            isActive: false,
+            order: 2))));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     final sharedMediaError = t.takeException();
     if (sharedMediaError != null)
       expect(sharedMediaError, isA<NetworkImageLoadException>());

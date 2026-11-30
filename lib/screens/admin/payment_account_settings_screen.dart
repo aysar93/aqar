@@ -23,13 +23,18 @@ class PaymentAccountSettingsScreen extends StatefulWidget {
 
 class _PaymentAccountSettingsScreenState
     extends State<PaymentAccountSettingsScreen> {
+  static const _methods = ['qicard', 'zaincash', 'manual'];
+
   final controllers = {
-    for (final m in ['qicard', 'zaincash']) m: TextEditingController()
+    for (final m in _methods) m: TextEditingController()
   };
-  final enabled = {'qicard': false, 'zaincash': false};
+  final enabled = {for (final m in _methods) m: false};
+  final savedNumbers = {for (final m in _methods) m: ''};
+  final savedEnabled = {for (final m in _methods) m: false};
   int revision = 0;
   bool loaded = false, busy = false;
   String? error;
+  String? successMessage;
   @override
   void initState() {
     super.initState();
@@ -40,12 +45,18 @@ class _PaymentAccountSettingsScreenState
     try {
       final result = await widget.call('getPaymentAccountSettings', {});
       if (!mounted) return;
-      for (final m in controllers.keys) {
-        controllers[m]!.text = result['methods'][m]['number'];
-        enabled[m] = result['methods'][m]['enabled'] == true;
+      final methodsMap = result['methods'] as Map? ?? {};
+      for (final m in _methods) {
+        final item = methodsMap[m] as Map? ?? const {};
+        final number = (item['number'] ?? '').toString();
+        final isOn = item['enabled'] == true;
+        controllers[m]!.text = number;
+        enabled[m] = isOn;
+        savedNumbers[m] = number;
+        savedEnabled[m] = isOn;
       }
       setState(() {
-        revision = result['revision'];
+        revision = result['revision'] as int? ?? 0;
         loaded = true;
       });
     } catch (e) {
@@ -60,17 +71,31 @@ class _PaymentAccountSettingsScreenState
     setState(() {
       busy = true;
       error = null;
+      successMessage = null;
     });
     try {
+      final payload = {
+        for (final m in _methods)
+          m: {
+            'number': m == 'manual'
+                ? controllers[m]!.text.replaceAll(RegExp(r'\s+'), '').trim()
+                : controllers[m]!.text.trim(),
+            'enabled': enabled[m]
+          }
+      };
       await widget.call('savePaymentAccountSettings', {
         'revision': revision,
-        'methods': {
-          for (final m in controllers.keys)
-            m: {'number': controllers[m]!.text.trim(), 'enabled': enabled[m]}
-        }
+        'methods': payload,
       });
       if (!mounted) return;
       revision++;
+      for (final m in _methods) {
+        savedNumbers[m] = payload[m]!['number'] as String;
+        savedEnabled[m] = payload[m]!['enabled'] as bool;
+      }
+      setState(() {
+        successMessage = 'تم حفظ حسابات الدفع';
+      });
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('تم حفظ حسابات الدفع')));
     } on FirebaseFunctionsException catch (e) {
@@ -79,6 +104,48 @@ class _PaymentAccountSettingsScreenState
       if (mounted) setState(() => error = 'تعذر الحفظ');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  String _titleFor(String method) {
+    switch (method) {
+      case 'qicard':
+        return 'كي (Ki / Qi)';
+      case 'zaincash':
+        return 'زين كاش (Zain Cash)';
+      case 'manual':
+        return 'التسليم اليدوي (لاشتراكات المكاتب فقط)';
+      default:
+        return method;
+    }
+  }
+
+  String _subtitleFor(String method) {
+    switch (method) {
+      case 'qicard':
+        return 'رقم مكون من 10–16 رقمًا.';
+      case 'zaincash':
+        return 'رقم من 11 رقمًا يبدأ بـ07.';
+      case 'manual':
+        return 'رقم هاتف للتنسيق عند اختيار التسليم اليدوي (11 رقمًا يبدأ بـ07 أو +9647).';
+      default:
+        return '';
+    }
+  }
+
+  String _fieldLabelFor(String method) =>
+      method == 'manual' ? 'رقم هاتف التسليم اليدوي' : 'رقم حساب المستلم';
+
+  String _saveLabelFor(String method) {
+    switch (method) {
+      case 'qicard':
+        return 'حفظ حساب كي';
+      case 'zaincash':
+        return 'حفظ حساب زين كاش';
+      case 'manual':
+        return 'حفظ التسليم اليدوي';
+      default:
+        return 'حفظ';
     }
   }
 
@@ -93,16 +160,31 @@ class _PaymentAccountSettingsScreenState
   @override
   Widget build(BuildContext context) => BookingScaffold(
       appBar: AppBar(title: const Text('حسابات الدفع المشتركة')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
+      body: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
         const BookingSection(
-            title: 'المستلم المعتمد للتحويل اليدوي',
+            title: 'المستلم المعتمد وطرق الدفع',
             subtitle:
-                'هذه الحسابات مشتركة بين الاشتراكات والحجوزات. راجع الرقم قبل الحفظ؛ يتطلب التعديل صلاحية الخادم.',
+                'حسابات كي وزين كاش مشتركة بين الاشتراكات والحجوزات، بينما التسليم اليدوي مخصص لاشتراكات المكاتب فقط. يتطلب التعديل صلاحية الخادم.',
             child: Text(
                 'لا تتضمن الإعدادات الحالية اسم صاحب الحساب. لا يعرض التطبيق اسم مستلم مفترض.',
                 style: TextStyle(height: 1.8))),
         if (!loaded && error == null) const LinearProgressIndicator(),
         if (error != null) BookingActionReason(reason: error!),
+        if (successMessage != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              successMessage!,
+              style: const TextStyle(
+                color: Colors.green,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
         if (error != null && !loaded)
           OutlinedButton(
               onPressed: busy
@@ -112,30 +194,47 @@ class _PaymentAccountSettingsScreenState
                       load();
                     },
               child: const Text('إعادة تحميل الحسابات')),
-        for (final method in controllers.keys)
+        for (final method in _methods)
           BookingSection(
-              title: method == 'qicard' ? 'Ki / Qi' : 'Zain Cash',
-              subtitle: method == 'qicard'
-                  ? 'رقم مكون من 10–16 رقمًا.'
-                  : 'رقم من 11 رقمًا يبدأ بـ07.',
-              child: Column(children: [
-                TextField(
-                    controller: controllers[method],
-                    enabled: loaded && !busy,
-                    keyboardType: TextInputType.number,
-                    textDirection: TextDirection.ltr,
-                    decoration: const InputDecoration(
-                        labelText: 'رقم حساب المستلم',
-                        prefixIcon:
-                            Icon(Icons.account_balance_wallet_outlined))),
-                SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('إتاحة الوسيلة للمستخدمين'),
-                    value: enabled[method]!,
-                    onChanged: loaded && !busy
-                        ? (value) => setState(() => enabled[method] = value)
-                        : null),
-              ])),
+              title: _titleFor(method),
+              subtitle: _subtitleFor(method),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'الحالة الحالية: ${savedEnabled[method]! ? 'مفعّل' : 'معطّل'}'
+                      ' • الرقم المحفوظ: ${savedNumbers[method]!.isEmpty ? 'غير محدد' : savedNumbers[method]!}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                        controller: controllers[method],
+                        enabled: loaded && !busy,
+                        keyboardType: TextInputType.phone,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                            labelText: _fieldLabelFor(method),
+                            prefixIcon: Icon(method == 'manual'
+                                ? Icons.phone_outlined
+                                : Icons.account_balance_wallet_outlined))),
+                    SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('إتاحة الوسيلة للمستخدمين'),
+                        value: enabled[method]!,
+                        onChanged: loaded && !busy
+                            ? (value) =>
+                                setState(() => enabled[method] = value)
+                            : null),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: loaded && !busy ? save : null,
+                        icon: const Icon(Icons.save_outlined),
+                        label: Text(busy ? 'جارٍ الحفظ' : _saveLabelFor(method)),
+                      ),
+                    ),
+                  ])),
         if (!loaded)
           const BookingActionReason(
               reason:
@@ -149,6 +248,6 @@ class _PaymentAccountSettingsScreenState
             label: Text(busy ? 'جارٍ الحفظ' : 'حفظ حسابات الدفع')),
         const BookingActionReason(
             reason:
-                'إيقاف وسيلة يخفيها من خيارات الدفع. لا يحذف ذلك بيانات التحويل المحفوظة مع الحجوزات السابقة.'),
-      ]));
+                'إيقاف وسيلة يخفيها من خيارات الدفع. لا يحذف ذلك بيانات التحويل المحفوظة مع الحجوزات أو الاشتراكات السابقة.'),
+      ])));
 }
