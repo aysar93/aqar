@@ -1,4 +1,4 @@
-const {test} = require('node:test');
+const {test, before} = require('node:test');
 const assert = require('node:assert/strict');
 const {initializeApp} = require('firebase-admin/app');
 const {getFirestore} = require('firebase-admin/firestore');
@@ -8,10 +8,38 @@ initializeApp({projectId:'demo-aqar',storageBucket:'demo-aqar.appspot.com'});
 const db=getFirestore(), f=require('./booking_functions');
 const call=(name,uid,data)=>f[name].run({auth:{uid},data});
 const receiptBytes=()=>require('sharp')({create:{width:16,height:16,channels:3,background:'red'}}).jpeg().toBuffer();
+const RUN = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2,6)}`;
+const rid = k => `${RUN}_${k}`;
+
+before(async () => {
+  const fixedDocs = [
+    'bookings/xqr', 'booking_reviews/xqr',
+    'booking_message_limits/xqr_xcustomer',
+    'booking_messages/xqr/messages/xcustomer_one',
+    'booking_messages/xqr/messages/xcustomer_two',
+    'bookings/customer1_request', 'bookings/customer2_request',
+    'bookings/customer1_adjacent', 'bookings/customer2_expired-replacement',
+    'bookings/p2customer_night', 'bookings/p2customer_hourly',
+    'bookings/support-complete', 'booking_reviews/support-complete',
+    'bookings/tqr', 'bookings/treminder',
+    'bookings/retryqr', 'booking_checkin_codes/retryqr',
+  ];
+  await Promise.all(fixedDocs.map(p => db.doc(p).delete()));
+  const cleanupQueries = [
+    db.collection('notifications').where('bookingId', 'in', ['customer1_request', 'customer2_request', 'p2customer_night', 'treminder']).get(),
+    db.collection('booking_payment_references').where('bookingId', 'in', ['customer1_request', 'customer2_request', 'p2customer_night']).get(),
+    db.collection('booking_ledger').where('bookingId', 'in', ['xqr', 'customer1_request', 'customer2_request', 'p2customer_night']).get(),
+    db.collection('booking_reports').where('bookingId', 'in', ['customer1_request', 'customer2_request']).get(),
+    db.collection('booking_action_audit').where('bookingId', 'in', ['p2customer_night', 'retryqr']).get(),
+    db.collection('booking_finance_audit').where('targetUid', '==', 'p2owner').get(),
+  ];
+  const snaps = await Promise.all(cleanupQueries);
+  await Promise.all(snaps.flatMap(s => s.docs.map(d => d.ref.delete())));
+});
 test('malformed receipt is rejected, removable only by author while unlinked, and removal is idempotent',async()=>{
-  const uid='receipt_cleanup_customer',bookingId='receipt_cleanup_booking';
+  const uid=rid('receipt_cleanup_customer'),other=rid('receipt_cleanup_other'),bookingId=rid('receipt_cleanup_booking');
   await db.doc(`users/${uid}`).set({isBlocked:false});
-  await db.doc('users/receipt_cleanup_other').set({isBlocked:false});
+  await db.doc(`users/${other}`).set({isBlocked:false});
   const bRef=db.doc(`bookings/${bookingId}`);
   await bRef.set({customerId:uid,status:'held',version:1});
   const path=`booking_receipts/${bookingId}/${uid}/100.jpg`,file=getStorage().bucket().file(path);
@@ -19,7 +47,7 @@ test('malformed receipt is rejected, removable only by author while unlinked, an
   const before=(await bRef.get()).data();
   await assert.rejects(call('actOnBooking',uid,{bookingId,action:'submitPayment',receiptPath:path}));
   assert.deepEqual((await bRef.get()).data(),before);
-  await assert.rejects(call('discardInvalidBookingReceipt','receipt_cleanup_other',{bookingId,path}));
+  await assert.rejects(call('discardInvalidBookingReceipt',other,{bookingId,path}));
   await bRef.update({receiptPath:path});
   await assert.rejects(call('discardInvalidBookingReceipt',uid,{bookingId,path}));
   await bRef.set(before);

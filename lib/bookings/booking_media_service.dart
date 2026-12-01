@@ -178,11 +178,67 @@ class BookingMediaService {
         : '$base?mediaId=${Uri.encodeComponent(id)}';
   }
 
+  static const int maxRawImageBytes = 10 * 1024 * 1024;
+  static const int maxEncodedImageBinaryBytes = 6815744; // 6.5 MiB (~9.08 MB base64)
+
+  static bool isSupportedImageBytes(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return true; // JPEG
+    }
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return true; // PNG
+    }
+    return false;
+  }
+
+  static Future<Uint8List> prepareImageUploadBytes(
+    Uint8List rawBytes, {
+    Future<Uint8List> Function(Uint8List bytes)? compress,
+  }) async {
+    if (rawBytes.isEmpty || rawBytes.length > maxRawImageBytes) {
+      throw StateError('حجم الملف يتجاوز الحد المسموح به (10 ميغابايت)');
+    }
+    if (compress != null) {
+      try {
+        final compressed = await compress(rawBytes);
+        if (compressed.isNotEmpty &&
+            isSupportedImageBytes(compressed) &&
+            compressed.length <= maxEncodedImageBinaryBytes) {
+          return compressed;
+        }
+      } catch (_) {
+        // Fall through to safe raw validation below.
+      }
+    }
+    if (!isSupportedImageBytes(rawBytes)) {
+      throw StateError(
+          'تعذر تحويل صيغة الصورة إلى JPEG. يرجى اختيار صورة بصيغة JPEG أو PNG.');
+    }
+    if (rawBytes.length > maxEncodedImageBinaryBytes) {
+      throw StateError(
+          'حجم الصورة كبير جداً بعد تعذر الضغط؛ يرجى اختيار صورة أصغر من 6.5 ميغابايت.');
+    }
+    return rawBytes;
+  }
+
   static Future<Map<String, dynamic>> uploadImage(
       Uint8List bytes, BookingMediaCall call,
       {String? venueId, bool banner = false}) {
-    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
-      throw StateError('حجم الصورة غير صالح');
+    if (bytes.isEmpty ||
+        bytes.length > maxEncodedImageBinaryBytes ||
+        !isSupportedImageBytes(bytes)) {
+      throw StateError('حجم أو صيغة الصورة غير صالحة');
     }
     return call('uploadBookingImage', {
       'kind': banner ? 'banner' : 'venue',
@@ -229,20 +285,26 @@ class BookingMediaService {
         final end = (offset + chunkSize).clamp(0, bytes.length);
         for (var attempt = 0;; attempt++) {
           try {
-            final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+            final forceRefresh = attempt > 0;
+            final token = await FirebaseAuth.instance.currentUser
+                ?.getIdToken(forceRefresh);
             final response = await http
                 .post(
                     Uri.parse(
                         '$base?mediaId=$mediaId&index=${offset ~/ chunkSize}'),
                     headers: {
-                      'Authorization': 'Bearer $token',
+                      if (token != null) 'Authorization': 'Bearer $token',
                       'Content-Type': 'application/octet-stream'
                     },
                     body: bytes.sublist(offset, end))
                 .timeout(const Duration(seconds: 120));
             if (response.statusCode == 200) break;
+            if ((response.statusCode == 401 || response.statusCode == 403) &&
+                attempt == 0) {
+              continue;
+            }
             if (response.statusCode < 500) {
-              throw StateError('رفع الفيديو مرفوض');
+              throw StateError('رفع الفيديو مرفوض (${response.statusCode})');
             }
             throw http.ClientException('server');
           } on StateError {

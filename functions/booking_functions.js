@@ -922,8 +922,11 @@ exports.requestBooking = onCall(async r => {
       }
     } catch (_) {}
     const expectedDeposit = policy(() => venueDeposit(venue)) || categoryDeposit || 50000;
-    if (!expectedDeposit || !venue?.active || venue.ownerId === u.uid || d.acceptedTerms !== venue.terms || d.deposit !== expectedDeposit) fail('راجع الأسعار والشروط الحالية');
-    const priced = policy(()=>quote(venue,{...d,start,end}));
+    if (!venue?.active) fail('هذا المكان غير متاح للحجز حالياً');
+    if (venue.ownerId === u.uid) fail('لا يمكنك حجز مكانك الخاص');
+    if (!expectedDeposit || String(d.acceptedTerms ?? '').trim() !== String(venue.terms ?? '').trim() || d.deposit !== expectedDeposit) fail('راجع الأسعار والشروط الحالية');
+    const pricedVenue = venueDeposit(venue) != null ? venue : { ...venue, deposit: expectedDeposit };
+    const priced = policy(() => quote(pricedVenue, { ...d, start, end }));
     if (d.price !== priced.total || d.cancellationPolicy?.freeCancellationHours !== venue.cancellationPolicy?.freeCancellationHours || d.cancellationPolicy?.lateRefundPercent !== venue.cancellationPolicy?.lateRefundPercent) fail('راجع السعر وسياسة الإلغاء');
     const owner = (await tx.get(db.doc(`users/${venue.ownerId}`))).data();
     if (!owner || owner.isBlocked) fail('المالك غير متاح');

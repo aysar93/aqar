@@ -8,6 +8,9 @@ class TestUser extends Fake implements User {
   String get uid => 'synthetic-owner';
   @override
   bool get isAnonymous => false;
+  @override
+  Future<String?> getIdToken([bool forceRefresh = false]) async =>
+      'synthetic-token';
 }
 
 class TestAuth extends Fake implements FirebaseAuth {

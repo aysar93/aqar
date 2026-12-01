@@ -170,7 +170,7 @@ class BookingShiftVisual {
           return BookingShiftKind.fullDay;
         }
       }
-      if (checkInMinute >= 780 || checkInMinute < 240) {
+      if (checkInMinute >= 720 || checkInMinute < 240) {
         return BookingShiftKind.evening;
       }
       return BookingShiftKind.morning;

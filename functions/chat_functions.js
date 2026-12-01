@@ -1,13 +1,29 @@
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const { bookingStorageBucket } = require("./booking_storage_bucket");
 const { canDeleteMessage, isOfficeOpen } = require("./chat_policy");
 
 async function removeAttachments(chatId, paths) {
-  // A per-chat query is not an authoritative global reference registry and
-  // cannot exclude concurrent legacy writes. Retain bytes until the separate
-  // recovery-backed, generation-pinned cleanup protocol is deployed.
-  return { retained: true, reason: 'awaiting_reference_registry' };
+  const unique = [...new Set((paths || []).filter(p => typeof p === "string" && p.length > 0))];
+  if (!unique.length) return { deleted: 0 };
+  const bucket = bookingStorageBucket();
+  const messagesRef = getFirestore().collection("chats").doc(chatId).collection("messages");
+  let deleted = 0;
+  for (const path of unique) {
+    if (path.includes("..") || (!path.startsWith(`chat_audio/${chatId}/`) && !path.startsWith(`chat_images/${chatId}/`))) {
+      continue;
+    }
+    const [byAudio, byImage] = await Promise.all([
+      messagesRef.where("audioPath", "==", path).limit(5).get(),
+      messagesRef.where("imagePath", "==", path).limit(5).get(),
+    ]);
+    const stillReferenced = [...byAudio.docs, ...byImage.docs].some(doc => !doc.data().deletedAt);
+    if (stillReferenced) continue;
+    await bucket.file(path).delete({ ignoreNotFound: true });
+    deleted++;
+  }
+  return { deleted };
 }
 
 exports.deleteChatMessage = onCall(async (request) => {
