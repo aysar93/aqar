@@ -22,11 +22,14 @@ function normalized(value) {
 }
 function metadata(data, previous = {}) {
   const result = {};
-  for (const key of ['capacity', 'bedrooms']) {
+  for (const key of ['capacity', 'bedrooms', 'bathrooms', 'pools', 'parkingSpots']) {
     const value = data[key] ?? previous[key] ?? 0;
     if (!Number.isSafeInteger(value) || value < 0 || value > 10000) throw Error('سعة أو عدد غرف غير صالح');
     result[key] = value;
   }
+  const area = data.area ?? previous.area ?? 0;
+  if (!Number.isSafeInteger(area) || area < 0 || area > 1000000) throw Error('مساحة غير صالحة');
+  result.area = area;
   result.amenities = data.amenities ?? previous.amenities ?? [];
   if (!Array.isArray(result.amenities)) throw Error('مرافق غير صالحة: يجب إرسال قائمة من المرافق');
   const invalid = result.amenities.filter(x => typeof x !== 'string' || !amenities.includes(x));

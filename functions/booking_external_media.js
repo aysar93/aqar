@@ -43,7 +43,7 @@ exports.uploadBookingImage = onCall({timeoutSeconds:300,memory:'512MiB'},async r
     const source=imageBytes(r.data.base64);
     // Decode and re-encode, matching the validation Cloudinary previously supplied.
     // Pixel bound also prevents compressed decompression bombs; strip metadata.
-    const bytes=await sharp(source.bytes,{limitInputPixels:40000000,failOn:'warning'})
+    const bytes=await sharp(source.bytes,{limitInputPixels:40000000,failOn:'error'})
       .rotate().resize({width:2560,height:2560,fit:'inside',withoutEnlargement:true})
       .jpeg({quality:80}).toBuffer();
     if(!bytes.length || bytes.length>LIMITS.image) throw Error('image_limit');
