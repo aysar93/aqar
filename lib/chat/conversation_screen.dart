@@ -666,6 +666,8 @@ class _ConversationScreenState extends State<ConversationScreen>
       try {
         await _service.deleteForEveryone(_chatId!, doc.id);
         _notice('تم حذف الرسالة لدى الجميع');
+      } on ChatDeletionException catch (error) {
+        _notice(error.message);
       } catch (_) {
         _notice('تعذر الحذف. قد تكون المهلة انتهت أو الاتصال غير متاح');
       }

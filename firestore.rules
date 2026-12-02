@@ -1080,7 +1080,9 @@ match /chats/{chatId} {
         d.type in ['text', 'image', 'location', 'property', 'audio'] &&
         d.imageUrl is string && d.imageUrl.size() <= 2048 &&
         d.get('imagePath', '') is string && d.get('imagePath', '').size() <= 512 &&
-        (d.get('imagePath', '') == '' || d.imagePath.matches('chat_images/' + chatId + '/' + request.auth.uid + '/[0-9]+[.](jpg|png)')) &&
+        (d.get('imagePath', '') == '' ||
+          d.imagePath.matches('chat_images/' + chatId + '/' + request.auth.uid + '/[0-9]+[.](jpg|png)') ||
+          d.imagePath.matches('uploads/private/chat_images/' + chatId + '/' + request.auth.uid + '/[a-f0-9]{32}[.](jpg|png)')) &&
         d.get('audioUrl', '') is string && d.get('audioUrl', '').size() <= 2048 &&
         d.get('audioPath', '') is string && d.get('audioPath', '').size() <= 512 &&
         d.get('replyToId', '') is string && d.get('replyToId', '').size() <= 128 &&
@@ -1089,7 +1091,9 @@ match /chats/{chatId} {
         (d.get('replyToId', '') == '' || exists(/databases/$(database)/documents/chats/$(chatId)/messages/$(d.replyToId))) &&
         (d.type != 'audio' || (chatSettings().get('chatPreferences', {}).get('voiceEnabled', true) == true &&
           d.audioSeconds is int && d.audioSeconds > 0 && d.audioSeconds <= chatSettings().get('chatPreferences', {}).get('voiceSeconds', 120) &&
-          (d.audioPath.matches('chat_audio/' + chatId + '/' + request.auth.uid + '/[0-9]+[.]m4a') || (d.audioPath == '' && d.audioUrl.matches('https://res[.]cloudinary[.]com/hwxcrlcj/video/upload/.+'))) )) &&
+          (d.audioPath.matches('chat_audio/' + chatId + '/' + request.auth.uid + '/[0-9]+[.]m4a') ||
+            d.audioPath.matches('uploads/private/chat_audio/' + chatId + '/' + request.auth.uid + '/[a-f0-9]{32}[.]m4a') ||
+            (d.audioPath == '' && d.audioUrl.matches('https://res[.]cloudinary[.]com/hwxcrlcj/video/upload/.+'))) )) &&
         (d.type != 'property' || (d.property is map && d.property.keys().hasOnly(['id', 'title', 'imageUrl', 'price', 'location', 'adType', 'number']) &&
           d.property.id is string && d.property.id.size() <= 128 &&
           d.property.title is string && d.property.title.size() <= 300 &&

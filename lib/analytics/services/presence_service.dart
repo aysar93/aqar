@@ -28,20 +28,47 @@ class PresenceService {
       FirebaseFunctions? functions,
       FirebaseAuth? auth,
       Duration Function()? elapsed})
-      : _database = database ??
-            FirebaseDatabase.instanceFor(
-              app: Firebase.app(),
-              databaseURL: PushMigration.isolated
-                  ? 'https://aqar-fcm-test-20261014-default-rtdb.firebaseio.com'
-                  : presenceDatabaseUrlForProject(
-                      Firebase.app().options.projectId,
-                      Firebase.app().options.databaseURL),
-            ),
+      : _database = database ?? _defaultDatabase(),
         _functions = functions,
         _auth = auth,
         _elapsed = elapsed ?? (Stopwatch()..start()).elapsedGetter;
 
-  final FirebaseDatabase _database;
+  @visibleForTesting
+  PresenceService.unavailable({
+    FirebaseFunctions? functions,
+    FirebaseAuth? auth,
+    Duration Function()? elapsed,
+  })  : _database = null,
+        _functions = functions,
+        _auth = auth,
+        _elapsed = elapsed ?? (Stopwatch()..start()).elapsedGetter;
+
+  @visibleForTesting
+  static String? resolveOptionalDatabaseUrl(
+      String projectId, String? configuredUrl) {
+    if (PushMigration.isolated) {
+      return 'https://aqar-fcm-test-20261014-default-rtdb.firebaseio.com';
+    }
+    try {
+      return presenceDatabaseUrlForProject(projectId, configuredUrl);
+    } on StateError {
+      if (projectId == 'aqar-9f3f9') rethrow;
+      return null;
+    }
+  }
+
+  static FirebaseDatabase? _defaultDatabase() {
+    final app = Firebase.app();
+    final url = resolveOptionalDatabaseUrl(
+      app.options.projectId,
+      app.options.databaseURL,
+    );
+    if (url == null) return null;
+    return FirebaseDatabase.instanceFor(app: app, databaseURL: url);
+  }
+
+  final FirebaseDatabase? _database;
+  bool get isAvailable => _database != null;
   final FirebaseFunctions? _functions;
   final FirebaseAuth? _auth;
   final Duration Function() _elapsed;
@@ -124,7 +151,9 @@ class PresenceService {
   late final StreamController<DatabaseEvent> _transport =
       StreamController<DatabaseEvent>.broadcast(
     onListen: () {
-      _transportSubscription = _database.ref('.info/connected').onValue.listen(
+      final db = _database;
+      if (db == null) return;
+      _transportSubscription = db.ref('.info/connected').onValue.listen(
         (event) {
           _transportConnected = event.snapshot.value == true;
           _transport.add(event);
@@ -142,13 +171,14 @@ class PresenceService {
   );
 
   Future<void> connect(String uid) async {
-    if (PushMigration.isolated) return;
+    final db = _database;
+    if (PushMigration.isolated || db == null) return;
     if (_uid == uid && _connectedSubscription != null) {
       if (_connection != null) _publish(_connection!, _generation);
       return;
     }
     await disconnect();
-    await _database.goOnline();
+    await db.goOnline();
     _uid = uid;
     final generation = ++_generation;
     _connectedSubscription = _transport.stream.listen((event) {
@@ -166,10 +196,11 @@ class PresenceService {
   }
 
   void _beginConnection(String uid, int generation) {
-    if (generation != _generation) return;
+    final db = _database;
+    if (generation != _generation || db == null) return;
     // Rotate on every physical reconnect: delayed cleanup from an old socket
     // must never remove its replacement's connection.
-    final ref = _database.ref('presence/$uid/connections').push();
+    final ref = db.ref('presence/$uid/connections').push();
     _connection = ref;
     _ownedConnections.add(ref);
     _published = false;
@@ -225,11 +256,12 @@ class PresenceService {
     _connectedSubscription = null;
     await _ownConnectionSubscription?.cancel();
     _ownConnectionSubscription = null;
-    if (uid == null || owned.isEmpty) return;
+    final db = _database;
+    if (uid == null || owned.isEmpty || db == null) return;
     try {
       // Let any pending registration finish before removing/cancelling it.
       await _publication.timeout(const Duration(seconds: 5));
-      await _database.ref('presence/$uid/connections').update({
+      await db.ref('presence/$uid/connections').update({
         for (final ref in owned) ref.key!: null,
       }).timeout(const Duration(seconds: 5));
       await Future.wait(owned.map((ref) => ref.onDisconnect().cancel()))
@@ -238,14 +270,16 @@ class PresenceService {
       _log(error, stack);
       // When offline, writes cannot be acknowledged. Close the transport while
       // still authenticated; keep the registered server cleanup as fallback.
-      await _database.goOffline();
+      await db.goOffline();
     } finally {
       _publication = Future.value();
     }
   }
 
   Future<DateTime> serverNow() async {
-    final snapshot = await _database
+    final db = _database;
+    if (db == null) return DateTime.now();
+    final snapshot = await db
         .ref('.info/serverTimeOffset')
         // .info is SDK-local metadata. Android get() sends it as a server
         // data path and fails with "Invalid token in path". A one-shot
@@ -261,6 +295,11 @@ class PresenceService {
   }
 
   Stream<int> onlineCount() async* {
+    final db = _database;
+    if (db == null) {
+      yield 0;
+      return;
+    }
     try {
       // Server checks users/UID.isAdmin; clients cannot grant themselves ACLs.
       await _ensureDashboardAuthorization();
@@ -284,7 +323,7 @@ class PresenceService {
       }, onError: reportError);
       // Objects sort after booleans; missing connections = null. Legacy/offline
       // UID nodes are excluded on the server, not downloaded and filtered.
-      final data = _database
+      final data = db
           .ref('presence')
           .orderByChild('connections')
           .startAt(true)

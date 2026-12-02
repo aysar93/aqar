@@ -15,6 +15,7 @@ class FCMService {
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
 
   static bool _initialized = false;
+  static bool _oneSignalInitialized = false;
   static final _tokenSync = PushTokenSyncGate();
   static const _privacyChannel = MethodChannel('aqar/push_privacy');
   static final _bookingForeground = BookingForegroundNotice(
@@ -147,6 +148,7 @@ class FCMService {
             ? bridgeAppId
             : "810a4d8d-cfac-492a-956e-0cff98248d25",
       );
+      _oneSignalInitialized = true;
 
       // عند كون التطبيق مفتوحاً، OneSignal قد يعترض الإشعار
       // ولا يعرضه في شريط إشعارات الهاتف افتراضياً.
@@ -262,7 +264,7 @@ class FCMService {
       debugPrint('FCM permission check failed: $error');
     }
 
-    if (PushMigration.oneSignalEnabled) {
+    if (PushMigration.oneSignalEnabled && _oneSignalInitialized) {
       try {
         final oneSignalAllowed =
             await OneSignal.Notifications.requestPermission(true);
@@ -428,43 +430,80 @@ class FCMService {
     }
   }
 
+  @visibleForTesting
+  static Future<({String? oneSignalId, String? providerToken, bool optedIn})>
+      syncOneSignalBridgeState({
+    required bool oneSignalInitialized,
+    required bool notificationsAllowed,
+    required bool isIos,
+    required Future<bool> Function() isOptedIn,
+    required Future<void> Function() optIn,
+    required Future<String?> Function() readOneSignalId,
+    required Future<String?> Function() readOneSignalToken,
+    required Future<String?> Function() readApnsToken,
+  }) async {
+    var optedIn = false;
+    if (oneSignalInitialized) {
+      optedIn = await isOptedIn();
+      if (!optedIn && notificationsAllowed) {
+        await optIn();
+        optedIn = true;
+      }
+    }
+    final oneSignalId = oneSignalInitialized ? await readOneSignalId() : null;
+    final providerToken = isIos
+        ? await readApnsToken()
+        : (oneSignalInitialized ? await readOneSignalToken() : null);
+    return (
+      oneSignalId: oneSignalId,
+      providerToken: providerToken,
+      optedIn: optedIn,
+    );
+  }
+
   static Future<void> saveTokens() =>
       _tokenSync.run(_saveTokens, key: FirebaseAuth.instance.currentUser?.uid);
 
   static Future<void> _saveTokens() async {
     await PushDeviceService.flushPendingRevocations();
-    if (PushMigration.bridgeEnabled) {
+    if (PushMigration.bridgeEnabled && _oneSignalInitialized) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
       if (uid == null || !PushDeviceService.registrationAllowed(uid)) return;
       final profile =
           await FirebaseFirestore.instance.collection('users').doc(uid).get();
       if (!PushDeviceService.registrationAllowed(uid)) return;
-      if (OneSignal.User.pushSubscription.optedIn != true &&
+      final notificationsAllowed =
           await isSystemNotificationPermissionGranted() &&
-          profile.data()?['notificationsEnabled'] != false &&
-          profile.data()?['isBlocked'] != true &&
-          PushDeviceService.registrationAllowed(uid)) {
-        await OneSignal.User.pushSubscription.optIn();
-      }
+              profile.data()?['notificationsEnabled'] != false &&
+              profile.data()?['isBlocked'] != true &&
+              PushDeviceService.registrationAllowed(uid);
+      final bridge = await syncOneSignalBridgeState(
+        oneSignalInitialized: _oneSignalInitialized,
+        notificationsAllowed: notificationsAllowed,
+        isIos: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
+        isOptedIn: () async => OneSignal.User.pushSubscription.optedIn == true,
+        optIn: () => OneSignal.User.pushSubscription.optIn(),
+        readOneSignalId: () async => OneSignal.User.pushSubscription.id,
+        readOneSignalToken: () async => OneSignal.User.pushSubscription.token,
+        readApnsToken: _messaging.getAPNSToken,
+      );
       final token = await readFcmTokenWhenReady(
           requiresApns: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
           readApnsToken: _messaging.getAPNSToken,
           readFcmToken: _messaging.getToken);
-      final subscription = OneSignal.User.pushSubscription.id;
-      final providerToken =
-          !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
-              ? await _messaging.getAPNSToken()
-              : OneSignal.User.pushSubscription.token;
       if (token != null && FirebaseAuth.instance.currentUser?.uid == uid) {
         await PushDeviceService.register(token, uid,
-            oneSignalId: subscription, providerToken: providerToken);
+            oneSignalId: bridge.oneSignalId,
+            providerToken: bridge.providerToken);
       }
       return;
     }
     await synchronizePushTokens(
       currentUserId: () => FirebaseAuth.instance.currentUser?.uid,
       readOneSignalId: () async =>
-          PushMigration.enabled ? null : OneSignal.User.pushSubscription.id,
+          (PushMigration.enabled || !_oneSignalInitialized)
+              ? null
+              : OneSignal.User.pushSubscription.id,
       readFcmToken: () => readFcmTokenWhenReady(
         requiresApns: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
         readApnsToken: _messaging.getAPNSToken,
@@ -493,7 +532,7 @@ class FCMService {
   static Future<void> clearAccountNotifications() async {
     if (!PushMigration.enabled) return;
     clearForegroundNotifications();
-    if (PushMigration.bridgeEnabled) {
+    if (PushMigration.bridgeEnabled && _oneSignalInitialized) {
       try {
         await OneSignal.User.pushSubscription
             .optOut()
