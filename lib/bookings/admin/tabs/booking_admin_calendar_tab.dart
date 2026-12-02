@@ -1,5 +1,6 @@
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
 
@@ -31,12 +32,19 @@ class _BookingAdminCalendarTabState extends State<BookingAdminCalendarTab>
   Widget build(BuildContext context) {
     super.build(context);
 
+    final hasFirebase = Firebase.apps.isNotEmpty;
     final vStream = widget.venuesStream ??
-        FirebaseFirestore.instance.collection('booking_venues').snapshots();
+        (hasFirebase
+            ? FirebaseFirestore.instance.collection('booking_venues').snapshots()
+            : const Stream.empty());
     final bStream = widget.bookingsStream ??
-        FirebaseFirestore.instance.collection('bookings').snapshots();
+        (hasFirebase
+            ? FirebaseFirestore.instance.collection('bookings').snapshots()
+            : const Stream.empty());
     final cStream = widget.closuresStream ??
-        FirebaseFirestore.instance.collection('booking_closures').snapshots();
+        (hasFirebase
+            ? FirebaseFirestore.instance.collection('booking_closures').snapshots()
+            : const Stream.empty());
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: vStream,

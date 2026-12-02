@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
 import '../../booking_widgets.dart' show bookingMoney;
@@ -707,7 +708,9 @@ class _BookingAdminOverviewTabState extends State<BookingAdminOverviewTab> with 
   Widget _buildGlobalKillSwitchCard() {
     final dark = BookingAdminTheme.isDark(context);
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance.doc('booking_settings/platform_controls').snapshots(),
+      stream: Firebase.apps.isNotEmpty
+          ? FirebaseFirestore.instance.doc('booking_settings/platform_controls').snapshots()
+          : const Stream.empty(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data() ?? {};
         final isEnabled = data['isBookingsEnabled'] != false; // default true

@@ -19,6 +19,8 @@ import 'services/fcm_service.dart';
 import 'services/push_migration.dart';
 import 'services/notification_navigation_service.dart';
 import 'services/deep_link_service.dart';
+import 'services/network_connectivity_service.dart';
+import 'widgets/connectivity_banner_overlay.dart';
 import 'screens/onboarding/splash_screen.dart';
 
 Future<void> main() async {
@@ -131,6 +133,9 @@ Future<void> startAqar(
           create: (_) => AppSettingsProvider()..loadSettings(),
         ),
         ChangeNotifierProvider(create: (_) => UserProvider()),
+        ChangeNotifierProvider.value(
+          value: NetworkConnectivityService.instance..start(),
+        ),
       ],
       child: const AqarApp(),
     ),
@@ -173,7 +178,9 @@ class AqarApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
-        child: BlockScope(child: child!),
+        child: ConnectivityBannerOverlay(
+          child: BlockScope(child: child!),
+        ),
       ),
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

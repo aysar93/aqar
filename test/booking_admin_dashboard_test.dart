@@ -22,7 +22,7 @@ void main() {
         expect(BookingAdminTheme.bgPrimary, const Color(0xFF0F172A));
         expect(BookingAdminTheme.surfaceCard, const Color(0xFF1E293B));
         expect(BookingAdminTheme.surfaceAlt, const Color(0xFF162238));
-        expect(BookingAdminTheme.gold, const Color(0xFFD4AF37));
+        expect(BookingAdminTheme.gold, const Color(0xFFC5A16B));
         expect(BookingAdminTheme.textPrimary, const Color(0xFFF8FAFC));
         expect(BookingAdminTheme.iconColor, const Color(0xFFE2E8F0));
         expect(BookingAdminTheme.iconMuted, const Color(0xFF94A3B8));
@@ -120,7 +120,7 @@ void main() {
           expect(dir.textDirection, TextDirection.rtl);
 
           expect(find.textContaining('لوحة إدارة الحجوزات'), findsWidgets);
-          expect(find.textContaining('Staging'), findsWidgets);
+          expect(find.textContaining('Staging'), findsNothing);
           expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
           expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
         }
@@ -136,7 +136,7 @@ void main() {
         expect(find.text('إدارة الأماكن'), findsWidgets);
         expect(find.text('إدارة ريلز الحجوزات'), findsWidgets);
         expect(find.text('إدارة المدفوعات'), findsWidgets);
-        expect(find.text('التقارير والتحليل'), findsWidgets);
+        expect(find.text('التقارير المالية والتحليل'), findsWidgets);
         expect(find.text('الصلاحيات وسجل العمليات'), findsWidgets);
         expect(find.text('الرجوع للوحة الإدارة العامة'), findsOneWidget);
 
@@ -468,25 +468,25 @@ void main() {
         // 1. Verify zero mutation of source records
         expect(jsonEncode(rawFirestoreDocs), snapshotBefore);
 
-        // 2. Verify count consistency (2 published + 6 pending = 8 total)
-        expect(cleanList.length, 8);
+        // 2. Verify Production mode preserves all 14 venues without Staging truncation (2 published + 6 pending + 6 verified-inactive)
+        expect(cleanList.length, rawFirestoreDocs.length);
         final publishedCount = cleanList.where((v) => v['active'] == true).length;
         final pendingCount = cleanList.where((v) {
           final vs = (v['verificationStatus'] ?? 'pending').toString();
           return vs == 'pending' || (v['active'] != true && vs != 'verified');
         }).length;
+        final verifiedInactiveCount = cleanList.where((v) {
+          final vs = (v['verificationStatus'] ?? 'pending').toString();
+          return v['active'] != true && vs == 'verified';
+        }).length;
         expect(publishedCount, 2);
         expect(pendingCount, 6);
-        expect(publishedCount + pendingCount, cleanList.length);
+        expect(verifiedInactiveCount, 6);
+        expect(publishedCount + pendingCount + verifiedInactiveCount, cleanList.length);
 
-        // 3. Verify category alignment with sanitized Arabic names (4 chalets, 2 farms, 2 halls)
+        // 3. Verify category: in production mode no category rewriting occurs; all test data is 'chalet'
         final chalets = cleanList.where((v) => v['category'] == 'chalet').length;
-        final farms = cleanList.where((v) => v['category'] == 'farm').length;
-        final halls = cleanList.where((v) => v['category'] == 'hall').length;
-        expect(chalets, 4);
-        expect(farms, 2);
-        expect(halls, 2);
-        expect(chalets + farms + halls, cleanList.length);
+        expect(chalets, cleanList.length);
       },
     );
   });

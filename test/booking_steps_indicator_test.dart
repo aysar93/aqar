@@ -126,7 +126,12 @@ void main() {
             'لا يجوز نقل المستخدم إلى الخطوة التالية قبل إكمال متطلبات الخطوة الحالية',
       );
 
-      // 4. Select a day in the calendar (day 15 of current month)
+      // 4. Advance to next month so day 15 is always in the future, then select day 15
+      final nextMonthBtn = find.byTooltip('الشهر التالي');
+      if (nextMonthBtn.evaluate().isNotEmpty) {
+        await tester.tap(nextMonthBtn);
+        await tester.pumpAndSettle();
+      }
       final dayCell = find.text('15');
       if (dayCell.evaluate().isNotEmpty) {
         await tester.tap(dayCell.first);
@@ -188,7 +193,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('اختيار الموعد'), findsAtLeastNWidgets(1));
 
-    // Select day 15
+    // Advance to next month so day 15 is always in the future, then select day 15
+    final nextMonthBtn = find.byTooltip('الشهر التالي');
+    if (nextMonthBtn.evaluate().isNotEmpty) {
+      await tester.tap(nextMonthBtn);
+      await tester.pumpAndSettle();
+    }
     final dayCell = find.text('15');
     if (dayCell.evaluate().isNotEmpty) {
       await tester.tap(dayCell.first);

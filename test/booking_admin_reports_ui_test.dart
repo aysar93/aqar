@@ -217,7 +217,7 @@ void main() {
       streamCtrl.add(MockQuerySnap(sampleDocs));
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Open drawer and navigate to 'التقارير والتحليل'
+      // Open drawer and navigate to 'التقارير المالية والتحليل'
       final menuBtn = find.byIcon(Icons.menu_rounded);
       await tester.tap(menuBtn);
       await tester.pump(const Duration(milliseconds: 300));
@@ -225,7 +225,7 @@ void main() {
 
       final reportsItem = find.descendant(
         of: find.byType(Drawer),
-        matching: find.text('التقارير والتحليل'),
+        matching: find.text('التقارير المالية والتحليل'),
       );
       expect(reportsItem, findsOneWidget);
       await tester.tap(reportsItem);

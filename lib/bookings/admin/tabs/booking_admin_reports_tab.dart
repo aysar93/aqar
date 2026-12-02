@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -543,10 +544,12 @@ class _BookingAdminReportsTabState extends State<BookingAdminReportsTab>
 
   Widget _buildLedgerSection() {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('booking_ledger')
-          .orderBy('createdAt', descending: true)
-          .snapshots(),
+      stream: Firebase.apps.isNotEmpty
+          ? FirebaseFirestore.instance
+              .collection('booking_ledger')
+              .orderBy('createdAt', descending: true)
+              .snapshots()
+          : const Stream.empty(),
       builder: (context, snap) {
         if (snap.hasError) {
           return Center(

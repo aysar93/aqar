@@ -4,26 +4,50 @@ const {createHash} = require('node:crypto');
 const {getFirestore, FieldValue, Timestamp} = require('firebase-admin/firestore');
 const {getStorage} = require('firebase-admin/storage');
 const METHODS = ['qicard', 'zaincash'];
+const SUBSCRIPTION_METHODS = ['qicard', 'zaincash', 'manual'];
 const CONFIG = 'payment_configuration/shared';
 const PUBLIC = 'payment_accounts/shared';
 function validNumber(method, number) {
-  return METHODS.includes(method) && typeof number === 'string' && (method === 'qicard' ? /^[0-9]{10,16}$/ : /^07[0-9]{9}$/).test(number);
+  if (!SUBSCRIPTION_METHODS.includes(method) || typeof number !== 'string') return false;
+  if (method === 'qicard') return /^[0-9]{10,16}$/.test(number);
+  if (method === 'zaincash') return /^07[0-9]{9}$/.test(number);
+  return /^(?:\+?964|0)7[0-9]{9}$/.test(number);
 }
-function normalize(input) {
-  if (!input || typeof input !== 'object' || Object.keys(input).some(k => !METHODS.includes(k))) throw new HttpsError('invalid-argument', 'حسابات غير صالحة');
-  return Object.fromEntries(METHODS.map(method => {
+function normalize(input, existing = null) {
+  if (!input || typeof input !== 'object' || Object.keys(input).some(k => !SUBSCRIPTION_METHODS.includes(k))) throw new HttpsError('invalid-argument', 'حسابات غير صالحة');
+  const out = {};
+  for (const method of METHODS) {
     const c = input[method];
     if (!c || typeof c.enabled !== 'boolean' || typeof c.number !== 'string' || Object.keys(c).some(k => !['number','enabled'].includes(k))) throw new HttpsError('invalid-argument', 'حساب غير صالح');
     const number = c.number.trim();
     if (number && !validNumber(method, number) || c.enabled && !number) throw new HttpsError('invalid-argument', 'رقم حساب غير صالح');
-    return [method, {number, enabled:c.enabled}];
-  }));
+    out[method] = {number, enabled: c.enabled};
+  }
+  if (input.manual !== undefined) {
+    const c = input.manual;
+    if (!c || typeof c.enabled !== 'boolean' || typeof c.number !== 'string' || Object.keys(c).some(k => !['number','enabled'].includes(k))) throw new HttpsError('invalid-argument', 'حساب غير صالح');
+    const number = c.number.replace(/\s+/g, '').trim();
+    if (number && !validNumber('manual', number) || c.enabled && !number) throw new HttpsError('invalid-argument', 'رقم هاتف التسليم اليدوي غير صالح');
+    out.manual = {number, enabled: c.enabled};
+  } else if (existing?.methods?.manual) {
+    out.manual = existing.methods.manual;
+  }
+  return out;
 }
 function available(config) {
   return Object.fromEntries(METHODS.filter(m => config?.methods?.[m]?.enabled === true && validNumber(m, config.methods[m].number)).map(m => [m, {number:config.methods[m].number, account:config.methods[m].number, enabled:true}]));
 }
-function recipient(config, method, expectedNumber) {
-  const account = available(config)[method];
+function availableForSubscriptions(config) {
+  const out = available(config);
+  const manual = config?.methods?.manual;
+  if (manual?.enabled === true && validNumber('manual', manual.number)) {
+    out.manual = {number: manual.number, account: manual.number, enabled: true};
+  }
+  return out;
+}
+function recipient(config, method, expectedNumber, allowManual = false) {
+  const pool = allowManual ? availableForSubscriptions(config) : available(config);
+  const account = pool[method];
   if (!account) throw new HttpsError('failed-precondition', 'طريقة الدفع غير متاحة');
   if (expectedNumber !== account.number) throw new HttpsError('failed-precondition', 'تغير حساب التحويل؛ راجع الحساب الحالي قبل الدفع');
   return {method, number:account.number, revision:config.revision};
@@ -40,17 +64,26 @@ function manager(r, u) {
 }
 exports.getPaymentAccountSettings = onCall(async r => {
   manager(r, await actor(r));
-  return (await getFirestore().doc(CONFIG).get()).data() || {revision:0, methods:{qicard:{number:'',enabled:false},zaincash:{number:'',enabled:false}}};
+  const data = (await getFirestore().doc(CONFIG).get()).data() || {revision:0, methods:{qicard:{number:'',enabled:false},zaincash:{number:'',enabled:false},manual:{number:'',enabled:false}}};
+  return {
+    ...data,
+    methods: {
+      qicard: data.methods?.qicard || {number:'',enabled:false},
+      zaincash: data.methods?.zaincash || {number:'',enabled:false},
+      manual: data.methods?.manual || {number:'',enabled:false},
+    },
+  };
 });
 exports.savePaymentAccountSettings = onCall(async r => {
-  const methods = normalize(r.data?.methods), db = getFirestore();
+  const db = getFirestore();
   await db.runTransaction(async tx => {
     manager(r, await actor(r, tx));
     const ref = db.doc(CONFIG), before = (await tx.get(ref)).data() || {revision:0};
     if (r.data.revision !== before.revision) throw new HttpsError('aborted', 'تغيرت الإعدادات؛ أعد فتح الصفحة');
+    const methods = normalize(r.data?.methods, before);
     const after = {methods, revision:before.revision+1};
     tx.set(ref, after);
-    tx.set(db.doc(PUBLIC), {methods:available(after), revision:after.revision});
+    tx.set(db.doc(PUBLIC), {methods:availableForSubscriptions(after), revision:after.revision});
     tx.create(db.collection('payment_account_audit').doc(), {actorUid:r.auth.uid, before, after, createdAt:FieldValue.serverTimestamp()});
   });
   return {ok:true};
@@ -88,13 +121,20 @@ exports.createSubscriptionPayment = onCall(async r => {
     const office = (await tx.get(db.doc(`offices/${identifier(sub.officeId)}`))).data();
     const pkg = (await tx.get(db.doc(`subscription_packages/${identifier(sub.packageId)}`))).data();
     const config = (await tx.get(db.doc(CONFIG))).data();
-    const snapshot = recipient(config, d.paymentMethod, d.expectedNumber);
+    const snapshot = recipient(config, d.paymentMethod, d.expectedNumber, true);
     if (office?.ownerId !== r.auth.uid || !['pending','pending_payment'].includes(sub.status) || pkg?.isActive !== true || !Number.isSafeInteger(pkg.price) || pkg.price <= 0 || (pkg.currency || 'IQD') !== 'IQD') throw new HttpsError('failed-precondition', 'طلب اشتراك غير صالح');
-    const receiptPath = optionalText(d.receiptPath,512), transactionId = optionalText(d.transactionId, 200);
-    if (!receiptPath.startsWith(`subscription_receipts/${subRef.id}/${r.auth.uid}/`) || !/\/[0-9]+\.jpg$/.test(receiptPath) || !transactionId) throw new HttpsError('invalid-argument', 'الإيصال ورقم التحويل مطلوبان');
-    const [meta]=await getStorage().bucket().file(receiptPath).getMetadata();
-    if(meta.contentType !== 'image/jpeg' || !Number.isSafeInteger(Number(meta.size)) || Number(meta.size)<=0 || Number(meta.size)>10*1024*1024) throw new HttpsError('invalid-argument','إيصال غير صالح');
-    tx.create(ref, {officeId:sub.officeId,ownerUid:r.auth.uid,subscriptionId:subRef.id,subscriptionCollection:collection,packageId:sub.packageId,packageName:pkg.name || '',amount:pkg.price,currency:pkg.currency || 'IQD',status:'pending',paymentMethod:d.paymentMethod,transactionId,receiptPath,receiptUrl:'',notes:optionalText(d.notes,1000),paymentAccount:snapshot.number,paymentAccountSnapshot:snapshot,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+    const isManual = d.paymentMethod === 'manual';
+    const contactPhone = optionalText(d.contactPhone, 30);
+    let receiptPath = optionalText(d.receiptPath,512), transactionId = optionalText(d.transactionId, 200);
+    if (isManual) {
+      if (!contactPhone) throw new HttpsError('invalid-argument', 'رقم الهاتف للتواصل مطلوب');
+      receiptPath = '';
+    } else {
+      if (!receiptPath.startsWith(`subscription_receipts/${subRef.id}/${r.auth.uid}/`) || !/\/[0-9]+\.jpg$/.test(receiptPath) || !transactionId) throw new HttpsError('invalid-argument', 'الإيصال ورقم التحويل مطلوبان');
+      const [meta]=await getStorage().bucket().file(receiptPath).getMetadata();
+      if(meta.contentType !== 'image/jpeg' || !Number.isSafeInteger(Number(meta.size)) || Number(meta.size)<=0 || Number(meta.size)>10*1024*1024) throw new HttpsError('invalid-argument','إيصال غير صالح');
+    }
+    tx.create(ref, {officeId:sub.officeId,ownerUid:r.auth.uid,subscriptionId:subRef.id,subscriptionCollection:collection,packageId:sub.packageId,packageName:pkg.name || '',amount:pkg.price,currency:pkg.currency || 'IQD',status:'pending',paymentMethod:d.paymentMethod,transactionId,receiptPath,receiptUrl:'',...(isManual ? {contactPhone} : {}),notes:optionalText(d.notes,1000),paymentAccount:snapshot.number,paymentAccountSnapshot:snapshot,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
     tx.update(subRef, {...(collection === 'office_subscriptions' ? packageSnapshot(pkg) : {}),paymentId:ref.id,paymentStatus:'pending',paymentMethod:d.paymentMethod,paymentReference:transactionId,updatedAt:FieldValue.serverTimestamp()});
   });
   return {id:ref.id};

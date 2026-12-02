@@ -1,6 +1,7 @@
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -1307,12 +1308,14 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
           ),
           const SizedBox(height: 10),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('bookings')
-                .doc(widget.bookingId)
-                .collection('admin_notes')
-                .orderBy('createdAt', descending: true)
-                .snapshots(),
+            stream: Firebase.apps.isNotEmpty
+                ? FirebaseFirestore.instance
+                    .collection('bookings')
+                    .doc(widget.bookingId)
+                    .collection('admin_notes')
+                    .orderBy('createdAt', descending: true)
+                    .snapshots()
+                : const Stream.empty(),
             builder: (context, snapshot) {
               final subNotes = snapshot.data?.docs.map((doc) => {'id': doc.id, ...doc.data()}).toList() ?? [];
 

@@ -1,4 +1,5 @@
 import 'booking_access_guard.dart';
+import 'package:firebase_core/firebase_core.dart';
 import '../screens/login_screen.dart';
 import 'booking_form_validator.dart';
 import '../features/property_map/models/property_location.dart';
@@ -670,10 +671,12 @@ class _BookingScreenState extends State<BookingScreen> {
                                 children: [
                                   StreamBuilder<
                                       DocumentSnapshot<Map<String, dynamic>>>(
-                                    stream: FirebaseFirestore.instance
-                                        .doc(
-                                            'booking_settings/platform_controls')
-                                        .snapshots(),
+                                    stream: Firebase.apps.isNotEmpty
+                                        ? FirebaseFirestore.instance
+                                            .doc(
+                                                'booking_settings/platform_controls')
+                                            .snapshots()
+                                        : const Stream.empty(),
                                     builder: (context, snap) {
                                       final data = snap.data?.data();
                                       if (data == null ||
@@ -1383,10 +1386,12 @@ class BookingRequestScreen extends StatefulWidget {
       this.call = bookingCall,
       this.onRequested,
       this.intentStore,
-      this.currentUserId});
+      this.currentUserId,
+      this.resolveCategoryDeposit});
   final BookingRequestIntentStore? intentStore;
   final BookingMediaCall call;
   final ValueChanged<String>? onRequested;
+  final Future<int?> Function(String category)? resolveCategoryDeposit;
 
   /// For scoped data adapters; normal routes observe Firebase Auth directly.
   final String? Function()? currentUserId;
@@ -1403,6 +1408,52 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
   bool identityChanged = false;
   bool intentReady = false;
   bool intentReadFailed = false;
+  int? _resolvedCategoryDeposit;
+
+  int _effectiveVenueDeposit(Map<String, dynamic> v) {
+    try {
+      final explicit = BookingPricingDraft.venueDeposit(v);
+      if (explicit != null && explicit > 0) return explicit;
+    } catch (_) {}
+    if (_resolvedCategoryDeposit != null && _resolvedCategoryDeposit! > 0) {
+      return _resolvedCategoryDeposit!;
+    }
+    return BookingPricingDraft.safeVenueDeposit(v, fallback: 50000);
+  }
+
+  Future<void> _loadCategoryDepositIfNeeded() async {
+    try {
+      if (BookingPricingDraft.venueDeposit(widget.venue) != null) return;
+    } catch (_) {}
+    final category = widget.venue['category']?.toString().trim() ?? '';
+    if (category.isEmpty) return;
+    int? resolved;
+    if (widget.resolveCategoryDeposit != null) {
+      resolved = await widget.resolveCategoryDeposit!(category);
+    } else if (Firebase.apps.isNotEmpty) {
+      try {
+        final catDoc = await FirebaseFirestore.instance
+            .doc('settings/booking_categories')
+            .get();
+        final catVal = (catDoc.data()?[category] as Map?)?['deposit'];
+        if (catVal is num && catVal.toInt() > 0) {
+          resolved = catVal.toInt();
+        } else {
+          final payDoc = await FirebaseFirestore.instance
+              .doc('settings/payment_configuration')
+              .get();
+          final payVal =
+              (payDoc.data()?['categoryDeposits'] as Map?)?[category];
+          if (payVal is num && payVal.toInt() > 0) {
+            resolved = payVal.toInt();
+          }
+        }
+      } catch (_) {}
+    }
+    if (resolved != null && resolved > 0 && mounted) {
+      setState(() => _resolvedCategoryDeposit = resolved);
+    }
+  }
   final GlobalKey<BookingVenueDetailsState> _venueDetailsKey =
       GlobalKey<BookingVenueDetailsState>();
   final ScrollController _venueScrollController = ScrollController();
@@ -1435,6 +1486,7 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
       }
     });
     restoreIntent();
+    _loadCategoryDepositIfNeeded();
     if (widget.currentUserId == null) {
       try {
         final u = FirebaseAuth.instance.currentUser;
@@ -1517,8 +1569,8 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
   DateTime calendarMonth = bookingBaghdadMonth();
   late Future<Map<String, dynamic>> availability = loadAvailability();
   Future<Map<String, dynamic>> loadAvailability() async {
-    if (FirebaseAuth.instance.currentUser == null &&
-        identical(widget.call, bookingCall)) {
+    if (identical(widget.call, bookingCall) &&
+        (Firebase.apps.isEmpty || FirebaseAuth.instance.currentUser == null)) {
       return const {
         'slots': [],
         'timeZone': 'Asia/Baghdad',
@@ -1785,9 +1837,11 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
         start!.isBefore(end!) &&
         start!.isAfter(DateTime.now());
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .doc('booking_settings/platform_controls')
-          .snapshots(),
+      stream: Firebase.apps.isNotEmpty
+          ? FirebaseFirestore.instance
+              .doc('booking_settings/platform_controls')
+              .snapshots()
+          : const Stream.empty(),
       builder: (context, platformSnap) {
         final platformData = platformSnap.data?.data();
         final bool platformDisabled =
@@ -1855,7 +1909,7 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                                   'راجع الشروط وحدد الموافقة عليها لتفعيل إرسال الطلب.'),
                                         if (step == 0)
                                           Text(
-                                              'يبدأ من ${bookingMoney(bookingStartingPrice(v))} · العربون ${bookingMoney(v['deposit'])}',
+                                              'يبدأ من ${bookingMoney(bookingStartingPrice(v))} · العربون ${bookingMoney(_effectiveVenueDeposit(v))}',
                                               style: const TextStyle(
                                                   fontWeight: FontWeight.w700)),
                                         if (step == 1) ...[
@@ -1920,7 +1974,7 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                                         const SizedBox(
                                                             width: 4),
                                                         Text(
-                                                          'العربون: ${bookingMoney(BookingPricingDraft.venueDeposit(v) ?? v['deposit'])}',
+                                                          'العربون: ${bookingMoney(_effectiveVenueDeposit(v))}',
                                                           style:
                                                               const TextStyle(
                                                             fontSize: 11,
@@ -2115,17 +2169,12 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                                           'end': end!
                                                               .millisecondsSinceEpoch,
                                                           'acceptedTerms':
-                                                              v['terms'],
+                                                              v['terms'] ?? '',
                                                           'price': total,
                                                           'shiftId': shiftId,
                                                           'cancellationPolicy':
                                                               v['cancellationPolicy'],
-                                                          'deposit': BookingPricingDraft
-                                                                  .venueDeposit(
-                                                                      v) ??
-                                                              v2Quote?[
-                                                                  'deposit'] ??
-                                                              v['deposit'],
+                                                          'deposit': _effectiveVenueDeposit(v),
                                                           if (v2Quote != null)
                                                             'pricingSnapshot':
                                                                 v2Quote[
@@ -2763,9 +2812,8 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                                     const SizedBox(height: 6),
                                                     Builder(builder: (context) {
                                                       final depositAmt =
-                                                          BookingPricingDraft
-                                                              .safeVenueDeposit(
-                                                                  v);
+                                                          _effectiveVenueDeposit(
+                                                              v);
                                                       final remainingAmt =
                                                           total - depositAmt;
                                                       return Column(
@@ -4452,99 +4500,113 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   Future<void> Function()? _retryUploadTask;
 
   Future<void> _startMediaUpload({required bool video}) async {
-    final task = () async {
-      setState(() {
-        _uploadingMedia = true;
-        _uploadProgress = 0.05;
-        _uploadStatus =
-            video ? 'جارٍ اختيار مقطع الفيديو...' : 'جارٍ اختيار الصورة...';
-        _uploadError = null;
-      });
-      Uint8List? bytes;
-      if (widget.localMediaHooks != null) {
-        widget.localMediaHooks!.checkLocalOnly();
-        bytes = await widget.localMediaHooks!.pick(video);
-      } else {
-        final file = video
-            ? await ImagePicker().pickVideo(source: ImageSource.gallery)
-            : await ImagePicker().pickImage(
-                source: ImageSource.gallery, maxWidth: 2000, imageQuality: 90);
-        if (file == null) {
+    Future<void> task() async {
+      try {
+        setState(() {
+          _uploadingMedia = true;
+          _uploadProgress = 0.05;
+          _uploadStatus =
+              video ? 'جارٍ اختيار مقطع الفيديو...' : 'جارٍ اختيار الصورة...';
+          _uploadError = null;
+        });
+        Uint8List? bytes;
+        if (widget.localMediaHooks != null) {
+          widget.localMediaHooks!.checkLocalOnly();
+          final picked = await widget.localMediaHooks!.pick(video);
+          if (picked != null && picked.isNotEmpty && !video) {
+            bytes = await BookingMediaService.prepareImageUploadBytes(picked);
+          } else {
+            bytes = picked;
+          }
+        } else {
+          final file = video
+              ? await ImagePicker().pickVideo(source: ImageSource.gallery)
+              : await ImagePicker().pickImage(
+                  source: ImageSource.gallery, maxWidth: 2000, imageQuality: 90);
+          if (file == null) {
+            if (mounted) setState(() => _uploadingMedia = false);
+            return;
+          }
+          if (await file.length() > (video ? 50 : 10) * 1024 * 1024) {
+            throw StateError(
+                'حجم الملف يتجاوز الحد المسموح به (${video ? 50 : 10} ميغابايت)');
+          }
+          setState(() {
+            _uploadProgress = 0.15;
+            _uploadStatus = 'جارٍ ضغط ومعالجة الملف...';
+          });
+          final rawBytes = await file.readAsBytes();
+          if (video) {
+            bytes = rawBytes;
+          } else {
+            bytes = await BookingMediaService.prepareImageUploadBytes(
+              rawBytes,
+              compress: (input) => FlutterImageCompress.compressWithList(
+                input,
+                format: CompressFormat.jpeg,
+                quality: 85,
+              ),
+            );
+          }
+        }
+        if (bytes == null || bytes.isEmpty) {
           if (mounted) setState(() => _uploadingMedia = false);
           return;
         }
-        if (await file.length() > (video ? 50 : 10) * 1024 * 1024) {
-          throw StateError(
-              'حجم الملف يتجاوز الحد المسموح به (${video ? 50 : 10} ميغابايت)');
+        if (video) {
+          await BookingMediaService.uploadVideo(
+            bytes,
+            _venueId!,
+            widget.call,
+            onProgress: (p, s) {
+              if (mounted) {
+                setState(() {
+                  _uploadProgress = p;
+                  _uploadStatus = s;
+                });
+              }
+            },
+          );
+        } else {
+          if (mounted) {
+            setState(() {
+              _uploadProgress = 0.5;
+              _uploadStatus = 'جارٍ رفع الصورة إلى الخادم...';
+            });
+          }
+          await BookingMediaService.uploadImage(
+            bytes,
+            widget.call,
+            venueId: _venueId!,
+          );
         }
-        setState(() {
-          _uploadProgress = 0.15;
-          _uploadStatus = 'جارٍ ضغط ومعالجة الملف...';
-        });
-        bytes = video
-            ? await file.readAsBytes()
-            : await FlutterImageCompress.compressWithList(
-                await file.readAsBytes(),
-                format: CompressFormat.jpeg,
-                quality: 85);
-      }
-      if (bytes == null || bytes.isEmpty) {
-        if (mounted) setState(() => _uploadingMedia = false);
-        return;
-      }
-      if (video) {
-        await BookingMediaService.uploadVideo(
-          bytes,
-          _venueId!,
-          widget.call,
-          onProgress: (p, s) {
-            if (mounted) {
-              setState(() {
-                _uploadProgress = p;
-                _uploadStatus = s;
-              });
-            }
-          },
-        );
-      } else {
         if (mounted) {
           setState(() {
-            _uploadProgress = 0.5;
-            _uploadStatus = 'جارٍ رفع الصورة إلى الخادم...';
+            _uploadingMedia = false;
+            _uploadProgress = 1.0;
+            _uploadStatus = 'اكتمل الرفع بنجاح — بانتظار مراجعة الإدارة';
+            _uploadError = null;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('الملف بانتظار مراجعة الإدارة')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _uploadingMedia = false;
+            _uploadError = e
+                .toString()
+                .replaceAll('Exception: ', '')
+                .replaceAll('StateError: ', '')
+                .replaceAll('Bad state: ', '');
           });
         }
-        await BookingMediaService.uploadImage(
-          bytes,
-          widget.call,
-          venueId: _venueId!,
-        );
-      }
-      if (mounted) {
-        setState(() {
-          _uploadingMedia = false;
-          _uploadProgress = 1.0;
-          _uploadStatus = 'اكتمل الرفع بنجاح — بانتظار مراجعة الإدارة';
-          _uploadError = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('الملف بانتظار مراجعة الإدارة')),
-        );
-      }
-    };
-    _retryUploadTask = () => editorTask(task);
-    try {
-      await editorTask(task);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _uploadingMedia = false;
-          _uploadError = e
-              .toString()
-              .replaceAll('Exception: ', '')
-              .replaceAll('StateError: ', '');
-        });
       }
     }
+
+    _retryUploadTask = () => editorTask(task);
+    await editorTask(task);
   }
 
   Widget _buildMediaUploadProgressCard() {
@@ -5239,7 +5301,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 final effectiveOwnerId =
                     fields['ownerId']!.text.trim().isNotEmpty
                         ? fields['ownerId']!.text.trim()
-                        : (widget.ownerMode
+                        : (widget.ownerMode && Firebase.apps.isNotEmpty
                             ? (FirebaseAuth.instance.currentUser?.uid ?? '')
                             : '');
                 final wasNew = _venueId == null;
@@ -5316,12 +5378,13 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
         child: BookingScaffold(
           appBar: AppBar(
               title: const Text('إدارة المكان'),
-              bottom: const TabBar(
+              bottom: TabBar(
                   isScrollable: true,
-                  labelColor: Colors.white,
-                  unselectedLabelColor: Colors.white70,
+                  labelColor: Theme.of(context).colorScheme.onSurface,
+                  unselectedLabelColor:
+                      Theme.of(context).colorScheme.onSurfaceVariant,
                   indicatorColor: bookingGold,
-                  tabs: [
+                  tabs: const [
                     Tab(text: 'البيانات الأساسية'),
                     Tab(text: 'الأسعار والفترات'),
                     Tab(text: 'الموقع الجغرافي'),
@@ -5871,6 +5934,31 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                               ])),
                                         ])),
                               )),
+                    if (widget.ownerMode && _venueId == null)
+                      Container(
+                        margin: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: bookingGold.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: bookingGold.withValues(alpha: 0.4)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.info_outline_rounded,
+                                color: bookingGold, size: 20),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'احفظ بيانات المكان أولاً لتتمكن من رفع الصور والفيديو.',
+                                style: TextStyle(
+                                    fontFamily: 'Cairo', fontSize: 12.5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     if (widget.ownerMode && _venueId != null) ...[
                       Wrap(children: [
                         for (final video in [false, true])

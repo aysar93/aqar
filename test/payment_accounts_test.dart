@@ -18,4 +18,26 @@ void main() {
     data['methods']!['zaincash']!['number'] = 'bad';
     expect(SubscriptionPaymentAccounts.parse(data), isEmpty);
   });
+
+  test('bookings never receive manual payment, while office subscriptions receive valid enabled manual phone', () {
+    final data = {
+      'methods': {
+        'qicard': {'enabled': true, 'number': '7066135323'},
+        'zaincash': {'enabled': false, 'number': '07701234567'},
+        'manual': {'enabled': true, 'number': '07705554433'},
+      }
+    };
+    // Bookings (default includeManual: false)
+    expect(SubscriptionPaymentAccounts.parse(data).keys, ['qicard']);
+    // Office subscriptions (includeManual: true)
+    expect(
+      SubscriptionPaymentAccounts.parse(data, includeManual: true).keys,
+      ['qicard', 'manual'],
+    );
+    data['methods']!['manual']!['enabled'] = false;
+    expect(
+      SubscriptionPaymentAccounts.parse(data, includeManual: true).keys,
+      ['qicard'],
+    );
+  });
 }

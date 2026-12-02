@@ -77,11 +77,13 @@ class BookingBottomBar extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).width >
-                  MediaQuery.sizeOf(context).height
-              ? 50
-              : 64,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.sizeOf(context).width >
+                    MediaQuery.sizeOf(context).height
+                ? 50
+                : 64,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: List.generate(items.length, (index) {
@@ -97,6 +99,7 @@ class BookingBottomBar extends StatelessWidget {
                     splashColor: bookingGold.withValues(alpha: 0.15),
                     highlightColor: Colors.transparent,
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Stack(

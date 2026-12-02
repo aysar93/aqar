@@ -153,6 +153,20 @@ class ChatRules(unittest.TestCase):
         self.assertEqual(write('chats/chat-owner/messages/audio', audio, times=['createdAt']), 200)
         self.assertEqual(write('chats/chat-owner/messages/too-long', {**audio, 'audioSeconds': 121}, times=['createdAt']), 403)
         self.assertEqual(write('chats/chat-owner/messages/foreign-audio', {**audio, 'audioPath': 'chat_audio/chat-other/chat-owner/123.m4a'}, times=['createdAt']), 403)
+        owner_hex = 'a' * 32
+        admin_hex = 'b' * 32
+        broker_image = f'uploads/private/chat_images/chat-owner/chat-owner/{owner_hex}.jpg'
+        broker_audio = f'uploads/private/chat_audio/chat-owner/chat-owner/{owner_hex}.m4a'
+        self.assertEqual(write('chats/chat-owner/messages/broker-img', message(type='image', imagePath=broker_image, imageUrl=f'https://firebasestorage.googleapis.com/v0/b/demo-aqar/o/{broker_image}?alt=media'), times=['createdAt']), 200)
+        self.assertEqual(write('chats/chat-owner/messages/broker-aud', message(type='audio', audioPath=broker_audio, audioSeconds=30, audioUrl=f'https://firebasestorage.googleapis.com/v0/b/demo-aqar/o/{broker_audio}?alt=media'), times=['createdAt']), 200)
+        self.assertEqual(write('chats/chat-owner/messages/broker-forged-uid', message(type='image', imagePath=f'uploads/private/chat_images/chat-owner/chat-admin/{admin_hex}.jpg', imageUrl='https://example.com/i.jpg'), times=['createdAt']), 403)
+        self.assertEqual(write('chats/chat-owner/messages/broker-forged-chat', message(type='audio', audioPath=f'uploads/private/chat_audio/chat-other/chat-owner/{owner_hex}.m4a', audioSeconds=10, audioUrl='https://example.com/a.m4a'), times=['createdAt']), 403)
+        self.assertEqual(write('chats/chat-owner/messages/broker-bad-hex', message(type='image', imagePath='uploads/private/chat_images/chat-owner/chat-owner/nothex.jpg', imageUrl='https://example.com/i.jpg'), times=['createdAt']), 403)
+        admin_broker_img = f'uploads/private/chat_images/chat-owner/chat-admin/{admin_hex}.png'
+        admin_broker_aud = f'uploads/private/chat_audio/chat-owner/chat-admin/{admin_hex}.m4a'
+        self.assertEqual(write('chats/chat-owner/messages/admin-broker-img', message(senderId='admin', senderType='admin', authorUid='chat-admin', type='image', imagePath=admin_broker_img, imageUrl='https://example.com/ai.png'), 'chat-admin', times=['createdAt']), 200)
+        self.assertEqual(write('chats/chat-owner/messages/admin-broker-aud', message(senderId='admin', senderType='admin', authorUid='chat-admin', type='audio', audioPath=admin_broker_aud, audioSeconds=15, audioUrl='https://example.com/aa.m4a'), 'chat-admin', times=['createdAt']), 200)
+        self.assertEqual(write('chats/chat-owner/messages/admin-forged-uid', message(senderId='admin', senderType='admin', authorUid='chat-admin', type='image', imagePath=broker_image, imageUrl='https://example.com/ai.jpg'), 'chat-admin', times=['createdAt']), 403)
         self.assertEqual(write('chats/chat-owner/messages/reply', message(replyToId='audio'), times=['createdAt']), 200)
         self.assertEqual(write('chats/chat-owner/messages/no-reply', message(replyToId='missing'), times=['createdAt']), 403)
         card = {'id': 'chat-property', 'title': 'House', 'location': 'Ramadi', 'price': 100, 'number': 1, 'imageUrl': '', 'adType': 'sale'}

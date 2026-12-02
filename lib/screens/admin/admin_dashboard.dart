@@ -1,4 +1,5 @@
 import '../../banners/banner_service.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'admin_chat_list_screen.dart';
 import 'property_management_screen.dart';
@@ -15,21 +16,37 @@ import '../../app_updates/app_updates_management_screen.dart';
 import '../../analytics/screens/analytics_dashboard_screen.dart';
 import '../../reels/admin/reels_admin_screen.dart';
 import 'content_reports_screen.dart';
+import 'payment_account_settings_screen.dart';
 import '../../bookings/admin/booking_admin_dashboard_screen.dart';
 import '../../bookings/admin/booking_reels_admin_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
-  const AdminDashboard({super.key});
+  const AdminDashboard({
+    super.key,
+    this.paymentSettingsCallOverride,
+  });
+
+  final Future<Map<String, dynamic>> Function(String, Map<String, dynamic>)?
+      paymentSettingsCallOverride;
 
   @override
   State<AdminDashboard> createState() => _AdminDashboardState();
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
-  late final _officeRequests = FirebaseFirestore.instance
-      .collection('officeRequests')
-      .where('status', isEqualTo: 'pending')
-      .snapshots();
+  Stream<QuerySnapshot<Map<String, dynamic>>> _safeSnapshots(
+    Query<Map<String, dynamic>> Function() buildQuery,
+  ) {
+    if (Firebase.apps.isEmpty) return const Stream.empty();
+    return buildQuery().snapshots();
+  }
+
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _officeRequests =
+      _safeSnapshots(
+    () => FirebaseFirestore.instance
+        .collection('officeRequests')
+        .where('status', isEqualTo: 'pending'),
+  );
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -89,10 +106,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
               page: const AnalyticsDashboardScreen(),
             ),
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('reel_reports')
-                  .where('status', isEqualTo: 'open')
-                  .snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection('reel_reports')
+                    .where('status', isEqualTo: 'open'),
+              ),
               builder: (context, snapshot) => adminButton(
                 context,
                 icon: Icons.video_collection_rounded,
@@ -104,10 +122,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ),
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('booking_reel_reports')
-                  .where('status', isEqualTo: 'open')
-                  .snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection('booking_reel_reports')
+                    .where('status', isEqualTo: 'open'),
+              ),
               builder: (context, snapshot) => adminButton(
                 context,
                 icon: Icons.video_library_rounded,
@@ -119,13 +138,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ),
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection("properties")
-                  .where(
-                    "status",
-                    isEqualTo: "pending",
-                  )
-                  .snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection("properties")
+                    .where(
+                      "status",
+                      isEqualTo: "pending",
+                    ),
+              ),
               builder: (context, snapshot) {
                 final int pendingProperties =
                     snapshot.hasData ? snapshot.data!.docs.length : 0;
@@ -161,10 +181,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
               },
             ),
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('bookings')
-                  .where('status', isEqualTo: 'requested')
-                  .snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection('bookings')
+                    .where('status', isEqualTo: 'requested'),
+              ),
               builder: (context, snapshot) {
                 final count = snapshot.data?.docs.length ?? 0;
                 return adminButton(
@@ -180,14 +201,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 );
               },
             ),
+            adminButton(
+              context,
+              icon: Icons.account_balance_wallet_rounded,
+              title: 'إدارة حسابات الدفع',
+              subtitle: 'حسابات كي وزين كاش المشتركة للاشتراكات والحجوزات',
+              color: const Color(0xffC5A16B),
+              page: PaymentAccountSettingsScreen(
+                call: widget.paymentSettingsCallOverride ?? paymentSettingsCall,
+              ),
+            ),
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection("property_requests")
-                  .where(
-                    "status",
-                    isEqualTo: "pending",
-                  )
-                  .snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection("property_requests")
+                    .where(
+                      "status",
+                      isEqualTo: "pending",
+                    ),
+              ),
               builder: (context, snapshot) {
                 final int pendingRequests =
                     snapshot.hasData ? snapshot.data!.docs.length : 0;
@@ -230,8 +262,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
               page: const NotificationsManagementScreen(),
             ),
             StreamBuilder<QuerySnapshot>(
-              stream:
-                  FirebaseFirestore.instance.collection("chats").snapshots(),
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance.collection("chats"),
+              ),
               builder: (context, snapshot) {
                 int unreadCount = 0;
 

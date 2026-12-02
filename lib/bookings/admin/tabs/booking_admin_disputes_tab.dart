@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
 import '../../booking_screen.dart' show bookingCall;
@@ -34,10 +35,12 @@ class _BookingAdminDisputesTabState extends State<BookingAdminDisputesTab>
     super.build(context);
 
     final stream = widget.disputesStream ??
-        FirebaseFirestore.instance
-            .collection('booking_support')
-            .orderBy('updatedAt', descending: true)
-            .snapshots();
+        (Firebase.apps.isNotEmpty
+            ? FirebaseFirestore.instance
+                .collection('booking_support')
+                .orderBy('updatedAt', descending: true)
+                .snapshots()
+            : const Stream.empty());
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: stream,
