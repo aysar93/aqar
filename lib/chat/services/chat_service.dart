@@ -1,14 +1,47 @@
 import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../analytics/services/app_activity_service.dart';
 import '../../services/notification_service.dart';
 import 'package:flutter/foundation.dart';
 
-class ChatService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+class ChatDeletionException implements Exception {
+  final String code;
+  final String message;
 
-  final FirebaseAuth _auth = FirebaseAuth.instance;
+  const ChatDeletionException(
+    this.message, {
+    this.code = 'unknown',
+  });
+
+  @override
+  String toString() => message;
+}
+
+class ChatService {
+  static const String functionsRegion = 'us-central1';
+
+  final FirebaseFirestore? _injectedFirestore;
+  final FirebaseAuth? _injectedAuth;
+  final FirebaseFunctions? _injectedFunctions;
+
+  ChatService({
+    FirebaseFirestore? firestore,
+    FirebaseAuth? auth,
+    FirebaseFunctions? functions,
+  })  : _injectedFirestore = firestore,
+        _injectedAuth = auth,
+        _injectedFunctions = functions;
+
+  FirebaseFirestore get _firestore =>
+      _injectedFirestore ?? FirebaseFirestore.instance;
+
+  FirebaseAuth get _auth => _injectedAuth ?? FirebaseAuth.instance;
+
+  FirebaseFunctions get _functions =>
+      _injectedFunctions ??
+      FirebaseFunctions.instanceFor(region: functionsRegion);
 
   /// إنشاء أو الحصول على المحادثة
   Future<String> getOrCreateChat(User user) async {
@@ -334,42 +367,97 @@ class ChatService {
         .snapshots();
   }
 
+  static bool _isValidDocumentId(String value) =>
+      value.isNotEmpty &&
+      value.trim() == value &&
+      value.length <= 128 &&
+      !value.contains('/') &&
+      !value.contains('..');
+
+  static String _mapCallableError(FirebaseFunctionsException error) {
+    const safeServerMessages = <String>{
+      'سجّل الدخول أولاً',
+      'معرّف الرسالة غير صالح',
+      'الحساب غير متاح',
+      'غير مسموح',
+      'الرسالة غير متاحة',
+      'انتهت مهلة الحذف أو الرسالة ليست لك',
+    };
+    final rawMessage = error.message?.trim() ?? '';
+    if (safeServerMessages.contains(rawMessage)) {
+      return rawMessage;
+    }
+    return _mapErrorCode(error.code);
+  }
+
+  static String _mapErrorCode(String rawCode) {
+    final code = rawCode.trim().toLowerCase().replaceAll('_', '-');
+    switch (code) {
+      case 'unauthenticated':
+        return 'سجّل الدخول أولاً لإتمام الحذف';
+      case 'invalid-argument':
+        return 'معرّف الرسالة أو المحادثة غير صالح';
+      case 'permission-denied':
+        return 'انتهت مهلة الحذف أو لا تملك صلاحية حذف هذه الرسالة';
+      case 'not-found':
+        return 'الرسالة أو المحادثة غير متاحة حالياً';
+      case 'resource-exhausted':
+        return 'محاولات كثيرة، حاول لاحقاً';
+      case 'deadline-exceeded':
+      case 'unavailable':
+      case 'aborted':
+        return 'تعذر الاتصال بالخادم حالياً. أعد المحاولة';
+      default:
+        return 'تعذر حذف الرسالة لدى الجميع. قد تكون المهلة انتهت أو الاتصال غير متاح';
+    }
+  }
+
   Future<void> deleteForEveryone(String chatId, String messageId) async {
     final uid = _auth.currentUser?.uid;
-    if (uid == null) throw StateError('Sign in required');
-    final chat = _firestore.collection('chats').doc(chatId);
-    final message = chat.collection('messages').doc(messageId);
-    await _firestore.runTransaction((transaction) async {
-      final chatSnapshot = await transaction.get(chat);
-      final snapshot = await transaction.get(message);
-      final data = snapshot.data();
-      if (data == null) throw StateError('Message missing');
-      if (data['deletedAt'] != null) return;
-      final tombstone = <String, dynamic>{
-        for (final key in [
-          'senderId',
-          'senderType',
-          'authorUid',
-          'createdAt',
-          'isRead',
-          'status',
-          'deliveredAt',
-          'readAt'
-        ])
-          if (data.containsKey(key)) key: data[key],
-        'type': 'deleted',
-        'message': '',
-        'deletedBy': uid,
-        'deletedAt': FieldValue.serverTimestamp(),
-      };
-      transaction.set(message, tombstone);
-      if (chatSnapshot.data()?['lastMessageId'] == messageId) {
-        transaction.update(chat, {
-          'lastMessage': 'تم حذف هذه الرسالة',
-          'updatedAt': FieldValue.serverTimestamp()
-        });
-      }
-    });
+    if (uid == null || uid.trim().isEmpty) {
+      throw const ChatDeletionException(
+        'سجّل الدخول أولاً لإتمام الحذف',
+        code: 'unauthenticated',
+      );
+    }
+    if (!_isValidDocumentId(chatId) || !_isValidDocumentId(messageId)) {
+      throw const ChatDeletionException(
+        'معرّف الرسالة أو المحادثة غير صالح',
+        code: 'invalid-argument',
+      );
+    }
+    try {
+      final callable = _functions.httpsCallable(
+        'deleteChatMessage',
+        options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+      );
+      await callable.call(<String, dynamic>{
+        'chatId': chatId,
+        'messageId': messageId,
+      });
+    } on ChatDeletionException {
+      rethrow;
+    } on FirebaseFunctionsException catch (error) {
+      throw ChatDeletionException(
+        _mapCallableError(error),
+        code: error.code,
+      );
+    } on TimeoutException {
+      throw const ChatDeletionException(
+        'انتهت مهلة الاتصال بالخادم. تحقق من الإنترنت وأعد المحاولة',
+        code: 'deadline-exceeded',
+      );
+    } on FirebaseException catch (error) {
+      throw ChatDeletionException(
+        _mapErrorCode(error.code),
+        code: error.code,
+      );
+    } catch (_) {
+      throw const ChatDeletionException(
+        'تعذر حذف الرسالة لدى الجميع. قد تكون المهلة انتهت أو الاتصال غير متاح',
+        code: 'unknown',
+      );
+    }
   }
 
   Future<void> setTyping(String chatId, bool admin, bool typing) async {
