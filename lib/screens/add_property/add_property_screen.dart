@@ -56,18 +56,10 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
 
       // إشعار داخلي فقط: لا نستدعي NotificationService.sendNotification
       // هنا لأنه يرسل Push خارجيًا عبر Railway.
+      // نكتب كل إشعار متابع موثّق (بمعرف مركّب) بشكل مستقل حتى لا يؤدي
+      // مستند legacy قديم أو فشل إشعار واحد إلى إلغاء بقية الإشعارات.
       final notifications =
           FirebaseFirestore.instance.collection('notifications');
-
-      WriteBatch batch = FirebaseFirestore.instance.batch();
-      var operations = 0;
-
-      Future<void> commitIfNeeded() async {
-        if (operations == 0) return;
-        await batch.commit();
-        batch = FirebaseFirestore.instance.batch();
-        operations = 0;
-      }
 
       for (final follower in followersSnapshot.docs) {
         final followerData = follower.data();
@@ -77,32 +69,37 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
           continue;
         }
 
-        final notificationRef = notifications.doc();
+        final expectedDocId = '${officeId}_$userId';
+        if (follower.id != expectedDocId) {
+          debugPrint(
+            'AddPropertyScreen: skipping legacy office_followers doc '
+            '${follower.id} (expected composite id $expectedDocId) for review.',
+          );
+          continue;
+        }
 
-        batch.set(notificationRef, {
-          'title': 'عقار جديد من $officeName',
-          'message': propertyTitle.isEmpty
-              ? 'نشر المكتب عقارًا جديدًا.'
-              : 'نشر المكتب عقارًا جديدًا: $propertyTitle',
-          'type': 'property',
-          'target': 'user',
-          'userId': userId,
-          'propertyId': propertyId,
-          'officeId': officeId,
-          'isOfficeFollowerNotification': true,
-          'readBy': <String>[],
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-
-        operations++;
-
-        // Firestore يسمح بحد أقصى 500 عملية في Batch.
-        if (operations >= 450) {
-          await commitIfNeeded();
+        try {
+          await notifications.doc().set({
+            'title': 'عقار جديد من $officeName',
+            'message': propertyTitle.isEmpty
+                ? 'نشر المكتب عقارًا جديدًا.'
+                : 'نشر المكتب عقارًا جديدًا: $propertyTitle',
+            'type': 'property',
+            'target': 'user',
+            'userId': userId,
+            'propertyId': propertyId,
+            'officeId': officeId,
+            'isOfficeFollowerNotification': true,
+            'readBy': <String>[],
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        } catch (e) {
+          debugPrint(
+            'AddPropertyScreen: failed office follower notification for '
+            '$userId on office $officeId: $e',
+          );
         }
       }
-
-      await commitIfNeeded();
     } catch (error) {
       // فشل الإشعار لا يجب أن يمنع نشر العقار الموثق.
       debugPrint(
@@ -560,26 +557,6 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
 
       property.imageUrls = imageUrls;
 
-      if (property.selectedVideo != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("جاري رفع فيديو العقار..."),
-          ),
-        );
-        try {
-          final videoBytes = await property.selectedVideo!.readAsBytes();
-          final fileName = 'prop_${DateTime.now().millisecondsSinceEpoch}.mp4';
-          final url = await ReelService.instance.uploadVideo(
-            bytes: videoBytes,
-            fileName: fileName,
-            contentType: 'video/mp4',
-          );
-          property.videoUrl = url;
-        } catch (e) {
-          debugPrint('Video upload warning during add: $e');
-        }
-      }
-
       final counterRef =
           FirebaseFirestore.instance.collection('settings').doc('properties');
 
@@ -672,6 +649,45 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
                 "createdAt": FieldValue.serverTimestamp(),
               }),
           actorUid: user.uid);
+
+      // Upload optional property video AFTER creating the property document so the
+      // R2 Worker can verify server-side property ownership against Firestore.
+      if (property.selectedVideo != null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text("جاري رفع فيديو العقار..."),
+            ),
+          );
+        }
+        try {
+          final videoBytes = await property.selectedVideo!.readAsBytes();
+          final fileName = 'prop_${DateTime.now().millisecondsSinceEpoch}.mp4';
+          final url = await ReelService.instance.uploadVideo(
+            bytes: videoBytes,
+            fileName: fileName,
+            contentType: 'video/mp4',
+            scope: 'property',
+            propertyId: propertyReference.id,
+          );
+          property.videoUrl = url;
+          await propertyReference.update({
+            "videoUrl": url,
+            "updatedAt": FieldValue.serverTimestamp(),
+          });
+        } catch (e) {
+          debugPrint('Video upload warning during add: $e');
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  "تم حفظ العقار، ولكن تعذر رفع الفيديو حالياً. يمكنك إضافته لاحقاً من تعديل العقار.",
+                ),
+              ),
+            );
+          }
+        }
+      }
 
       // المكتب الموثق ينشر مباشرة دون انتظار الإدارة.
       // بعد النشر المباشر نرسل إشعارًا داخليًا فقط لمتابعي المكتب.

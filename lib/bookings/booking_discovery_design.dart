@@ -81,18 +81,20 @@ class BookingWelcomeSearch extends StatefulWidget {
 }
 
 class _BookingWelcomeSearchState extends State<BookingWelcomeSearch> {
-  Stream<QuerySnapshot>? _notificationStream;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _notificationStream;
+  String? _currentUid;
 
   @override
   void initState() {
     super.initState();
     final uid =
         Firebase.apps.isNotEmpty ? FirebaseAuth.instance.currentUser?.uid : null;
+    _currentUid = uid;
     if (Firebase.apps.isNotEmpty && uid != null) {
       _notificationStream = FirebaseFirestore.instance
-          .collection('users/$uid/notifications')
-          .where('read', isEqualTo: false)
-          .limit(10)
+          .collection('notifications')
+          .where('userId', isEqualTo: uid)
+          .limit(25)
           .snapshots();
     }
   }
@@ -125,10 +127,21 @@ class _BookingWelcomeSearchState extends State<BookingWelcomeSearch> {
                         ],
                         const Spacer(),
                         // Notification Icon with Live Badge
-                        StreamBuilder<QuerySnapshot>(
+                        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                           stream: _notificationStream ?? const Stream.empty(),
                           builder: (context, snapshot) {
-                            final unreadCount = snapshot.data?.docs.length ?? 0;
+                            final uid = _currentUid;
+                            final unreadCount = uid == null
+                                ? 0
+                                : (snapshot.data?.docs ?? const [])
+                                    .where((doc) {
+                                      final readBy = doc.data()['readBy'];
+                                      if (readBy is List) {
+                                        return !readBy.contains(uid);
+                                      }
+                                      return doc.data()['read'] != true;
+                                    })
+                                    .length;
                             return Stack(
                               clipBehavior: Clip.none,
                               children: [

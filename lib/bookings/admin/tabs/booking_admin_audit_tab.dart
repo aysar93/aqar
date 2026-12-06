@@ -252,20 +252,27 @@ class _BookingAdminAuditTabState extends State<BookingAdminAuditTab>
                 ],
               ),
               const SizedBox(height: 14),
-              Column(
-                children: [
-                  _permItem('صلاحية إدارة عامة للنظام (isAdmin)', isAdmin),
-                  const SizedBox(height: 8),
-                  _permItem(
-                    'مراجعة وتدقيق العربون والعمليات المالية',
-                    canReviewPayments || isAdmin,
-                  ),
-                  const SizedBox(height: 8),
-                  _permItem(
-                    'تعديل وإدارة حسابات الدفع اليدوي (Qi Card & Zain Cash)',
-                    canManageAccounts || isAdmin,
-                  ),
-                ],
+              FutureBuilder<IdTokenResult?>(
+                future: FirebaseAuth.instance.currentUser?.getIdTokenResult(),
+                builder: (context, tokenSnap) {
+                  final hasPaymentClaim =
+                      tokenSnap.data?.claims?['canManagePaymentAccounts'] == true;
+                  return Column(
+                    children: [
+                      _permItem('صلاحية إدارة عامة للنظام (isAdmin)', isAdmin),
+                      const SizedBox(height: 8),
+                      _permItem(
+                        'مراجعة وتدقيق العربون والعمليات المالية',
+                        canReviewPayments || isAdmin,
+                      ),
+                      const SizedBox(height: 8),
+                      _permItem(
+                        'تعديل وإدارة حسابات الدفع اليدوي (Qi Card & Zain Cash)',
+                        isAdmin && (hasPaymentClaim || canManageAccounts),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ),

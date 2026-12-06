@@ -698,7 +698,7 @@ class _BookingSupportEvidenceDialogState
         });
         return;
       }
-      final name = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9_\-\.\s]'), '_');
+      final name = file.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
       if (!name.toLowerCase().endsWith('.pdf')) {
         setState(() => _error = 'يجب اختيار ملف PDF بصيغة صحيحة');
         return;

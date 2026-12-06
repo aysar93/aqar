@@ -242,12 +242,17 @@ class OfficeSubscriptionService {
   // ═════════════════════════════════════════════
 
   Stream<OfficeSubscriptionModel?> watchOfficeSubscription(
-    String officeId,
-  ) {
-    return _subscriptions
-        .where('officeId', isEqualTo: officeId)
-        .snapshots()
-        .map((snapshot) {
+    String officeId, {
+    String? ownerId,
+  }) {
+    Query<Map<String, dynamic>> query = _subscriptions.where(
+      'officeId',
+      isEqualTo: officeId,
+    );
+    if (ownerId != null && ownerId.trim().isNotEmpty) {
+      query = query.where('ownerId', isEqualTo: ownerId.trim());
+    }
+    return query.snapshots().map((snapshot) {
       if (snapshot.docs.isEmpty) {
         return null;
       }

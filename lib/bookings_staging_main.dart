@@ -404,11 +404,33 @@ class _LoginState extends State<_StagingLogin> {
   }
 
   Future<void> _enterBookingAdminDashboard() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const BookingAdminDashboardScreen()),
-    );
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (FirebaseAuth.instance.currentUser == null ||
+          FirebaseAuth.instance.currentUser!.email?.toLowerCase() !=
+              email.text.trim().toLowerCase()) {
+        await FirebaseAuth.instance.signOut();
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+            email: email.text.trim(), password: password.text);
+      } else {
+        await FirebaseAuth.instance.currentUser!.getIdToken(true);
+      }
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BookingAdminDashboardScreen()),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = 'تعذر الدخول للوحة الإدارة: $e');
+      }
+    } finally {
+      await FirebaseAuth.instance.signOut();
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> _enterLedger() async {

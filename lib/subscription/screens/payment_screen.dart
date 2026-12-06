@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import '../models/subscription_package_model.dart';
+import '../../bookings/booking_storage_resolver.dart';
 import '../../office/models/office_subscription_model.dart';
 import '../../office/services/office_subscription_service.dart';
 
@@ -250,7 +251,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         }
         final path =
             'subscription_receipts/$subscriptionId/${widget.ownerUid}/${DateTime.now().microsecondsSinceEpoch}.jpg';
-        await FirebaseStorage.instance.ref(path).putData(
+        await BookingStorageResolver.refFor(path).putData(
               bytes,
               SettableMetadata(contentType: 'image/jpeg'),
             );

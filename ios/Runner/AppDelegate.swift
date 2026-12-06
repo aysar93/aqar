@@ -5,6 +5,8 @@ import UserNotifications
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var pushChannel: FlutterMethodChannel?
+  private var deepLinkChannel: FlutterMethodChannel?
+  private var pendingInitialDeepLink: String?
   private var pendingStagingTap: [String: Any]?
   private var lastStagingTapId: String?
   private var supportsBridgeTaps: Bool {
@@ -12,6 +14,39 @@ import UserNotifications
     return bundle == "com.andalus.aqar.staging" ||
       (bundle == "com.andalus.aqar" &&
         Bundle.main.object(forInfoDictionaryKey: "AqarPushBridgeCandidate") as? Bool == true)
+  }
+
+  private func isSupportedDeepLink(_ url: URL) -> Bool {
+    let scheme = url.scheme?.lowercased() ?? ""
+    if scheme == "aqar" {
+      return true
+    }
+    if scheme == "https",
+       url.host?.lowercased() == "aysar93.github.io",
+       url.path.hasPrefix("/aqar-pages/") {
+      return true
+    }
+    return false
+  }
+
+  @discardableResult
+  func receiveDeepLink(_ url: URL) -> Bool {
+    guard isSupportedDeepLink(url) else { return false }
+    let link = url.absoluteString
+    let deliver = { [weak self] in
+      guard let self = self else { return }
+      if let channel = self.deepLinkChannel {
+        channel.invokeMethod("onLink", arguments: link)
+      } else {
+        self.pendingInitialDeepLink = link
+      }
+    }
+    if Thread.isMainThread {
+      deliver()
+    } else {
+      DispatchQueue.main.async(execute: deliver)
+    }
+    return true
   }
 
   func receiveStagingNotificationTap(_ userInfo: [AnyHashable: Any]) {
@@ -49,6 +84,9 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    if let launchUrl = launchOptions?[.url] as? URL {
+      _ = receiveDeepLink(launchUrl)
+    }
     // UIScene creates the Flutter engine after this launch callback. Install
     // the lifecycle forwarding delegate early so system notification taps reach
     // the registered messaging plugin. Limit this migration to the test bundle.
@@ -58,11 +96,37 @@ import UserNotifications
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if receiveDeepLink(url) {
+      return true
+    }
+    return super.application(app, open: url, options: options)
+  }
+
+  override func application(
+    _ application: UIApplication,
+    continue userActivity: NSUserActivity,
+    restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void
+  ) -> Bool {
+    if userActivity.activityType == NSUserActivityTypeBrowsingWeb,
+       let url = userActivity.webpageURL,
+       receiveDeepLink(url) {
+      return true
+    }
+    return super.application(application, continue: userActivity, restorationHandler: restorationHandler)
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+
     let channel = FlutterMethodChannel(
       name: "aqar/push_privacy",
-      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+      binaryMessenger: messenger
     )
     pushChannel = channel
     if supportsBridgeTaps {
@@ -85,6 +149,21 @@ import UserNotifications
       center.removeAllPendingNotificationRequests()
       self?.pendingStagingTap = nil
       result(nil)
+    }
+
+    let linkChannel = FlutterMethodChannel(
+      name: "app/deeplink",
+      binaryMessenger: messenger
+    )
+    deepLinkChannel = linkChannel
+    linkChannel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "getInitialLink" {
+        let link = self?.pendingInitialDeepLink
+        self?.pendingInitialDeepLink = nil
+        result(link)
+        return
+      }
+      result(FlutterMethodNotImplemented)
     }
   }
 }

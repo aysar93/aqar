@@ -2,21 +2,24 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function signedIn() { return request.auth != null; }
+    function isUnblockedData(data) {
+      return data != null && data.get('isBlocked', false) != true;
+    }
+    function isAdminData(data) {
+      return isUnblockedData(data) && data.get('isAdmin', false) == true;
+    }
+    function isBookingFinanceData(data) {
+      return isUnblockedData(data) && data.get('canReviewBookingPayments', false) == true;
+    }
     function active() {
       return signedIn() &&
         firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
-        (!('isBlocked' in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) ||
-         firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isBlocked == false);
+        isUnblockedData(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
     }
     function admin() {
-      return active() &&
-        ('isAdmin' in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) &&
-        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isAdmin == true;
-    }
-    function bookingFinance() {
-      return active() &&
-        ('canReviewBookingPayments' in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) &&
-        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.canReviewBookingPayments == true;
+      return signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        isAdminData(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
     }
     match /uploads/public/{purpose}/{uid}/{name} {
       allow get: if purpose in ['property', 'avatar', 'office', 'banner', 'appLogo'];
@@ -45,8 +48,13 @@ service firebase.storage {
     match /pilot/public/20261017/{asset}/{version}/{name} { allow get: if bucket == 'aqar-9f3f9-media-canary' && (asset + '/' + version + '/' + name) in ['bff2fa9c9abdea12df425acbdfa7b68e/v1786852662/qctctnwbuye3gnpxjuza.jpg', 'f354e26cd3039caa31a6a40b20d0951c/v1787692322/odcexpf9ddcqukufdlle.jpg', '3797f977bdda169ea631b58296a5a1a2/v1791465251/p6f6juqjqjjsw8ygbcs6.png', '1b60486052d23f82613a7a35fac7a01b/v1791099290/nweqbykqmvgeaipwvgxm.jpg', '163ca5471771dd6cc5a0376c076df763/v1787411580/cwznssquz8rwghjqnqvt.jpg']; }
     match /booking_banner_media/{authorUid}/{fileName} {
       allow read: if true;
-      // Retained legacy objects remain readable; new uploads use the server lifecycle.
-      allow create: if false;
+      // Retained legacy objects remain readable and immutable; only active admins may create new banner images under their own UID.
+      allow create: if resource == null && signedIn() && request.auth.uid == authorUid &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        ((fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg)') && request.resource.contentType == 'image/jpeg') ||
+         (fileName.matches('[A-Za-z0-9_-]+[.]png') && request.resource.contentType == 'image/png') ||
+         (fileName.matches('[A-Za-z0-9_-]+[.]webp') && request.resource.contentType == 'image/webp')) &&
+        admin();
       allow update, delete: if false;
     }
     match /booking_media/{venueId}/{authorUid}/{fileName} {
@@ -61,64 +69,156 @@ service firebase.storage {
     match /booking_reels_media/{venueId}/{authorUid}/{fileName} {
       function isVenueOwner() {
         return firestore.exists(/databases/(default)/documents/booking_venues/$(venueId)) &&
-          firestore.get(/databases/(default)/documents/booking_venues/$(venueId)).data.ownerId == authorUid;
+          firestore.get(/databases/(default)/documents/booking_venues/$(venueId)).data.get('ownerId', '') == authorUid;
+      }
+      function validReelMedia() {
+        return request.resource != null &&
+          request.resource.size > 0 &&
+          ((fileName.matches('[A-Za-z0-9_-]+[.]mp4') && request.resource.contentType == 'video/mp4' && request.resource.size <= 50 * 1024 * 1024) ||
+           (fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg)') && request.resource.contentType == 'image/jpeg' && request.resource.size <= 10 * 1024 * 1024) ||
+           (fileName.matches('[A-Za-z0-9_-]+[.]png') && request.resource.contentType == 'image/png' && request.resource.size <= 10 * 1024 * 1024));
+      }
+      function canUploadReel(user) {
+        return isAdminData(user) || (isUnblockedData(user) && isVenueOwner());
+      }
+      function canManageReel(user) {
+        return isAdminData(user) || (isUnblockedData(user) && request.auth.uid == authorUid && isVenueOwner());
       }
       allow read: if true;
-      allow create: if active() && request.auth.uid == authorUid && (admin() || isVenueOwner()) &&
-        request.resource.size > 0 && request.resource.size <= 50 * 1024 * 1024 &&
-        ((fileName.matches('[A-Za-z0-9_-]+[.]mp4') && request.resource.contentType == 'video/mp4') ||
-         (fileName.matches('[A-Za-z0-9_-]+[.]jpg') && request.resource.contentType == 'image/jpeg'));
-      allow update, delete: if active() && (admin() || (request.auth.uid == authorUid && isVenueOwner()));
+      allow create: if signedIn() && request.auth.uid == authorUid &&
+        validReelMedia() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canUploadReel(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow update: if signedIn() &&
+        validReelMedia() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canManageReel(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow delete: if signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canManageReel(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
     }
     match /booking_ownership_documents/{venueId}/{authorUid}/{fileName} {
-      function venue() { return firestore.get(/databases/(default)/documents/booking_venues/$(venueId)).data; }
-      allow read: if active() && (admin() || venue().ownerId == request.auth.uid);
-      allow create: if resource == null && active() && request.auth.uid == authorUid && venue().ownerId == authorUid && venue().verificationStatus in ['pending', 'rejected'] &&
-        request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
-        ((fileName.matches('[A-Za-z0-9_-]+[.]jpg') && request.resource.contentType == 'image/jpeg') ||
+      function venueExists() {
+        return firestore.exists(/databases/(default)/documents/booking_venues/$(venueId));
+      }
+      function venue() {
+        return firestore.get(/databases/(default)/documents/booking_venues/$(venueId)).data;
+      }
+      function canReadVenueDoc(user) {
+        return isAdminData(user) || (isUnblockedData(user) && venueExists() && venue().get('ownerId', '') == request.auth.uid);
+      }
+      function canSubmitOwnership(v) {
+        return v != null &&
+          v.get('ownerId', '') == authorUid &&
+          v.get('verificationStatus', 'pending') in ['pending', 'rejected', 'needs_revision'];
+      }
+      allow read: if signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canReadVenueDoc(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow create: if resource == null && signedIn() && request.auth.uid == authorUid &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        ((fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg)') && request.resource.contentType == 'image/jpeg') ||
          (fileName.matches('[A-Za-z0-9_-]+[.]png') && request.resource.contentType == 'image/png') ||
-         (fileName.matches('[A-Za-z0-9_-]+[.]pdf') && request.resource.contentType == 'application/pdf'));
+         (fileName.matches('[A-Za-z0-9_-]+[.]pdf') && request.resource.contentType == 'application/pdf')) &&
+        active() && venueExists() && canSubmitOwnership(venue());
       allow update, delete: if false;
     }
     match /booking_dispute_evidence/{ticketId}/{authorUid}/{fileName} {
-      function disputeTicket() {
-        return firestore.exists(/databases/(default)/documents/booking_support/$(ticketId))
+      function hasSupportTicket() {
+        return firestore.exists(/databases/(default)/documents/booking_support/$(ticketId));
+      }
+      function hasDisputeDoc() {
+        return firestore.exists(/databases/(default)/documents/booking_disputes/$(ticketId));
+      }
+      function ticketData() {
+        return hasSupportTicket()
           ? firestore.get(/databases/(default)/documents/booking_support/$(ticketId)).data
           : firestore.get(/databases/(default)/documents/booking_disputes/$(ticketId)).data;
       }
-      function isDisputeParty() {
-        return active() && (
-          admin() ||
-          disputeTicket().customerId == request.auth.uid ||
-          disputeTicket().ownerId == request.auth.uid ||
-          disputeTicket().userId == request.auth.uid
+      function ticketHasParty(t) {
+        return t != null && (
+          t.get('customerId', '') == request.auth.uid ||
+          t.get('ownerId', '') == request.auth.uid ||
+          t.get('userId', '') == request.auth.uid
         );
       }
-      function isOpenDispute() {
-        return !(disputeTicket().status in ['resolved', 'closed', 'rejected']);
+      function ticketIsOpen(t) {
+        return t != null && !(t.get('status', '') in ['resolved', 'closed', 'rejected']);
       }
-      allow read: if isDisputeParty();
-      allow create: if resource == null && isDisputeParty() && request.auth.uid == authorUid && isOpenDispute() &&
-        request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+      function canReadTicket(user) {
+        return isAdminData(user) ||
+          (isUnblockedData(user) && (hasSupportTicket() || hasDisputeDoc()) && ticketHasParty(ticketData()));
+      }
+      function canCreateForTicket(user, t) {
+        return ticketIsOpen(t) && (isAdminData(user) || (isUnblockedData(user) && ticketHasParty(t)));
+      }
+      allow read: if signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canReadTicket(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow create: if resource == null && signedIn() && request.auth.uid == authorUid &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
         ((fileName.matches('[A-Za-z0-9._-]+[.](jpg|jpeg|png|webp)') && request.resource.contentType.matches('image/(jpeg|png|webp)')) ||
-         (fileName.matches('[A-Za-z0-9._-]+[.]pdf') && request.resource.contentType == 'application/pdf'));
+         (fileName.matches('[A-Za-z0-9._-]+[.]pdf') && request.resource.contentType == 'application/pdf')) &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        (hasSupportTicket() || hasDisputeDoc()) &&
+        canCreateForTicket(
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data,
+          ticketData()
+        );
       allow update: if false;
       allow delete: if admin();
     }
     match /subscription_receipts/{subscriptionId}/{authorUid}/{fileName} {
-      function subscription() { return firestore.get(/databases/(default)/documents/office_subscriptions/$(subscriptionId)).data; }
-      allow read: if active() && (admin() || subscription().ownerId == request.auth.uid);
-      allow create: if resource == null && active() && request.auth.uid == authorUid && subscription().ownerId == request.auth.uid &&
-        subscription().status == 'pending' && fileName.matches('[0-9]+[.]jpg') &&
-        request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
+      function subscriptionExists() {
+        return firestore.exists(/databases/(default)/documents/office_subscriptions/$(subscriptionId));
+      }
+      function subscription() {
+        return firestore.get(/databases/(default)/documents/office_subscriptions/$(subscriptionId)).data;
+      }
+      function canReadSub(user) {
+        return isAdminData(user) || (isUnblockedData(user) && subscriptionExists() && subscription().get('ownerId', '') == request.auth.uid);
+      }
+      function canCreateSub(sub) {
+        return sub != null && sub.get('ownerId', '') == request.auth.uid && sub.get('status', '') == 'pending';
+      }
+      allow read: if signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canReadSub(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow create: if resource == null && signedIn() && request.auth.uid == authorUid &&
+        fileName.matches('[0-9]+[.]jpg') &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType == 'image/jpeg' &&
+        active() && subscriptionExists() && canCreateSub(subscription());
       allow update, delete: if false;
     }
     match /booking_receipts/{bookingId}/{authorUid}/{fileName} {
-      function booking() { return firestore.get(/databases/(default)/documents/bookings/$(bookingId)).data; }
-      allow read: if active() && (admin() || bookingFinance() || booking().customerId == request.auth.uid || booking().ownerId == request.auth.uid);
-      allow create: if resource == null && active() && request.auth.uid == authorUid && booking().customerId == request.auth.uid &&
-        booking().status == 'held' && booking().holdUntil > request.time.toMillis() &&
-        fileName.matches('[0-9]+[.]jpg') && request.resource.size <= 10 * 1024 * 1024 && request.resource.contentType == 'image/jpeg';
+      function bookingExists() {
+        return firestore.exists(/databases/(default)/documents/bookings/$(bookingId));
+      }
+      function booking() {
+        return firestore.get(/databases/(default)/documents/bookings/$(bookingId)).data;
+      }
+      function canReadBookingReceipt(b) {
+        return b != null && (b.get('customerId', '') == request.auth.uid || b.get('ownerId', '') == request.auth.uid);
+      }
+      function canReadReceipt(user) {
+        return isAdminData(user) || isBookingFinanceData(user) ||
+          (isUnblockedData(user) && bookingExists() && canReadBookingReceipt(booking()));
+      }
+      function canCreateReceipt(b) {
+        return b != null &&
+          b.get('customerId', '') == request.auth.uid &&
+          b.get('status', '') == 'held' &&
+          b.get('holdUntil', 0) > request.time.toMillis();
+      }
+      allow read: if signedIn() &&
+        firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        canReadReceipt(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
+      allow create: if resource == null && signedIn() && request.auth.uid == authorUid &&
+        fileName.matches('[0-9]+[.]jpg') &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType == 'image/jpeg' &&
+        active() && bookingExists() && canCreateReceipt(booking());
       allow update, delete: if false;
     }
     match /chat_images/{chatId}/{authorUid}/{fileName} {

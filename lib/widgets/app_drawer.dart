@@ -77,24 +77,28 @@ class _AppDrawerState extends State<AppDrawer> {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user != null) {
-      final doc = await FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid)
-          .get();
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection("users")
+            .doc(user.uid)
+            .get();
 
-      if (doc.exists) {
-        final data = doc.data()!;
+        if (doc.exists) {
+          final data = doc.data()!;
 
-        name = data["name"] ?? "";
-        phone = data["phone"] ?? "";
-        email = data["email"] ?? "";
-        photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
-        isAdmin = data["isAdmin"] == true;
-        isOfficeMode = data["accountMode"] == "office";
+          name = data["name"] ?? "";
+          phone = data["phone"] ?? "";
+          email = data["email"] ?? "";
+          photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
+          isAdmin = data["isAdmin"] == true;
+          isOfficeMode = data["accountMode"] == "office";
+        }
+
+        // جلب المكتب المرتبط بصاحب الحساب
+        myOffice = await OfficeService.getMyOffice(user.uid);
+      } catch (_) {
+        // Keep drawer resilient on transient network or permission failures.
       }
-
-      // جلب المكتب المرتبط بصاحب الحساب
-      myOffice = await OfficeService.getMyOffice(user.uid);
     }
 
     if (mounted) {

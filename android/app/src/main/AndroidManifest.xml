@@ -51,11 +51,6 @@
     android:authorities="${facebookProviderAuthority}"
     android:exported="true" />
 
-        <!-- Google Maps -->
-    <meta-data
-        android:name="com.google.android.geo.API_KEY"
-        android:value="مفتاح_GOOGLE_MAPS_هنا" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -75,7 +70,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Deep Link: فتح العقار مباشرة عند مسح QR -->
+            <!-- Deep Links: فتح العقارات والمكاتب والحجوزات عبر الروابط أو QR -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -84,6 +79,24 @@
                     android:scheme="https"
                     android:host="aysar93.github.io"
                     android:pathPrefix="/aqar-pages/property/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/office/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/booking/"/>
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="aqar" android:host="property"/>
+                <data android:scheme="aqar" android:host="office"/>
+                <data android:scheme="aqar" android:host="booking"/>
+                <data android:scheme="aqar" android:host="venue"/>
             </intent-filter>
 
         </activity>

@@ -13,7 +13,7 @@ test('new coverage: every journey state joins calendar and retry-safe booking no
   assert.equal((await db.collection('users').limit(1).get()).size,0,'Fresh isolated emulator required');
   for(const p of paths)assert.equal((await db.doc(p).get()).exists,false,'Fixture path already exists');
   seeded=true;
-  for(const uid of [owner,customer,finance,admin,blocked])await db.doc('users/'+uid).set({name:uid,phone:'00000000000',isAdmin:uid===admin,canReviewBookingPayments:uid===finance||uid===blocked,isBlocked:uid===blocked});
+  for(const uid of [owner,customer,finance,admin,blocked])await db.doc('users/'+uid).set({name:uid,phone:'07700000001',isAdmin:uid===admin,canReviewBookingPayments:uid===finance||uid===blocked,isBlocked:uid===blocked});
   // Local fake recipient only, never a provider transaction or cloud setting.
   await db.doc('payment_configuration/shared').set({revision:1,methods:{qicard:{enabled:true,number:'0000000000'},zaincash:{enabled:false,number:''}}});
   await db.doc('booking_venues/'+venue).set({ownerId:owner,active:true,name:'SYNTHETIC LOCAL JOURNEY',location:'LOCAL',category:'chalet',price:250000,deposit:50000,terms:'LOCAL ONLY',cancellationPolicy:cp});

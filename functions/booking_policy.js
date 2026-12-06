@@ -7,7 +7,8 @@ function cancellationPolicy(p) {
   if (!p || !Number.isInteger(p.freeCancellationHours) || p.freeCancellationHours < 0 || p.freeCancellationHours > 8760 || !Number.isInteger(p.lateRefundPercent) || p.lateRefundPercent < 0 || p.lateRefundPercent > 100) throw Error('سياسة إلغاء غير صالحة');
   return {freeCancellationHours:p.freeCancellationHours,lateRefundPercent:p.lateRefundPercent};
 }
-const V2_LABELS = { morning: 'الفترة الصباحية', evening: 'الفترة المسائية', full_day: 'اليوم الكامل' };
+const V2_LABELS = { morning: 'الفترة الصباحية', evening: 'الفترة المسائية', night: 'الفترة الليلية', full_day: 'اليوم الكامل' };
+const VALID_SHIFT_KINDS = new Set(['morning', 'evening', 'night', 'full_day']);
 function venueDeposit(v, categoryDefaults) {
   if (!v || typeof v !== 'object') return null;
   const v1 = Number.isSafeInteger(v.deposit) && v.deposit > 0 ? v.deposit : null;
@@ -59,7 +60,18 @@ function pricingConfig(d) {
     ids.add(s.id);
   }
   if (mode === 'hourly' && !money(d.hourlyPrice,d.deposit)) throw Error('سعر الساعة غير صالح');
-  return {pricingMode:mode,shifts:shifts.map(s=>({id:s.id,name:s.name.trim(),checkInMinute:s.checkInMinute,checkOutMinute:s.checkOutMinute,price:s.price})),hourlyPrice:mode==='hourly'?d.hourlyPrice:null};
+  return {
+    pricingMode: mode,
+    shifts: shifts.map(s => ({
+      id: s.id,
+      ...(typeof s.kind === 'string' && VALID_SHIFT_KINDS.has(s.kind) ? { kind: s.kind } : {}),
+      name: s.name.trim(),
+      checkInMinute: s.checkInMinute,
+      checkOutMinute: s.checkOutMinute,
+      price: s.price,
+    })),
+    hourlyPrice: mode === 'hourly' ? d.hourlyPrice : null,
+  };
 }
 function quote(v, d) {
   let total = v.price, pricing = {mode:v.pricingMode || 'fixed'};
@@ -72,7 +84,7 @@ function quote(v, d) {
     if (!Number.isInteger(minutes) || minutes < 60 || minutes % 60) throw Error('اختر ساعات كاملة');
     total = v.hourlyPrice * (minutes/60); pricing = {...pricing,hours:minutes/60,hourlyPrice:v.hourlyPrice};
   } else if (pricing.mode === 'shifts') {
-    const s = v.shifts.find(s=>s.id === d.shiftId);
+    const s = (v.shifts || []).find(s => s && s.enabled !== false && s.id === d.shiftId);
     if (!s) throw Error('اختر شفتاً');
     // Baghdad UTC+03:00; all venue schedules use this timezone, not the device zone.
     const local = new Date(d.start + 180*60000);

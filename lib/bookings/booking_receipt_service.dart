@@ -6,12 +6,56 @@ import 'package:printing/printing.dart';
 import 'booking_venue_details.dart';
 import 'booking_widgets.dart';
 
+class BookingReceiptQrInfo {
+  const BookingReceiptQrInfo({
+    required this.payload,
+    required this.isSecureCheckIn,
+    this.expiresAtMs,
+  });
+
+  final String payload;
+  final bool isSecureCheckIn;
+  final int? expiresAtMs;
+}
+
 class BookingReceiptService {
+  static final RegExp _secureCheckInPattern =
+      RegExp(r'^aqar-booking:([A-Za-z0-9_-]{1,128}):([a-f0-9]{64})$');
+
+  /// Resolves the QR code embedded in the PDF receipt.
+  /// - When a server-issued, single-use check-in code (`issueBookingCheckInCode`)
+  ///   bound to this exact `bookingId` is supplied, embeds that secure code directly
+  ///   so it is 100% compatible with `verifyBookingCheckInCode`.
+  /// - Otherwise (archival/pre-arrival/offline/legacy bookings), embeds the real
+  ///   supported booking deep link rather than a predictable hash or fake URL.
+  static BookingReceiptQrInfo resolveQrInfo({
+    required String bookingId,
+    String? secureCheckInCode,
+    int? checkInExpiresAt,
+  }) {
+    final candidate = (secureCheckInCode ?? '').trim();
+    final match = _secureCheckInPattern.firstMatch(candidate);
+    if (match != null && match.group(1) == bookingId) {
+      return BookingReceiptQrInfo(
+        payload: candidate,
+        isSecureCheckIn: true,
+        expiresAtMs: checkInExpiresAt,
+      );
+    }
+    return BookingReceiptQrInfo(
+      payload:
+          'https://aysar93.github.io/aqar-pages/booking/?id=${Uri.encodeQueryComponent(bookingId)}',
+      isSecureCheckIn: false,
+    );
+  }
+
   /// Generate a high quality verified PDF receipt for a booking
   static Future<Uint8List> generateReceiptPdf({
     required Map<String, dynamic> booking,
     required String bookingId,
     Map<String, dynamic>? venue,
+    String? secureCheckInCode,
+    int? checkInExpiresAt,
   }) async {
     final pdf = pw.Document();
 
@@ -89,8 +133,21 @@ class BookingReceiptService {
     final checkInStr = startBaghdad != null ? bookingClock12(startBaghdad.hour * 60 + startBaghdad.minute) : '-';
     final checkOutStr = endBaghdad != null ? bookingClock12(endBaghdad.hour * 60 + endBaghdad.minute) : '-';
 
-    // Safe QR payload for gate check-in without exposing private secrets
-    final qrPayload = 'https://aqar-anbar.iq/verify-booking?id=$bookingId&code=${booking['checkInCode'] ?? bookingId.hashCode.abs()}';
+    final qrInfo = resolveQrInfo(
+      bookingId: bookingId,
+      secureCheckInCode: secureCheckInCode,
+      checkInExpiresAt: checkInExpiresAt,
+    );
+    final qrPayload = qrInfo.payload;
+    String? qrExpiryBaghdad;
+    if (qrInfo.isSecureCheckIn && qrInfo.expiresAtMs != null) {
+      final expBaghdad =
+          DateTime.fromMillisecondsSinceEpoch(qrInfo.expiresAtMs!)
+              .toUtc()
+              .add(const Duration(hours: 3));
+      qrExpiryBaghdad =
+          bookingClock12(expBaghdad.hour * 60 + expBaghdad.minute);
+    }
 
     pdf.addPage(
       pw.Page(
@@ -350,14 +407,19 @@ class BookingReceiptService {
                         child: pw.Column(
                           crossAxisAlignment: pw.CrossAxisAlignment.start,
                           children: [
-                            pw.Text('رمز التحقق الرقمي السريع (QR Check-in)',
+                            pw.Text(
+                                qrInfo.isSecureCheckIn
+                                    ? 'رمز التحقق والوصول المؤقت (QR Check-in)'
+                                    : 'رمز فتح تفاصيل الحجز في التطبيق',
                                 style: pw.TextStyle(
                                     fontWeight: pw.FontWeight.bold,
                                     fontSize: 11,
                                     color: PdfColor.fromHex('#0F172A'))),
                             pw.SizedBox(height: 3),
                             pw.Text(
-                                'أبرز هذا الرمز عند بوابة الدخول أو للمالك لمسحه والتحقق الفوري من صحة الحجز دون الحاجة لشبكة الإنترنت.',
+                                qrInfo.isSecureCheckIn
+                                    ? 'رمز وصول مؤمّن أحادي الاستخدام ومربوط بهذا الحجز فقط${qrExpiryBaghdad != null ? ' — صالح حتى $qrExpiryBaghdad بتوقيت بغداد' : ' — صالح لمدة 10 دقائق من وقت الإصدار'}، ولا يمكن إعادة استخدامه بعد تسجيل الدخول.'
+                                    : 'امسح الرمز لفتح تفاصيل هذا الحجز داخل تطبيق عقارات الأنبار. عند الحضور للبوابة، يُصدر صاحب الحجز رمز الوصول المؤقت (صالح 10 دقائق) مباشرة من صفحة الحجز.',
                                 style: pw.TextStyle(fontSize: 9.5, color: PdfColor.fromHex('#64748B'), height: 1.4)),
                             pw.SizedBox(height: 4),
                             pw.Text('هذا الإيصال وثيقة إلكترونية رسمية صادرة عن نظام عقارات الأنبار.',
@@ -383,11 +445,15 @@ class BookingReceiptService {
     required Map<String, dynamic> booking,
     required String bookingId,
     Map<String, dynamic>? venue,
+    String? secureCheckInCode,
+    int? checkInExpiresAt,
   }) async {
     final bytes = await generateReceiptPdf(
       booking: booking,
       bookingId: bookingId,
       venue: venue,
+      secureCheckInCode: secureCheckInCode,
+      checkInExpiresAt: checkInExpiresAt,
     );
     await Printing.layoutPdf(
       name: 'إيصال_حجز_$bookingId.pdf',
@@ -419,6 +485,8 @@ class BookingReceiptService {
     required Map<String, dynamic> booking,
     required String bookingId,
     Map<String, dynamic>? venue,
+    String? secureCheckInCode,
+    int? checkInExpiresAt,
     BuildContext? context,
     Rect? bounds,
     Future<bool> Function({
@@ -431,6 +499,8 @@ class BookingReceiptService {
       booking: booking,
       bookingId: bookingId,
       venue: venue,
+      secureCheckInCode: secureCheckInCode,
+      checkInExpiresAt: checkInExpiresAt,
     );
     final safeBounds = resolveShareBounds(context, bounds);
     final filename = 'ايصال_حجز_$bookingId.pdf';

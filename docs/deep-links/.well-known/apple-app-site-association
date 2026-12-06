@@ -1,0 +1,31 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "H96JUT8PUM.com.andalus.aqar"
+        ],
+        "components": [
+          {
+            "/": "/aqar-pages/property/*",
+            "comment": "Property detail links"
+          },
+          {
+            "/": "/aqar-pages/office/*",
+            "comment": "Office profile links"
+          },
+          {
+            "/": "/aqar-pages/offices/*",
+            "comment": "Offices directory and profile links"
+          },
+          {
+            "/": "/aqar-pages/booking/*",
+            "comment": "Booking and venue links"
+          }
+        ]
+      }
+    ]
+  }
+}
+

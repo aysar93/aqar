@@ -3,12 +3,83 @@ import '../../bookings/booking_experience.dart';
 import '../../bookings/booking_decision_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+
+String _normalizeDigitsAndTrim(String raw) {
+  final buffer = StringBuffer();
+  for (final codeUnit in raw.codeUnits) {
+    if (codeUnit >= 0x0660 && codeUnit <= 0x0669) {
+      buffer.writeCharCode(0x30 + (codeUnit - 0x0660));
+    } else if (codeUnit >= 0x06F0 && codeUnit <= 0x06F9) {
+      buffer.writeCharCode(0x30 + (codeUnit - 0x06F0));
+    } else {
+      buffer.writeCharCode(codeUnit);
+    }
+  }
+  return buffer.toString().replaceAll(RegExp(r'\s+'), '').trim();
+}
+
+String? _validatePaymentMethodNumber(
+  String method,
+  String number, {
+  required bool enabled,
+}) {
+  if (enabled && number.isEmpty) {
+    switch (method) {
+      case 'qicard':
+        return 'يرجى إدخال رقم بطاقة كي قبل تفعيل الوسيلة.';
+      case 'zaincash':
+        return 'يرجى إدخال رقم زين كاش قبل تفعيل الوسيلة.';
+      case 'manual':
+        return 'يرجى إدخال رقم هاتف التسليم اليدوي قبل التفعيل.';
+      default:
+        return 'يرجى إدخال رقم حساب صالح قبل التفعيل.';
+    }
+  }
+  if (number.isEmpty) return null;
+  if (method == 'qicard' && !RegExp(r'^[0-9]{10,16}$').hasMatch(number)) {
+    return 'رقم كي غير صالح — يجب أن يتكون من 10 إلى 16 رقماً إنجليزياً.';
+  }
+  if (method == 'zaincash' && !RegExp(r'^07[0-9]{9}$').hasMatch(number)) {
+    return 'رقم زين كاش غير صالح — يجب أن يكون 11 رقماً ويبدأ بـ 07.';
+  }
+  if (method == 'manual' &&
+      !RegExp(r'^(?:\+?964|0)7[0-9]{9}$').hasMatch(number)) {
+    return 'رقم هاتف التسليم اليدوي غير صالح — أدخل 11 رقماً يبدأ بـ 07 أو +9647.';
+  }
+  return null;
+}
 
 Future<Map<String, dynamic>> paymentSettingsCall(
     String name, Map<String, dynamic> data) async {
-  final result =
-      await FirebaseFunctions.instance.httpsCallable(name).call(data);
-  return Map<String, dynamic>.from(result.data as Map);
+  Future<Map<String, dynamic>> invoke() async {
+    final result =
+        await FirebaseFunctions.instance.httpsCallable(name).call(data);
+    return Map<String, dynamic>.from(result.data as Map);
+  }
+
+  // Refresh ID token before reading settings so newly granted custom claims
+  // (canManagePaymentAccounts) take effect immediately without re-login.
+  if (name == 'getPaymentAccountSettings' && Firebase.apps.isNotEmpty) {
+    try {
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+    } catch (_) {}
+  }
+
+  try {
+    return await invoke();
+  } on FirebaseFunctionsException catch (e) {
+    if (e.code == 'permission-denied' && Firebase.apps.isNotEmpty) {
+      try {
+        await FirebaseAuth.instance.currentUser?.getIdToken(true);
+        return await invoke();
+      } catch (_) {
+        rethrow;
+      }
+    }
+    rethrow;
+  }
 }
 
 class PaymentAccountSettingsScreen extends StatefulWidget {
@@ -32,7 +103,7 @@ class _PaymentAccountSettingsScreenState
   final savedNumbers = {for (final m in _methods) m: ''};
   final savedEnabled = {for (final m in _methods) m: false};
   int revision = 0;
-  bool loaded = false, busy = false;
+  bool loaded = false, busy = false, refreshing = false;
   String? error;
   String? successMessage;
   @override
@@ -41,70 +112,148 @@ class _PaymentAccountSettingsScreenState
     load();
   }
 
-  Future<void> load() async {
+  void _applyServerState(Map<String, dynamic> result) {
+    final methodsMap = result['methods'] as Map? ?? {};
+    for (final m in _methods) {
+      final item = methodsMap[m] as Map? ?? const {};
+      final number = (item['number'] ?? '').toString();
+      final isOn = item['enabled'] == true;
+      controllers[m]!.text = number;
+      enabled[m] = isOn;
+      savedNumbers[m] = number;
+      savedEnabled[m] = isOn;
+    }
+    revision = result['revision'] is num ? (result['revision'] as num).toInt() : 0;
+    loaded = true;
+  }
+
+  String _friendlyLoadError(Object e) {
+    if (e is FirebaseFunctionsException) {
+      switch (e.code) {
+        case 'unauthenticated':
+          return 'انتهت جلسة الدخول؛ يرجى تسجيل الدخول بحساب مدير مخوّل.';
+        case 'permission-denied':
+          return 'تعذر تحميل الحسابات؛ يلزم مدير مخوّل.';
+        case 'unavailable':
+        case 'deadline-exceeded':
+          return 'تعذر الاتصال بالخادم؛ تحقق من اتصال الإنترنت ثم أعد المحاولة.';
+        default:
+          return e.message?.trim().isNotEmpty == true
+              ? e.message!.trim()
+              : 'تعذر تحميل الحسابات؛ يلزم مدير مخوّل.';
+      }
+    }
+    return 'تعذر تحميل الحسابات؛ يلزم مدير مخوّل.';
+  }
+
+  Future<void> load({bool clearMessages = false}) async {
+    if (mounted) {
+      setState(() {
+        refreshing = true;
+        if (clearMessages) {
+          error = null;
+          successMessage = null;
+        }
+      });
+    }
     try {
       final result = await widget.call('getPaymentAccountSettings', {});
       if (!mounted) return;
-      final methodsMap = result['methods'] as Map? ?? {};
-      for (final m in _methods) {
-        final item = methodsMap[m] as Map? ?? const {};
-        final number = (item['number'] ?? '').toString();
-        final isOn = item['enabled'] == true;
-        controllers[m]!.text = number;
-        enabled[m] = isOn;
-        savedNumbers[m] = number;
-        savedEnabled[m] = isOn;
-      }
       setState(() {
-        revision = result['revision'] as int? ?? 0;
-        loaded = true;
+        _applyServerState(result);
+        error = null;
+        refreshing = false;
       });
     } catch (e) {
       if (mounted) {
-        setState(() => error = 'تعذر تحميل الحسابات؛ يلزم مدير مخوّل.');
+        setState(() {
+          error = _friendlyLoadError(e);
+          refreshing = false;
+        });
       }
     }
   }
 
-  Future<void> save() async {
+  Future<void> save({String? successNote}) async {
     if (!loaded || busy) return;
+    final payload = <String, Map<String, dynamic>>{};
+    for (final m in _methods) {
+      final normalized = _normalizeDigitsAndTrim(controllers[m]!.text);
+      controllers[m]!.text = normalized;
+      final isOn = enabled[m] ?? false;
+      final validationError =
+          _validatePaymentMethodNumber(m, normalized, enabled: isOn);
+      if (validationError != null) {
+        setState(() {
+          error = validationError;
+          successMessage = null;
+        });
+        return;
+      }
+      payload[m] = {
+        'number': normalized,
+        'enabled': isOn,
+      };
+    }
+
     setState(() {
       busy = true;
       error = null;
       successMessage = null;
     });
     try {
-      final payload = {
-        for (final m in _methods)
-          m: {
-            'number': m == 'manual'
-                ? controllers[m]!.text.replaceAll(RegExp(r'\s+'), '').trim()
-                : controllers[m]!.text.trim(),
-            'enabled': enabled[m]
-          }
-      };
       await widget.call('savePaymentAccountSettings', {
         'revision': revision,
         'methods': payload,
       });
       if (!mounted) return;
-      revision++;
-      for (final m in _methods) {
-        savedNumbers[m] = payload[m]!['number'] as String;
-        savedEnabled[m] = payload[m]!['enabled'] as bool;
+      try {
+        final refreshed = await widget.call('getPaymentAccountSettings', {});
+        if (mounted) _applyServerState(refreshed);
+      } catch (_) {
+        revision++;
+        for (final m in _methods) {
+          savedNumbers[m] = payload[m]!['number'] as String;
+          savedEnabled[m] = payload[m]!['enabled'] as bool;
+        }
       }
+      if (!mounted) return;
+      final msg = successNote ?? 'تم حفظ حسابات الدفع';
       setState(() {
-        successMessage = 'تم حفظ حسابات الدفع';
+        successMessage = msg;
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تم حفظ حسابات الدفع')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } on FirebaseFunctionsException catch (e) {
-      if (mounted) setState(() => error = e.message ?? 'تعذر الحفظ');
+      if (mounted) {
+        String msg;
+        if (e.code == 'aborted') {
+          msg = 'تم تحديث الإعدادات من جلسة أخرى؛ جارٍ إعادة التحميل...';
+          load();
+        } else if (e.code == 'permission-denied') {
+          msg = 'ليست لديك صلاحية حفظ حسابات الدفع؛ يلزم مدير مخوّل.';
+        } else if (e.code == 'unavailable' || e.code == 'deadline-exceeded') {
+          msg = 'تعذر الاتصال بالخادم أثناء الحفظ؛ تحقق من الإنترنت وأعد المحاولة.';
+        } else {
+          msg = e.message?.trim().isNotEmpty == true
+              ? e.message!.trim()
+              : 'تعذر الحفظ';
+        }
+        setState(() => error = msg);
+      }
     } catch (_) {
       if (mounted) setState(() => error = 'تعذر الحفظ');
     } finally {
       if (mounted) setState(() => busy = false);
     }
+  }
+
+  Future<void> _clearAndDisableMethod(String method) async {
+    if (!loaded || busy) return;
+    setState(() {
+      controllers[method]!.clear();
+      enabled[method] = false;
+    });
+    await save(successNote: 'تم مسح الرقم وتعطيل ${_titleFor(method)} وحفظ التغيير');
   }
 
   String _titleFor(String method) {
@@ -159,7 +308,18 @@ class _PaymentAccountSettingsScreenState
 
   @override
   Widget build(BuildContext context) => BookingScaffold(
-      appBar: AppBar(title: const Text('حسابات الدفع المشتركة')),
+      appBar: AppBar(
+        title: const Text('حسابات الدفع المشتركة'),
+        actions: [
+          IconButton(
+            tooltip: 'تحديث من الخادم',
+            onPressed: busy || refreshing
+                ? null
+                : () => load(clearMessages: true),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -172,7 +332,8 @@ class _PaymentAccountSettingsScreenState
             child: Text(
                 'لا تتضمن الإعدادات الحالية اسم صاحب الحساب. لا يعرض التطبيق اسم مستلم مفترض.',
                 style: TextStyle(height: 1.8))),
-        if (!loaded && error == null) const LinearProgressIndicator(),
+        if ((!loaded && error == null) || refreshing)
+          const LinearProgressIndicator(),
         if (error != null) BookingActionReason(reason: error!),
         if (successMessage != null)
           Padding(
@@ -234,6 +395,22 @@ class _PaymentAccountSettingsScreenState
                         label: Text(busy ? 'جارٍ الحفظ' : _saveLabelFor(method)),
                       ),
                     ),
+                    if (savedNumbers[method]!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFFDC2626),
+                          ),
+                          onPressed: loaded && !busy
+                              ? () => _clearAndDisableMethod(method)
+                              : null,
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text('مسح الرقم وتعطيل الوسيلة'),
+                        ),
+                      ),
+                    ],
                   ])),
         if (!loaded)
           const BookingActionReason(

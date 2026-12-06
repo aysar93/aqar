@@ -106,14 +106,17 @@ class BookingVenuePrices extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: muted))),
       ] else if (venue['pricingMode'] == 'shifts') ...[
         for (final raw in venue['shifts'] as List? ?? [])
-          if (raw is Map) ...[
+          if (raw is Map && raw['enabled'] != false) ...[
             Builder(builder: (context) {
               final sName = '${raw['name'] ?? ''}';
               final visual = BookingShiftVisual.resolve(raw);
               final iconColor = visual.foreground(Theme.of(context).brightness);
+              final startM = raw['checkInMinute'];
+              final endM = raw['checkOutMinute'];
+              final overnight = startM is int && endM is int && endM < startM;
               return rate(
                   sName,
-                  '${bookingClock12(raw['checkInMinute'])} — ${bookingClock12(raw['checkOutMinute'])}',
+                  '${bookingClock12(startM)} — ${bookingClock12(endM)}${overnight ? ' (اليوم التالي)' : ''}',
                   raw['price'],
                   visual.icon,
                   iconColor);

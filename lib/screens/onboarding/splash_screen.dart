@@ -146,15 +146,18 @@ class _AuthGateState extends State<AuthGate> {
       .distinct((previous, next) => previous?.uid == next?.uid);
   String? _profileUid;
   Future<Map<String, dynamic>?>? _profileFuture;
+  bool _signingOutBlocked = false;
 
   Future<Map<String, dynamic>?> _profileFor(String uid) {
     if (_profileUid != uid || _profileFuture == null) {
       _profileUid = uid;
+      _signingOutBlocked = false;
       _profileFuture = FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
           .get()
-          .then((document) => document.data());
+          .then((document) => document.data())
+          .catchError((_) => null);
     }
     return _profileFuture!;
   }
@@ -182,7 +185,12 @@ class _AuthGateState extends State<AuthGate> {
                 );
               }
               if (userSnapshot.data?['isBlocked'] == true) {
-                AppActivityService.instance.signOut();
+                if (!_signingOutBlocked) {
+                  _signingOutBlocked = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    AppActivityService.instance.signOut();
+                  });
+                }
                 return const LoginScreen();
               }
               return const AppUpdateGate(child: MainShell());
@@ -192,6 +200,7 @@ class _AuthGateState extends State<AuthGate> {
 
         _profileUid = null;
         _profileFuture = null;
+        _signingOutBlocked = false;
         return const LoginScreen();
       },
     );

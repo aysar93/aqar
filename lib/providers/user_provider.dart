@@ -28,20 +28,24 @@ class UserProvider extends ChangeNotifier {
       return;
     }
 
-    final doc = await FirebaseFirestore.instance
-        .collection("users")
-        .doc(user.uid)
-        .get();
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection("users")
+          .doc(user.uid)
+          .get();
 
-    if (doc.exists) {
-      final data = doc.data()!;
+      if (doc.exists) {
+        final data = doc.data()!;
 
-      name = data["name"] ?? "";
-      phone = data["phone"] ?? "";
-      photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
-      isAdmin = data["isAdmin"] == true;
-    } else {
-      clear(notify: false);
+        name = data["name"] ?? "";
+        phone = data["phone"] ?? "";
+        photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
+        isAdmin = data["isAdmin"] == true;
+      } else {
+        clear(notify: false);
+      }
+    } catch (_) {
+      // Preserve last known state on transient Firestore read failure.
     }
 
     notifyListeners();

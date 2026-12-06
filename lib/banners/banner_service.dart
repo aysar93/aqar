@@ -50,7 +50,18 @@ class BannerService {
   }) {
     if (placement == BannerPlacement.bookings) {
       return _collection(placement).doc(id).get().then((snapshot) async {
-        await bookingCall('saveBookingBanner', {'bannerId': id, 'banner': {...?snapshot.data(), ...data}});
+        final merged = <String, dynamic>{...?snapshot.data(), ...data};
+        await bookingCall('saveBookingBanner', {
+          'bannerId': id,
+          'banner': {
+            'title': (merged['title'] ?? '').toString(),
+            'subtitle': (merged['subtitle'] ?? '').toString(),
+            'type': (merged['type'] ?? 'external').toString(),
+            'targetId': (merged['targetId'] ?? '').toString(),
+            'isActive': merged['isActive'] == true,
+            'order': merged['order'] is num ? (merged['order'] as num).toInt() : 1,
+          },
+        });
       });
     }
     return _collection(placement).doc(id).update(data);

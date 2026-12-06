@@ -215,7 +215,7 @@ void main() {
       );
     });
 
-    testWidgets('BookingPeriodBadge renders distinct icons for morning, evening, and fullDay',
+    testWidgets('BookingPeriodBadge renders distinct icons for morning, evening, night, and fullDay',
         (tester) async {
       await tester.pumpWidget(
         _wrapRtl(
@@ -224,6 +224,7 @@ void main() {
               children: [
                 BookingPeriodBadge(shift: {'kind': 'morning', 'name': 'صباحي'}),
                 BookingPeriodBadge(shift: {'kind': 'evening', 'name': 'مسائي'}),
+                BookingPeriodBadge(shift: {'kind': 'night', 'name': 'ليلي'}),
                 BookingPeriodBadge(shift: {'kind': 'full_day', 'name': 'يوم كامل'}),
               ],
             ),
@@ -232,6 +233,7 @@ void main() {
       );
 
       expect(find.byIcon(Icons.wb_sunny_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.wb_twilight_rounded), findsOneWidget);
       expect(find.byIcon(Icons.nights_stay_rounded), findsOneWidget);
       expect(find.byIcon(Icons.timelapse_rounded), findsOneWidget);
     });

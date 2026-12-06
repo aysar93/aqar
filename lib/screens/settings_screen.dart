@@ -422,20 +422,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     if (user == null) return;
 
-    final password = await askPassword();
+    final userEmail = user.email?.trim() ?? '';
+    final hasPasswordProvider =
+        user.providerData.any((p) => p.providerId == 'password');
 
-    if (password == null || password.isEmpty) {
-      return;
+    if (hasPasswordProvider && userEmail.isNotEmpty) {
+      final password = await askPassword();
+      if (password == null || password.isEmpty) {
+        return;
+      }
+      try {
+        final credential = EmailAuthProvider.credential(
+          email: userEmail,
+          password: password,
+        );
+        await user.reauthenticateWithCredential(credential);
+      } on FirebaseAuthException catch (e) {
+        if (!mounted) return;
+        String message = "حدث خطأ.";
+        switch (e.code) {
+          case "wrong-password":
+          case "invalid-credential":
+            message = "كلمة المرور غير صحيحة.";
+            break;
+          case "requires-recent-login":
+            message = "يرجى تسجيل الدخول مرة أخرى ثم إعادة المحاولة.";
+            break;
+          default:
+            message = e.message ?? "تعذر التحقق من كلمة المرور.";
+        }
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+        return;
+      }
     }
 
     try {
-      final credential = EmailAuthProvider.credential(
-        email: user.email!,
-        password: password,
-      );
-
-      await user.reauthenticateWithCredential(credential);
-
       await AppActivityService.instance.beginSignIn();
 
       await FirebaseFirestore.instance

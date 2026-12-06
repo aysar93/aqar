@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import '../../booking_video_resolver.dart';
 import '../booking_admin_theme.dart';
 import '../booking_reel_editor_screen.dart';
 import '../booking_reel_media_service.dart';
@@ -270,18 +273,14 @@ class _BookingAdminReelsTabState extends State<BookingAdminReelsTab>
     List<QueryDocumentSnapshot<Map<String, dynamic>>> reports,
   ) {
     final rawTitle = (r['title'] ?? '').toString().trim();
-    final title = (rawTitle.isEmpty ||
-            rawTitle == 'فيديو حجز بدون عنوان' ||
-            BookingAdminDataSanitizer.isSyntheticString(rawTitle))
-        ? 'جولة مصورة — شاليه الرافدين الملكي بالأنبار'
-        : rawTitle;
+    final title = rawTitle.isEmpty ? 'ريل حجوزات بدون عنوان' : rawTitle;
     final active = r['active'] == true;
-    final rawVenue = (r['venueName'] ?? r['venueId'] ?? '').toString().trim();
-    final venueDisplay = (rawVenue.isEmpty ||
-            rawVenue.length > 14 ||
-            BookingAdminDataSanitizer.isSyntheticString(rawVenue))
-        ? 'شاليه الرافدين الملكي — الحبانية'
-        : rawVenue;
+    final linkedVenueId = (r['venueId'] ?? '').toString().trim();
+    final linkedVenueName = (r['venueName'] ?? '').toString().trim();
+    final hasLinkedVenue = linkedVenueId.isNotEmpty;
+    final venueDisplay = hasLinkedVenue
+        ? (linkedVenueName.isNotEmpty ? linkedVenueName : linkedVenueId)
+        : 'إعلان مستقل (بدون مكان)';
     final likesCount = r['likesCount'] ?? 0;
     final commentsCount = r['commentsCount'] ?? 0;
     final openReportsCount = reports
@@ -336,14 +335,66 @@ class _BookingAdminReelsTabState extends State<BookingAdminReelsTab>
                           fontFamily: 'Cairo',
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'المكان: $venueDisplay · إعجابات: $likesCount · تعليقات: $commentsCount',
-                        style: TextStyle(
-                          color: BookingAdminTheme.textMute(context),
-                          fontSize: 11,
-                          fontFamily: 'Cairo',
-                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: hasLinkedVenue
+                                  ? BookingAdminTheme.gold
+                                      .withValues(alpha: 0.16)
+                                  : BookingAdminTheme.surfaceSecondary(context),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: hasLinkedVenue
+                                    ? BookingAdminTheme.gold
+                                        .withValues(alpha: 0.5)
+                                    : BookingAdminTheme.border(context),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  hasLinkedVenue
+                                      ? Icons.link_rounded
+                                      : Icons.campaign_outlined,
+                                  size: 12,
+                                  color: hasLinkedVenue
+                                      ? BookingAdminTheme.gold
+                                      : BookingAdminTheme.textMute(context),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  hasLinkedVenue
+                                      ? 'مرتبط بمكان: $venueDisplay'
+                                      : venueDisplay,
+                                  style: TextStyle(
+                                    color: hasLinkedVenue
+                                        ? BookingAdminTheme.gold
+                                        : BookingAdminTheme.textMute(context),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: 'Cairo',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            'إعجابات: $likesCount · تعليقات: $commentsCount',
+                            style: TextStyle(
+                              color: BookingAdminTheme.textMute(context),
+                              fontSize: 11,
+                              fontFamily: 'Cairo',
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -962,6 +1013,7 @@ class BookingReelVideoPreviewDialog extends StatefulWidget {
 class _BookingReelVideoPreviewDialogState
     extends State<BookingReelVideoPreviewDialog> {
   VideoPlayerController? _controller;
+  File? _localTempFile;
   bool _isInitialized = false;
   bool _hasError = false;
 
@@ -969,17 +1021,26 @@ class _BookingReelVideoPreviewDialogState
   void initState() {
     super.initState();
     if (widget.videoUrl.isNotEmpty) {
-      _controller = VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
-        ..initialize().then((_) {
-          if (mounted) {
-            setState(() => _isInitialized = true);
-            _controller?.play();
-            _controller?.setLooping(true);
-          }
-        }).catchError((err) {
-          debugPrint('Preview video error: $err');
-          if (mounted) setState(() => _hasError = true);
-        });
+      BookingVideoResolver.openInitializedController(
+        widget.videoUrl,
+        isCancelled: () => !mounted,
+      ).then((opened) {
+        if (!mounted) {
+          BookingVideoResolver.disposeControllerAndFile(
+            opened.controller,
+            opened.localFile,
+          );
+          return;
+        }
+        _controller = opened.controller;
+        _localTempFile = opened.localFile;
+        setState(() => _isInitialized = true);
+        _controller?.play();
+        _controller?.setLooping(true);
+      }).catchError((err) {
+        debugPrint('Preview video error: $err');
+        if (mounted) setState(() => _hasError = true);
+      });
     } else {
       _hasError = true;
     }
@@ -987,7 +1048,7 @@ class _BookingReelVideoPreviewDialogState
 
   @override
   void dispose() {
-    _controller?.dispose();
+    BookingVideoResolver.disposeControllerAndFile(_controller, _localTempFile);
     super.dispose();
   }
 

@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.andalus.aqar",
+      "sha256_cert_fingerprints": [
+        "71:50:41:05:EA:3B:22:93:54:E2:A8:FA:94:2C:88:2E:1E:09:08:42:22:9D:07:B0:0B:5B:55:2F:09:09:22:8E"
+      ]
+    }
+  }
+]
+

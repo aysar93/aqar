@@ -490,6 +490,7 @@ class _BookingOwnerCalendarViewState extends State<BookingOwnerCalendarView> {
     return switch (kind) {
       BookingShiftKind.morning => 'ص',
       BookingShiftKind.evening => 'م',
+      BookingShiftKind.night => 'ل',
       BookingShiftKind.fullDay => 'ك',
       BookingShiftKind.other => 'ح',
     };

@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
 import 'booking_admin_bookings_tab.dart' show BookingAdminDetailsSheet;
 import '../../booking_widgets.dart' show bookingMoney;
-import '../../../screens/admin/payment_account_settings_screen.dart' show paymentSettingsCall;
+import '../../../screens/admin/payment_account_settings_screen.dart'
+    show PaymentAccountSettingsScreen, paymentSettingsCall;
 
 class BookingAdminPaymentsTab extends StatefulWidget {
   final Stream<QuerySnapshot<Map<String, dynamic>>>? bookingsStream;
@@ -83,8 +85,48 @@ class _BookingAdminPaymentsTabState extends State<BookingAdminPaymentsTab> with 
     }
   }
 
+  String _normalizeDigits(String raw) {
+    final buf = StringBuffer();
+    for (final unit in raw.codeUnits) {
+      if (unit >= 0x0660 && unit <= 0x0669) {
+        buf.writeCharCode(0x30 + (unit - 0x0660));
+      } else if (unit >= 0x06F0 && unit <= 0x06F9) {
+        buf.writeCharCode(0x30 + (unit - 0x06F0));
+      } else {
+        buf.writeCharCode(unit);
+      }
+    }
+    return buf.toString().replaceAll(RegExp(r'\s+'), '').trim();
+  }
+
   Future<void> _savePaymentSettings() async {
     if (_savingSettings) return;
+    final qiNum = _normalizeDigits(_qiCtrl.text);
+    final zainNum = _normalizeDigits(_zainCtrl.text);
+    _qiCtrl.text = qiNum;
+    _zainCtrl.text = zainNum;
+
+    if (_qiEnabled && !RegExp(r'^[0-9]{10,16}$').hasMatch(qiNum)) {
+      setState(() => _settingsError =
+          'رقم كي كارد غير صالح؛ يجب إدخال 10 إلى 16 رقماً قبل التفعيل.');
+      return;
+    }
+    if (qiNum.isNotEmpty && !RegExp(r'^[0-9]{10,16}$').hasMatch(qiNum)) {
+      setState(() =>
+          _settingsError = 'رقم كي كارد غير صالح؛ يجب أن يتكون من 10 إلى 16 رقماً.');
+      return;
+    }
+    if (_zainEnabled && !RegExp(r'^07[0-9]{9}$').hasMatch(zainNum)) {
+      setState(() => _settingsError =
+          'رقم زين كاش غير صالح؛ يجب إدخال 11 رقماً تبدأ بـ 07 قبل التفعيل.');
+      return;
+    }
+    if (zainNum.isNotEmpty && !RegExp(r'^07[0-9]{9}$').hasMatch(zainNum)) {
+      setState(() =>
+          _settingsError = 'رقم زين كاش غير صالح؛ يجب أن يكون 11 رقماً يبدأ بـ 07.');
+      return;
+    }
+
     setState(() {
       _savingSettings = true;
       _settingsError = null;
@@ -93,11 +135,8 @@ class _BookingAdminPaymentsTabState extends State<BookingAdminPaymentsTab> with 
       await paymentSettingsCall('savePaymentAccountSettings', {
         'revision': _revision,
         'methods': {
-          'qicard': {'number': _qiCtrl.text.trim(), 'enabled': _qiEnabled},
-          'zaincash': {
-            'number': _zainCtrl.text.trim(),
-            'enabled': _zainEnabled,
-          },
+          'qicard': {'number': qiNum, 'enabled': _qiEnabled},
+          'zaincash': {'number': zainNum, 'enabled': _zainEnabled},
         },
       });
       if (mounted) {
@@ -109,7 +148,19 @@ class _BookingAdminPaymentsTabState extends State<BookingAdminPaymentsTab> with 
             ),
           ),
         );
-        _loadPaymentSettings();
+        await _loadPaymentSettings();
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (mounted) {
+        final msg = e.code == 'permission-denied'
+            ? 'ليست لديك صلاحية حفظ حسابات الدفع؛ يلزم مدير مخوّل.'
+            : (e.message?.trim().isNotEmpty == true
+                ? e.message!.trim()
+                : 'فشل حفظ الإعدادات');
+        setState(() => _settingsError = msg);
+        if (e.code == 'aborted') {
+          _loadPaymentSettings();
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -467,16 +518,36 @@ class _BookingAdminPaymentsTabState extends State<BookingAdminPaymentsTab> with 
             ),
             const SizedBox(height: 16),
 
-            // زر الحفظ
-            Align(
-              alignment: Alignment.centerLeft,
-              child: BookingAdminButton(
-                isPrimary: true,
-                isLoading: _savingSettings,
-                icon: Icons.save_outlined,
-                label: 'حفظ إعدادات وسائل الدفع',
-                onPressed: _savePaymentSettings,
-              ),
+            // أزرار الحفظ والإعدادات المتقدمة
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const PaymentAccountSettingsScreen(),
+                      ),
+                    );
+                    if (mounted) _loadPaymentSettings();
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 16),
+                  label: const Text(
+                    'جميع الحسابات والتسليم اليدوي',
+                    style: TextStyle(fontFamily: 'Cairo', fontSize: 12),
+                  ),
+                ),
+                BookingAdminButton(
+                  isPrimary: true,
+                  isLoading: _savingSettings,
+                  icon: Icons.save_outlined,
+                  label: 'حفظ إعدادات وسائل الدفع',
+                  onPressed: _savePaymentSettings,
+                ),
+              ],
             ),
           ],
         ],

@@ -40,6 +40,16 @@
 				<string>fb1745018726927685</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.andalus.aqar</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aqar</string>
+			</array>
+		</dict>
 	</array>
 	<key>FacebookAppID</key>
 	<string>1745018726927685</string>

@@ -2,11 +2,16 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onDocumentWritten} = require('firebase-functions/v2/firestore');
 const {createHash} = require('node:crypto');
 const {getFirestore, FieldValue, Timestamp} = require('firebase-admin/firestore');
-const {getStorage} = require('firebase-admin/storage');
+const {bookingStorageBucket} = require('./booking_storage_bucket');
 const METHODS = ['qicard', 'zaincash'];
 const SUBSCRIPTION_METHODS = ['qicard', 'zaincash', 'manual'];
 const CONFIG = 'payment_configuration/shared';
 const PUBLIC = 'payment_accounts/shared';
+function toAsciiDigits(raw) {
+  return String(raw)
+    .replace(/[\u0660-\u0669]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x0660 + 48))
+    .replace(/[\u06F0-\u06F9]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x06F0 + 48));
+}
 function validNumber(method, number) {
   if (!SUBSCRIPTION_METHODS.includes(method) || typeof number !== 'string') return false;
   if (method === 'qicard') return /^[0-9]{10,16}$/.test(number);
@@ -19,14 +24,14 @@ function normalize(input, existing = null) {
   for (const method of METHODS) {
     const c = input[method];
     if (!c || typeof c.enabled !== 'boolean' || typeof c.number !== 'string' || Object.keys(c).some(k => !['number','enabled'].includes(k))) throw new HttpsError('invalid-argument', 'حساب غير صالح');
-    const number = c.number.trim();
+    const number = toAsciiDigits(c.number).replace(/\s+/g, '').trim();
     if (number && !validNumber(method, number) || c.enabled && !number) throw new HttpsError('invalid-argument', 'رقم حساب غير صالح');
     out[method] = {number, enabled: c.enabled};
   }
   if (input.manual !== undefined) {
     const c = input.manual;
     if (!c || typeof c.enabled !== 'boolean' || typeof c.number !== 'string' || Object.keys(c).some(k => !['number','enabled'].includes(k))) throw new HttpsError('invalid-argument', 'حساب غير صالح');
-    const number = c.number.replace(/\s+/g, '').trim();
+    const number = toAsciiDigits(c.number).replace(/\s+/g, '').trim();
     if (number && !validNumber('manual', number) || c.enabled && !number) throw new HttpsError('invalid-argument', 'رقم هاتف التسليم اليدوي غير صالح');
     out.manual = {number, enabled: c.enabled};
   } else if (existing?.methods?.manual) {
@@ -131,7 +136,7 @@ exports.createSubscriptionPayment = onCall(async r => {
       receiptPath = '';
     } else {
       if (!receiptPath.startsWith(`subscription_receipts/${subRef.id}/${r.auth.uid}/`) || !/\/[0-9]+\.jpg$/.test(receiptPath) || !transactionId) throw new HttpsError('invalid-argument', 'الإيصال ورقم التحويل مطلوبان');
-      const [meta]=await getStorage().bucket().file(receiptPath).getMetadata();
+      const [meta]=await bookingStorageBucket().file(receiptPath).getMetadata();
       if(meta.contentType !== 'image/jpeg' || !Number.isSafeInteger(Number(meta.size)) || Number(meta.size)<=0 || Number(meta.size)>10*1024*1024) throw new HttpsError('invalid-argument','إيصال غير صالح');
     }
     tx.create(ref, {officeId:sub.officeId,ownerUid:r.auth.uid,subscriptionId:subRef.id,subscriptionCollection:collection,packageId:sub.packageId,packageName:pkg.name || '',amount:pkg.price,currency:pkg.currency || 'IQD',status:'pending',paymentMethod:d.paymentMethod,transactionId,receiptPath,receiptUrl:'',...(isManual ? {contactPhone} : {}),notes:optionalText(d.notes,1000),paymentAccount:snapshot.number,paymentAccountSnapshot:snapshot,createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
@@ -141,6 +146,7 @@ exports.createSubscriptionPayment = onCall(async r => {
 });
 
 exports.reviewOfficeSubscription = onCall(async r => {
+  if (!r.auth?.uid) throw new HttpsError('unauthenticated', 'سجل الدخول');
   const db=getFirestore(), subRef=db.doc(`office_subscriptions/${identifier(r.data?.subscriptionId)}`);
   if (!['approve','reject'].includes(r.data?.action)) throw new HttpsError('invalid-argument','إجراء غير صالح');
   await db.runTransaction(async tx => {
@@ -181,6 +187,24 @@ exports.reviewOfficeSubscription = onCall(async r => {
     tx.update(subRef,patch);
     tx.update(payment.ref,{status:r.data.action==='approve'?'approved':'rejected',approvedBy:r.auth.uid,...(r.data.action==='approve'?{approvedAt:FieldValue.serverTimestamp()}:{}),updatedAt:FieldValue.serverTimestamp()});
     tx.create(db.collection('subscription_review_audit').doc(),{subscriptionId:subRef.id,paymentId:payment.id,actorUid:r.auth.uid,action:r.data.action,before:sub,after:patch,createdAt:FieldValue.serverTimestamp()});
+    if (sub.ownerId) {
+      const noteRef = db.doc(`notifications/office_sub_${subRef.id}_${r.data.action}`);
+      tx.set(noteRef, {
+        notificationId: noteRef.id,
+        type: 'office_notification',
+        target: 'user',
+        userId: sub.ownerId,
+        officeId: sub.officeId,
+        subscriptionId: subRef.id,
+        title: r.data.action === 'approve' ? 'تم تفعيل اشتراك المكتب' : 'تم رفض طلب اشتراك المكتب',
+        message: r.data.action === 'approve'
+          ? `تمت الموافقة على باقة ${sub.packageName || 'الاشتراك'} وتفعيلها لمكتبك بنجاح.`
+          : 'تم رفض طلب الاشتراك بعد مراجعة الإيصال. يمكنك مراجعة التفاصيل وإعادة الإرسال.',
+        deliveryType: 'external',
+        readBy: [],
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
   });
   return {ok:true};
 });

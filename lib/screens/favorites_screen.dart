@@ -148,17 +148,27 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
 
     if (idsToLoad.isEmpty) return;
 
-    // نحمل الدفعة المطلوبة مرة واحدة فقط.
+    // نحمل الدفعة المطلوبة مرة واحدة فقط مع معالجة فردية للعقارات المحذوفة أو غير المتاحة
+    // حتى لا يؤدي رفض عقار واحد إلى إسقاط قائمة المفضلة بالكامل.
     final results = await Future.wait(
       idsToLoad.map(
-        (id) =>
-            FirebaseFirestore.instance.collection('properties').doc(id).get(),
+        (id) => FirebaseFirestore.instance
+            .collection('properties')
+            .doc(id)
+            .get()
+            .then<DocumentSnapshot<Map<String, dynamic>>?>((doc) => doc)
+            .catchError((Object e) {
+          if (e is FirebaseException && e.code == 'permission-denied') {
+            return null;
+          }
+          throw e;
+        }),
       ),
     );
 
     for (final doc in results) {
       if (!mounted || generation != _generation) return;
-      if (doc.exists && doc.data() != null) {
+      if (doc != null && doc.exists && doc.data() != null) {
         _properties[doc.id] = doc.data()!;
       }
     }

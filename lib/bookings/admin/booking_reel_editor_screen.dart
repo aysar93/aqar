@@ -3,11 +3,15 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../booking_filters.dart';
+import '../booking_media_image.dart';
+import '../booking_widgets.dart' show bookingMoney, venueCategory;
 import 'booking_admin_theme.dart';
 import 'booking_reel_media_service.dart';
 
@@ -26,11 +30,20 @@ class BookingReelEditorScreen extends StatefulWidget {
   /// دالة اختبارية اختيارية للتحقق من صلاحية الرفع.
   final Future<BookingReelUploadAccessResult> Function()? checkUploadAccess;
 
+  /// دالة اختيارية لجلب الأماكن المنشورة (تُستخدم للاختبارات أو التخصيص).
+  final Future<List<Map<String, dynamic>>> Function()? loadPublishedVenues;
+
+  /// دالة اختيارية لحفظ بيانات الريل (تُستخدم للاختبارات أو التخصيص).
+  final Future<void> Function(Map<String, dynamic> payload, {String? reelId})?
+      onSaveReel;
+
   const BookingReelEditorScreen({
     super.key,
     this.reelId,
     this.existing,
     this.checkUploadAccess,
+    this.loadPublishedVenues,
+    this.onSaveReel,
   });
 
   @override
@@ -45,7 +58,13 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
   late final TextEditingController _descCtrl;
   late final TextEditingController _videoUrlCtrl;
   late final TextEditingController _thumbnailCtrl;
-  late final TextEditingController _venueNameCtrl;
+
+  String _linkedVenueId = '';
+  Map<String, dynamic>? _linkedVenueData;
+  List<Map<String, dynamic>> _publishedVenues = const [];
+  bool _loadingVenues = false;
+  String? _venuesLoadError;
+  bool _linkedVenueUnavailable = false;
 
   bool _active = true;
   bool _saving = false;
@@ -95,9 +114,31 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
     );
     _thumbnailCtrl =
         TextEditingController(text: e['thumbnailUrl']?.toString() ?? '');
-    _venueNameCtrl =
-        TextEditingController(text: e['venueName']?.toString() ?? '');
     _active = e['active'] != false;
+
+    final existingVenueId = (e['venueId'] ?? '').toString().trim();
+    if (existingVenueId.isNotEmpty) {
+      _linkedVenueId = existingVenueId;
+      final existingRaw = e['rawVenue'] is Map
+          ? Map<String, dynamic>.from(e['rawVenue'] as Map)
+          : <String, dynamic>{};
+      _linkedVenueData = {
+        ...existingRaw,
+        'id': existingVenueId,
+        'name': (e['venueName'] ?? existingRaw['name'] ?? '').toString().trim(),
+        'category':
+            (e['category'] ?? existingRaw['category'] ?? '').toString().trim(),
+        'location':
+            (e['location'] ?? existingRaw['location'] ?? '').toString().trim(),
+        'price': e['price'] ?? existingRaw['price'] ?? 0,
+        if (e['deposit'] != null || existingRaw['deposit'] != null)
+          'deposit': e['deposit'] ?? existingRaw['deposit'],
+      };
+    }
+
+    if (widget.loadPublishedVenues != null || Firebase.apps.isNotEmpty) {
+      _loadPublishedVenues();
+    }
 
     if (_initialStoragePath != null && _initialStoragePath!.isNotEmpty) {
       _sourceMode = _VideoSourceMode.studio;
@@ -133,8 +174,168 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
     _descCtrl.dispose();
     _videoUrlCtrl.dispose();
     _thumbnailCtrl.dispose();
-    _venueNameCtrl.dispose();
     super.dispose();
+  }
+
+  static String? _venueThumbnail(Map<String, dynamic> v) {
+    final cover = v['coverUrl']?.toString().trim();
+    if (cover != null &&
+        cover.isNotEmpty &&
+        !cover.toLowerCase().endsWith('.mp4')) {
+      return cover;
+    }
+    for (final key in const ['mediaPaths', 'images', 'photos']) {
+      final list = v[key];
+      if (list is Iterable) {
+        for (final item in list) {
+          final url = item?.toString().trim() ?? '';
+          if (url.isNotEmpty &&
+              !url.toLowerCase().split('?').first.endsWith('.mp4') &&
+              !url.toLowerCase().split('?').first.endsWith('.mov')) {
+            return url;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _sanitizeVenueSnapshot(Map<String, dynamic> v) {
+    final out = <String, dynamic>{};
+    for (final key in const [
+      'id',
+      'name',
+      'ownerId',
+      'ownerName',
+      'location',
+      'category',
+      'guestType',
+      'pricingMode',
+      'price',
+      'hourlyPrice',
+      'deposit',
+      'terms',
+      'description',
+      'capacity',
+      'bedrooms',
+      'bathrooms',
+      'pools',
+      'parkingSpots',
+      'area',
+      'latitude',
+      'longitude',
+      'coverUrl',
+      'active',
+      'verificationStatus',
+    ]) {
+      if (v.containsKey(key) && v[key] != null) {
+        out[key] = v[key];
+      }
+    }
+    if (v['mediaPaths'] is List) {
+      out['mediaPaths'] = List<String>.from(
+        (v['mediaPaths'] as List).map((e) => e.toString()),
+      );
+    }
+    if (v['amenities'] is List) {
+      out['amenities'] = List<String>.from(
+        (v['amenities'] as List).map((e) => e.toString()),
+      );
+    }
+    if (v['shifts'] is List) {
+      out['shifts'] = [
+        for (final s in v['shifts'] as List)
+          if (s is Map) Map<String, dynamic>.from(s)
+      ];
+    }
+    if (v['cancellationPolicy'] is Map) {
+      out['cancellationPolicy'] =
+          Map<String, dynamic>.from(v['cancellationPolicy'] as Map);
+    }
+    return out;
+  }
+
+  Future<void> _loadPublishedVenues() async {
+    setState(() {
+      _loadingVenues = true;
+      _venuesLoadError = null;
+    });
+    try {
+      List<Map<String, dynamic>> rawList;
+      if (widget.loadPublishedVenues != null) {
+        rawList = await widget.loadPublishedVenues!();
+      } else {
+        final snap = await publicBookingVenuesQuery().get();
+        rawList = snap.docs
+            .map((d) => <String, dynamic>{...d.data(), 'id': d.id})
+            .toList();
+      }
+      final eligible = rawList
+          .where(isPubliclyEligibleBookingVenue)
+          .map((v) => Map<String, dynamic>.from(v))
+          .toList()
+        ..sort((a, b) => bookingNormalize('${a['name'] ?? ''}')
+            .compareTo(bookingNormalize('${b['name'] ?? ''}')));
+      if (!mounted) return;
+      Map<String, dynamic>? matched;
+      if (_linkedVenueId.isNotEmpty) {
+        matched = eligible
+            .where((v) => (v['id'] ?? '').toString() == _linkedVenueId)
+            .firstOrNull;
+      }
+      setState(() {
+        _publishedVenues = eligible;
+        _loadingVenues = false;
+        if (_linkedVenueId.isNotEmpty) {
+          if (matched != null) {
+            _linkedVenueData = matched;
+            _linkedVenueUnavailable = false;
+          } else {
+            _linkedVenueUnavailable = true;
+          }
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingVenues = false;
+        _venuesLoadError = 'تعذر تحميل قائمة الأماكن المنشورة حالياً.';
+      });
+    }
+  }
+
+  Future<void> _showVenuePickerSheet() async {
+    if (_publishedVenues.isEmpty && !_loadingVenues) {
+      await _loadPublishedVenues();
+    }
+    if (!mounted) return;
+    final result = await showModalBottomSheet<Map<String, dynamic>?>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _VenuePickerSheet(
+        venues: _publishedVenues,
+        loading: _loadingVenues,
+        loadError: _venuesLoadError,
+        selectedVenueId: _linkedVenueId,
+        thumbnailOf: _venueThumbnail,
+      ),
+    );
+    if (!mounted || result == null) return;
+    final pickedId = (result['__clear__'] == true)
+        ? ''
+        : (result['id'] ?? '').toString().trim();
+    setState(() {
+      if (pickedId.isEmpty) {
+        _linkedVenueId = '';
+        _linkedVenueData = null;
+        _linkedVenueUnavailable = false;
+      } else {
+        _linkedVenueId = pickedId;
+        _linkedVenueData = result;
+        _linkedVenueUnavailable = false;
+      }
+    });
   }
 
   Future<void> _initFilePreview(File file) async {
@@ -303,7 +504,7 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
       return;
     }
 
-    final venueId = widget.existing?['venueId']?.toString() ?? '';
+    final venueId = _linkedVenueId;
     final storagePath = BookingReelMediaService.buildStoragePath(
       venueId: venueId,
       authorUid: user.uid,
@@ -458,8 +659,27 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
     });
 
     try {
-      final uid = FirebaseAuth.instance.currentUser?.uid ?? 'admin';
-      final col = FirebaseFirestore.instance.collection('booking_reels');
+      final uid = Firebase.apps.isNotEmpty
+          ? (FirebaseAuth.instance.currentUser?.uid ?? 'admin')
+          : 'admin';
+
+      final hasLinkedVenue = _linkedVenueId.trim().isNotEmpty;
+      final linkedData = hasLinkedVenue ? (_linkedVenueData ?? const {}) : const {};
+      final linkedName = hasLinkedVenue
+          ? (linkedData['name'] ?? '').toString().trim()
+          : '';
+      final linkedCategory = hasLinkedVenue
+          ? (linkedData['category'] ?? '').toString().trim()
+          : '';
+      final linkedLocation = hasLinkedVenue
+          ? (linkedData['location'] ?? '').toString().trim()
+          : '';
+      final linkedPrice = hasLinkedVenue
+          ? bookingStartingPrice(Map<String, dynamic>.from(linkedData)).toInt()
+          : 0;
+      final linkedDeposit = hasLinkedVenue
+          ? ((linkedData['deposit'] as num?)?.toInt() ?? 0)
+          : 0;
 
       final payload = <String, dynamic>{
         'title': _titleCtrl.text.trim(),
@@ -472,29 +692,36 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
         'videoSizeBytes':
             finalSource == 'storage' ? (_selectedFileSize ?? 0) : 0,
         'thumbnailUrl': _thumbnailCtrl.text.trim(),
-        'venueName': _venueNameCtrl.text.trim(),
+        'venueId': hasLinkedVenue ? _linkedVenueId.trim() : '',
+        'venueName': linkedName,
+        'category': linkedCategory,
+        'location': linkedLocation,
+        'price': linkedPrice,
+        'deposit': linkedDeposit,
+        'rawVenue': hasLinkedVenue
+            ? _sanitizeVenueSnapshot(Map<String, dynamic>.from(linkedData))
+            : <String, dynamic>{},
         'active': _active,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      if (_isEdit) {
-        await col.doc(widget.reelId).update(payload);
+      if (widget.onSaveReel != null) {
+        await widget.onSaveReel!(payload, reelId: widget.reelId);
       } else {
-        payload.addAll({
-          'ownerId': uid,
-          'venueId': '',
-          'category': '',
-          'location': '',
-          'price': 0,
-          'deposit': 0,
-          'likesCount': 0,
-          'commentsCount': 0,
-          'sharesCount': 0,
-          'viewsCount': 0,
-          'rawVenue': {},
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        await col.add(payload);
+        final col = FirebaseFirestore.instance.collection('booking_reels');
+        if (_isEdit) {
+          await col.doc(widget.reelId).update(payload);
+        } else {
+          payload.addAll({
+            'ownerId': uid,
+            'likesCount': 0,
+            'commentsCount': 0,
+            'sharesCount': 0,
+            'viewsCount': 0,
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+          await col.add(payload);
+        }
       }
 
       // حذف الفيديو القديم فقط بعد نجاح الحفظ في Firestore.
@@ -674,18 +901,6 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
                     decoration: _inputDec('الوصف (اختياري)',
                         hint: 'وصف مختصر للفيديو…',
                         icon: Icons.description_outlined),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _venueNameCtrl,
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
-                        color: BookingAdminTheme.text(context),
-                        fontFamily: 'Cairo',
-                        fontSize: 13),
-                    decoration: _inputDec('اسم المكان (اختياري)',
-                        hint: 'مثال: شاليه الحبانية',
-                        icon: Icons.place_outlined),
                   ),
                 ],
               ),
@@ -1020,6 +1235,218 @@ class _BookingReelEditorScreenState extends State<BookingReelEditorScreen> {
 
               const SizedBox(height: 16),
 
+              // ─── بطاقة ربط الريل بمكان حجز منشور (اختياري) ────────────
+              _SectionCard(
+                dark: dark,
+                title: 'ربط بمكان حجز (اختياري)',
+                icon: Icons.link_rounded,
+                children: [
+                  const _HintText(
+                    'اختيار المكان اختياري تماماً: عند ربط الريل بمكان منشور يظهر زر «احجز» للمستخدم ويفتح المكان مباشرة، وعند تركه بدون ربط يُنشر كإعلان مستقل دون زر «احجز».',
+                  ),
+                  const SizedBox(height: 12),
+                  if (_linkedVenueId.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: BookingAdminTheme.gold.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _linkedVenueUnavailable
+                              ? const Color(0xFFF59E0B)
+                              : BookingAdminTheme.gold.withValues(alpha: 0.6),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: (_linkedVenueData != null &&
+                                          _venueThumbnail(_linkedVenueData!) !=
+                                              null)
+                                      ? BookingMediaImage(
+                                          url: _venueThumbnail(
+                                              _linkedVenueData!)!,
+                                          width: 48,
+                                          height: 48,
+                                        )
+                                      : Container(
+                                          color: BookingAdminTheme.goldSubtle,
+                                          child: const Icon(
+                                            Icons.holiday_village_outlined,
+                                            color: BookingAdminTheme.gold,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      (_linkedVenueData?['name'] ?? '')
+                                              .toString()
+                                              .trim()
+                                              .isNotEmpty
+                                          ? _linkedVenueData!['name'].toString()
+                                          : 'مكان مرتبط ($_linkedVenueId)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'Cairo',
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5,
+                                        color: BookingAdminTheme.text(context),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${venueCategory(_linkedVenueData?['category'])}${(_linkedVenueData?['location'] ?? '').toString().trim().isNotEmpty ? ' · ${_linkedVenueData!['location']}' : ''}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'Cairo',
+                                        fontSize: 11.5,
+                                        color:
+                                            BookingAdminTheme.textMute(context),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_linkedVenueUnavailable) ...[
+                            const SizedBox(height: 8),
+                            const Text(
+                              'تنبيه: المكان المرتبط سابقاً غير منشور أو محذوف حالياً؛ لن يظهر زر «احجز» حتى تختار مكاناً منشوراً أو تزيل الربط.',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 11.5,
+                                color: Color(0xFFD97706),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                key: const ValueKey('reel-change-venue-btn'),
+                                onPressed:
+                                    _saving ? null : _showVenuePickerSheet,
+                                icon: const Icon(Icons.swap_horiz_rounded,
+                                    size: 16),
+                                label: const Text(
+                                  'تغيير المكان',
+                                  style: TextStyle(
+                                      fontFamily: 'Cairo', fontSize: 12),
+                                ),
+                              ),
+                              TextButton.icon(
+                                key: const ValueKey('reel-unlink-venue-btn'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: const Color(0xFFEF4444),
+                                ),
+                                onPressed: _saving
+                                    ? null
+                                    : () => setState(() {
+                                          _linkedVenueId = '';
+                                          _linkedVenueData = null;
+                                          _linkedVenueUnavailable = false;
+                                        }),
+                                icon: const Icon(Icons.link_off_rounded,
+                                    size: 16),
+                                label: const Text(
+                                  'إزالة الربط',
+                                  style: TextStyle(
+                                      fontFamily: 'Cairo', fontSize: 12),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: BookingAdminTheme.surfaceSecondary(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border:
+                            Border.all(color: BookingAdminTheme.border(context)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.campaign_outlined,
+                              size: 18,
+                              color: BookingAdminTheme.textMute(context)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'إعلان مستقل (غير مرتبط بمكان حجز)',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 12.5,
+                                color: BookingAdminTheme.textMute(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('reel-pick-venue-btn'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: BookingAdminTheme.gold,
+                          side: const BorderSide(color: BookingAdminTheme.gold),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 11),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _saving ? null : _showVenuePickerSheet,
+                        icon: _loadingVenues
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: BookingAdminTheme.gold,
+                                ),
+                              )
+                            : const Icon(Icons.storefront_outlined, size: 18),
+                        label: const Text(
+                          'اختيار مكان حجز منشور (اختياري)',
+                          style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+
+              const SizedBox(height: 16),
+
               // ─── بطاقة الحالة ─────────────────────────────────────────
               _SectionCard(
                 dark: dark,
@@ -1195,6 +1622,342 @@ class _HintText extends StatelessWidget {
           color: BookingAdminTheme.textMute(context).withValues(alpha: 0.7),
           fontFamily: 'Cairo',
           fontSize: 11,
+        ),
+      ),
+    );
+  }
+}
+
+class _VenuePickerSheet extends StatefulWidget {
+  final List<Map<String, dynamic>> venues;
+  final bool loading;
+  final String? loadError;
+  final String selectedVenueId;
+  final String? Function(Map<String, dynamic>) thumbnailOf;
+
+  const _VenuePickerSheet({
+    required this.venues,
+    required this.loading,
+    required this.loadError,
+    required this.selectedVenueId,
+    required this.thumbnailOf,
+  });
+
+  @override
+  State<_VenuePickerSheet> createState() => _VenuePickerSheetState();
+}
+
+class _VenuePickerSheetState extends State<_VenuePickerSheet> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = BookingAdminTheme.isDark(context);
+    final normQ = bookingNormalize(_query.trim());
+    final filtered = widget.venues.where((v) {
+      if (normQ.isEmpty) return true;
+      final hay = bookingNormalize(
+          '${v['name'] ?? ''} ${v['location'] ?? ''} ${venueCategory(v['category'])}');
+      return hay.contains(normQ);
+    }).toList();
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        height: MediaQuery.sizeOf(context).height * 0.78,
+        decoration: BoxDecoration(
+          color: dark ? BookingAdminTheme.surfaceCard : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 10, bottom: 8),
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.storefront_outlined,
+                      color: BookingAdminTheme.gold, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'اختيار مكان حجز منشور (اختياري)',
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: BookingAdminTheme.text(context),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.close_rounded,
+                        color: BookingAdminTheme.icon(context)),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: TextField(
+                key: const ValueKey('reel-venue-picker-search'),
+                controller: _searchCtrl,
+                onChanged: (val) => setState(() => _query = val),
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  color: BookingAdminTheme.text(context),
+                  fontFamily: 'Cairo',
+                  fontSize: 13,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'ابحث باسم المكان أو المدينة…',
+                  hintStyle: TextStyle(
+                    color: BookingAdminTheme.textMute(context),
+                    fontFamily: 'Cairo',
+                    fontSize: 12,
+                  ),
+                  prefixIcon: Icon(Icons.search_rounded,
+                      color: BookingAdminTheme.icon(context), size: 20),
+                  suffixIcon: _query.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: BookingAdminTheme.surfaceSecondary(context),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        BorderSide(color: BookingAdminTheme.border(context)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        BorderSide(color: BookingAdminTheme.border(context)),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.pop(context, const {'__clear__': true}),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: widget.selectedVenueId.isEmpty
+                        ? BookingAdminTheme.gold.withValues(alpha: 0.14)
+                        : BookingAdminTheme.surfaceSecondary(context),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: widget.selectedVenueId.isEmpty
+                          ? BookingAdminTheme.gold
+                          : BookingAdminTheme.border(context),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.campaign_outlined,
+                          color: BookingAdminTheme.gold, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'بدون ربط بمكان (إعلان مستقل)',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: BookingAdminTheme.text(context),
+                              ),
+                            ),
+                            Text(
+                              'يُنشر الريل كإعلان عام دون إظهار زر «احجز»',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 11,
+                                color: BookingAdminTheme.textMute(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.selectedVenueId.isEmpty)
+                        const Icon(Icons.check_circle_rounded,
+                            color: BookingAdminTheme.gold, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Divider(height: 1, color: BookingAdminTheme.border(context)),
+            Expanded(
+              child: widget.loading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                          color: BookingAdminTheme.gold),
+                    )
+                  : filtered.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text(
+                              widget.loadError ??
+                                  'لا توجد أماكن حجز منشورة مطابقة للبحث حالياً.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                color: BookingAdminTheme.textMute(context),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: filtered.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (_, idx) {
+                            final v = filtered[idx];
+                            final vid = (v['id'] ?? '').toString();
+                            final vName =
+                                (v['name'] ?? 'مكان بدون اسم').toString();
+                            final vLoc = (v['location'] ?? '').toString();
+                            final vCat = venueCategory(v['category']);
+                            final vPrice = bookingStartingPrice(v);
+                            final thumb = widget.thumbnailOf(v);
+                            final selected = vid == widget.selectedVenueId;
+
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => Navigator.pop(context, v),
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: selected
+                                      ? BookingAdminTheme.gold
+                                          .withValues(alpha: 0.14)
+                                      : BookingAdminTheme.surfaceSecondary(
+                                          context),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: selected
+                                        ? BookingAdminTheme.gold
+                                        : BookingAdminTheme.border(context),
+                                    width: selected ? 1.4 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: SizedBox(
+                                        width: 52,
+                                        height: 52,
+                                        child: thumb != null
+                                            ? BookingMediaImage(
+                                                url: thumb,
+                                                width: 52,
+                                                height: 52,
+                                              )
+                                            : Container(
+                                                color:
+                                                    BookingAdminTheme.goldSubtle,
+                                                child: const Icon(
+                                                  Icons
+                                                      .holiday_village_outlined,
+                                                  color: BookingAdminTheme.gold,
+                                                ),
+                                              ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            vName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontFamily: 'Cairo',
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13.5,
+                                              color: BookingAdminTheme.text(
+                                                  context),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '$vCat${vLoc.isNotEmpty ? ' · $vLoc' : ''}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontFamily: 'Cairo',
+                                              fontSize: 11.5,
+                                              color: BookingAdminTheme.textMute(
+                                                  context),
+                                            ),
+                                          ),
+                                          if (vPrice > 0)
+                                            Text(
+                                              'يبدأ من ${bookingMoney(vPrice)}',
+                                              style: const TextStyle(
+                                                fontFamily: 'Cairo',
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: BookingAdminTheme.gold,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (selected)
+                                      const Icon(
+                                        Icons.check_circle_rounded,
+                                        color: BookingAdminTheme.gold,
+                                        size: 22,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+            ),
+          ],
         ),
       ),
     );

@@ -1,9 +1,9 @@
 import '../../widgets/media_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
+import '../../bookings/booking_storage_resolver.dart';
 import '../../office/models/office_subscription_model.dart';
 import '../../office/services/office_subscription_service.dart';
 
@@ -856,8 +856,7 @@ class _OfficeSubscriptionsManagementScreenState
     Uint8List? privateBytes;
     if (receiptUrl.startsWith('subscription_receipts/')) {
       try {
-        privateBytes = await FirebaseStorage.instance
-            .ref(receiptUrl)
+        privateBytes = await BookingStorageResolver.refFor(receiptUrl)
             .getData(10 * 1024 * 1024);
         if (privateBytes == null || privateBytes.isEmpty) {
           throw StateError('إيصال غير متاح');

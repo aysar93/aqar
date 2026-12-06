@@ -33,7 +33,7 @@ class _BookingSearchScreenState extends State<BookingSearchScreen> {
   String _selectedSort = 'الأحدث';
   RangeValues _priceRange = const RangeValues(50000, 2000000);
   DateTime? _selectedDate;
-  String _selectedShift = ''; // '', morning, evening, fullDay
+  String _selectedShift = ''; // '', morning, evening, night, fullDay
   int? _minCapacity;
   final Set<String> _selectedAmenities = {};
   final Set<int> _selectedRatings = {};
@@ -72,6 +72,7 @@ class _BookingSearchScreenState extends State<BookingSearchScreen> {
     {'id': '', 'label': 'أي وقت'},
     {'id': 'morning', 'label': 'صباحي'},
     {'id': 'evening', 'label': 'مسائي'},
+    {'id': 'night', 'label': 'ليلي'},
     {'id': 'fullDay', 'label': 'يوم كامل'},
   ];
 
@@ -181,6 +182,16 @@ class _BookingSearchScreenState extends State<BookingSearchScreen> {
       for (final required in _selectedAmenities) {
         if (!venueAmenities.contains(required)) return false;
       }
+    }
+
+    if (_selectedShift.isNotEmpty) {
+      final targetKind = BookingShiftVisual.classify(
+        kind: _selectedShift == 'fullDay' ? 'full_day' : _selectedShift,
+      );
+      final venueShifts = bookingCardShiftEntries(venue);
+      final hasShift = venueShifts
+          .any((s) => BookingShiftVisual.resolve(s).kind == targetKind);
+      if (!hasShift) return false;
     }
 
     return true;

@@ -740,21 +740,11 @@ const bookingCardTitleStyle =
 const bookingCardLocationStyle = TextStyle(fontSize: 12, height: 1.3);
 Widget buildCardShiftBadge(BuildContext context, dynamic shift) {
   final visual = BookingShiftVisual.resolve(shift);
-  final shortLabel = switch (visual.kind) {
-    BookingShiftKind.morning => 'صباحي',
-    BookingShiftKind.evening => 'مسائي',
-    BookingShiftKind.fullDay => 'يوم كامل',
-    BookingShiftKind.other =>
-      visual.label.replaceAll('الفترة', '').trim().isNotEmpty
-          ? visual.label.replaceAll('الفترة', '').trim()
-          : visual.label,
-  };
-  final normalizedKind = switch (visual.kind) {
-    BookingShiftKind.morning => 'morning',
-    BookingShiftKind.evening => 'evening',
-    BookingShiftKind.fullDay => 'full_day',
-    BookingShiftKind.other => 'other',
-  };
+  final shortLabel = BookingShiftVisual.shortLabelForKind(
+    visual.kind,
+    fallback: visual.label,
+  );
+  final normalizedKind = BookingShiftVisual.kindKey(visual.kind);
   return BookingPeriodBadge(
     shift: {
       if (shift is Map) ...shift,
@@ -787,27 +777,31 @@ List<Map<String, dynamic>> bookingCardShiftEntries(Map<String, dynamic> v) {
           ? (v['shifts'] as List? ?? [])
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
+              .where((e) => e['enabled'] != false)
           : const <Map<String, dynamic>>[]);
   final seen = <String>{};
-  final result = <Map<String, dynamic>>[];
+  final entries = <({int order, Map<String, dynamic> map})>[];
   for (final entry in rawEntries) {
     final visual = BookingShiftVisual.resolve(entry);
-    final label = switch (visual.kind) {
-      BookingShiftKind.morning => 'صباحي',
-      BookingShiftKind.evening => 'مسائي',
-      BookingShiftKind.fullDay => 'يوم كامل',
-      BookingShiftKind.other => visual.label.replaceAll('الفترة', '').trim(),
-    };
+    final label = BookingShiftVisual.shortLabelForKind(
+      visual.kind,
+      fallback: visual.label,
+    );
     if (label.isEmpty) continue;
     final key = '${visual.kind.name}:$label';
     if (seen.add(key)) {
-      result.add({
-        ...entry,
-        'name': label,
-      });
+      entries.add((
+        order: BookingShiftVisual.sortOrderForKind(visual.kind),
+        map: {
+          ...entry,
+          'kind': BookingShiftVisual.kindKey(visual.kind),
+          'name': label,
+        },
+      ));
     }
   }
-  return result;
+  entries.sort((a, b) => a.order.compareTo(b.order));
+  return [for (final e in entries) e.map];
 }
 
 List<String> bookingCardShifts(Map<String, dynamic> v) =>
@@ -855,13 +849,18 @@ double bookingCompactCardHeight(
         6;
   final labels = bookingCardShifts(venue);
   if (labels.isNotEmpty) {
-    meta += measure(
-            TextSpan(
-                text: labels.join(' · '),
-                style: const TextStyle(fontSize: 11, height: 1.25)),
-            inner - 16,
-            lines: 1) +
-        12;
+    final shiftRows = labels.length >= 3 ? 2 : 1;
+    meta += (measure(
+                TextSpan(
+                    text: labels.join(' · '),
+                    style: const TextStyle(fontSize: 11, height: 1.25)),
+                inner - 16,
+                lines: 1) +
+            14) *
+        shiftRows;
+  }
+  if (BookingGeoUtils.getDistanceInfo(venue) != null) {
+    meta += 20;
   }
   return width / 1.95 +
       20 +

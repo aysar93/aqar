@@ -44,19 +44,24 @@ class EditPropertyService {
         // 2.2 رفع فيديو جديد إن وجد
         // =========================
 
+        final String? previousVideoUrl = property.videoUrl;
+        final bool shouldDeletePreviousVideo =
+            previousVideoUrl != null &&
+            previousVideoUrl.trim().isNotEmpty &&
+            (property.removeVideo || property.newVideo != null);
+
         if (property.newVideo != null) {
-          try {
-            final bytes = await property.newVideo!.readAsBytes();
-            final fileName = 'prop_edit_${DateTime.now().millisecondsSinceEpoch}.mp4';
-            final url = await ReelService.instance.uploadVideo(
-              bytes: bytes,
-              fileName: fileName,
-              contentType: 'video/mp4',
-            );
-            property.videoUrl = url;
-          } catch (e) {
-            debugPrint('Video upload warning during edit: $e');
-          }
+          final bytes = await property.newVideo!.readAsBytes();
+          final fileName =
+              'prop_edit_${DateTime.now().millisecondsSinceEpoch}.mp4';
+          final url = await ReelService.instance.uploadVideo(
+            bytes: bytes,
+            fileName: fileName,
+            contentType: 'video/mp4',
+            scope: 'property',
+            propertyId: property.docId,
+          );
+          property.videoUrl = url;
         }
 
         // =========================
@@ -83,6 +88,17 @@ class EditPropertyService {
             .collection('properties')
             .doc(property.docId)
             .update(updateData);
+
+        if (shouldDeletePreviousVideo) {
+          try {
+            await ReelService.instance.deletePropertyVideo(
+              propertyId: property.docId,
+              videoUrl: previousVideoUrl,
+            );
+          } catch (e) {
+            debugPrint('Previous property video cleanup skipped: $e');
+          }
+        }
 
         // =========================
         // 5. تحديث البيانات المحلية

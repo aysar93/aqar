@@ -15,6 +15,28 @@ class FCMService {
   static final FirebaseMessaging _messaging = FirebaseMessaging.instance;
 
   static bool _initialized = false;
+  static String _lastForegroundKey = '';
+  static DateTime? _lastForegroundAt;
+
+  static String _foregroundMessageKey(RemoteMessage message) {
+    final d = message.data;
+    final eventId = (d['eventId'] ?? '').toString().trim();
+    if (eventId.isNotEmpty) return 'event:$eventId';
+    final notificationId = (d['notificationId'] ?? '').toString().trim();
+    if (notificationId.isNotEmpty) return 'nid:$notificationId';
+    if ((message.messageId ?? '').trim().isNotEmpty) {
+      return 'mid:${message.messageId!.trim()}';
+    }
+    return [
+      d['type'] ?? '',
+      d['bookingId'] ?? '',
+      d['propertyId'] ?? '',
+      d['officeId'] ?? '',
+      d['chatId'] ?? '',
+      message.notification?.title ?? '',
+      message.notification?.body ?? '',
+    ].join('|');
+  }
   static bool _oneSignalInitialized = false;
   static final _tokenSync = PushTokenSyncGate();
   static const _privacyChannel = MethodChannel('aqar/push_privacy');
@@ -73,6 +95,16 @@ class FCMService {
 
     FirebaseMessaging.onMessage.listen((message) async {
       final payload = Map<String, dynamic>.from(message.data);
+      final fgKey = _foregroundMessageKey(message);
+      final now = DateTime.now();
+      if (_lastForegroundKey == fgKey &&
+          _lastForegroundAt != null &&
+          now.difference(_lastForegroundAt!) < const Duration(seconds: 4)) {
+        return;
+      }
+      _lastForegroundKey = fgKey;
+      _lastForegroundAt = now;
+
       if (payload['type'] == 'booking') {
         debugPrint("========== Firebase ==========");
         debugPrint(message.notification?.title);
@@ -80,33 +112,45 @@ class FCMService {
         await _bookingForeground.receive(payload);
         return;
       }
-      if (PushMigration.enabled &&
-          !kIsWeb &&
+      if (!kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)) {
         final user = FirebaseAuth.instance.currentUser;
-        if (user == null || message.data['userId'] != user.uid) return;
-        final profile = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-        if (profile.data()?['isBlocked'] == true ||
-            profile.data()?['notificationsEnabled'] == false ||
-            FirebaseAuth.instance.currentUser?.uid != user.uid) {
+        final targetUserId = (payload['userId'] ?? '').toString().trim();
+        if (user == null ||
+            (targetUserId.isNotEmpty && targetUserId != user.uid)) {
           return;
         }
+        try {
+          final profile = await FirebaseFirestore.instance
+              .collection('users')
+              .doc(user.uid)
+              .get();
+          if (profile.data()?['isBlocked'] == true ||
+              profile.data()?['notificationsEnabled'] == false ||
+              FirebaseAuth.instance.currentUser?.uid != user.uid) {
+            return;
+          }
+        } catch (_) {
+          return;
+        }
+        final title = (message.notification?.title ?? payload['title'] ?? '')
+            .toString()
+            .trim();
+        final body = (message.notification?.body ?? payload['message'] ?? '')
+            .toString()
+            .trim();
+        final display = [title, body].where((s) => s.isNotEmpty).join('\n');
         final context =
             NotificationNavigationService.navigatorKey.currentContext;
-        if (context != null && context.mounted) {
+        if (display.isNotEmpty && context != null && context.mounted) {
           // Replace stale banners, including those held by accessibility mode.
           clearForegroundNotifications();
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-            content: Text(
-                '${message.notification?.title ?? ''}\n${message.notification?.body ?? ''}'),
+            content: Text(display),
             action: SnackBarAction(
                 label: 'عرض',
-                onPressed: () => _handleNotificationClick(
-                    Map<String, dynamic>.from(message.data))),
+                onPressed: () => _handleNotificationClick(payload)),
           ));
         }
       }
@@ -530,8 +574,33 @@ class FCMService {
   /// Rotate the token and clear notifications belonging to the previous account.
   /// Detach the server installation before calling this while signing out.
   static Future<void> clearAccountNotifications() async {
-    if (!PushMigration.enabled) return;
     clearForegroundNotifications();
+    if (!PushMigration.enabled) {
+      // Remove stale FCM token from user profile so signing into another
+      // account on the same device never delivers cross-account pushes.
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        try {
+          await FirebaseFirestore.instance
+              .collection('users')
+              .doc(uid)
+              .set({'fcmToken': FieldValue.delete()}, SetOptions(merge: true));
+        } catch (error) {
+          debugPrint('FCM profile token cleanup failed: $error');
+        }
+      }
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)) {
+        try {
+          await const MethodChannel('aqar/push_privacy')
+              .invokeMethod<void>('clearDeliveredNotifications');
+        } catch (error) {
+          debugPrint('Delivered notification cleanup failed: $error');
+        }
+      }
+      return;
+    }
     if (PushMigration.bridgeEnabled && _oneSignalInitialized) {
       try {
         await OneSignal.User.pushSubscription
@@ -560,7 +629,6 @@ class FCMService {
   }
 
   static void clearForegroundNotifications() {
-    if (!PushMigration.enabled) return;
     final context = NotificationNavigationService.navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);

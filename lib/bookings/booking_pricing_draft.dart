@@ -10,6 +10,7 @@ class BookingPricingDraft {
   static const kindLabels = <String, String>{
     'morning': 'الفترة الصباحية',
     'evening': 'الفترة المسائية',
+    'night': 'الفترة الليلية',
     'full_day': 'اليوم الكامل'
   };
 
@@ -80,12 +81,13 @@ class BookingPricingDraft {
     if (days.toSet().length != days.length || days.any((d) => d < 0 || d > 6))
       throw const FormatException('أيام عطلة غير صالحة');
     final shifts = data['shifts'] as List;
-    if (shifts.length != 3) throw const FormatException('ثلاثة تعريفات مطلوبة');
+    if (shifts.length < 3 || shifts.length > 4)
+      throw const FormatException('تعريفات الفترات غير صالحة');
     final kinds = <String>{};
     var active = 0;
     for (final raw in shifts) {
       final s = raw as Map<String, dynamic>;
-      if (!['morning', 'evening', 'full_day'].contains(s['kind']) ||
+      if (!['morning', 'evening', 'night', 'full_day'].contains(s['kind']) ||
           !kinds.add(s['kind']) ||
           s['enabled'] is! bool)
         throw const FormatException('نوع فترة غير صالح');
@@ -117,7 +119,7 @@ class BookingPricingDraft {
   List<Map<String, dynamic>> get enabledShifts {
     final raw = (data['shifts'] as List).cast<Map<String, dynamic>>();
     final ordered = <Map<String, dynamic>>[];
-    for (final kind in const ['morning', 'evening', 'full_day']) {
+    for (final kind in const ['morning', 'evening', 'night', 'full_day']) {
       final s =
           raw.where((e) => e['kind'] == kind && e['enabled'] == true).firstOrNull;
       if (s != null) {

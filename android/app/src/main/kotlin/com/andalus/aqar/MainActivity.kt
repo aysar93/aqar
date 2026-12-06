@@ -1,16 +1,22 @@
-﻿package com.andalus.aqar
+package com.andalus.aqar
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
-import android.app.NotificationManager
-import android.content.Context
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var deepLinkChannel: MethodChannel? = null
+    private var pendingInitialLink: String? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "aqar/push_privacy")
@@ -22,11 +28,68 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/deeplink")
+        deepLinkChannel = channel
+        channel.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialLink") {
+                val link = pendingInitialLink
+                pendingInitialLink = null
+                result.success(link)
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        createDefaultNotificationChannel()
+        extractSupportedDeepLink(intent)?.let { pendingInitialLink = it }
         logNavigationBar("onCreate/afterSuper")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val link = extractSupportedDeepLink(intent) ?: return
+        val channel = deepLinkChannel
+        if (channel != null) {
+            channel.invokeMethod("onLink", link)
+        } else {
+            pendingInitialLink = link
+        }
+    }
+
+    private fun extractSupportedDeepLink(intent: Intent?): String? {
+        if (intent == null || intent.action != Intent.ACTION_VIEW) return null
+        val uri: Uri = intent.data ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme == "aqar") {
+            return uri.toString()
+        }
+        if (scheme == "https" &&
+            uri.host?.lowercase() == "aysar93.github.io" &&
+            (uri.path ?: "").startsWith("/aqar-pages/")
+        ) {
+            return uri.toString()
+        }
+        return null
+    }
+
+    private fun createDefaultNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                "aqar_notifications",
+                "إشعارات عقارات الانبار",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "إشعارات العقارات والمكاتب والحجوزات والمحادثات"
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(channel)
+        }
     }
 
     override fun onFlutterUiDisplayed() {

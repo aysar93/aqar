@@ -68,15 +68,21 @@ class ReelService {
 
   Future<void> track(String reelId, String event,
       {Map<String, dynamic>? data}) async {
-    if (_apiBaseUrl.isEmpty) return;
-    await _post(
-        '/event',
-        {
-          'reelId': reelId,
-          'event': event,
-          'data': data ?? const <String, dynamic>{}
-        },
-        authenticated: false);
+    if (_apiBaseUrl.isEmpty || reelId.isEmpty || reelId.startsWith('banner_')) {
+      return;
+    }
+    try {
+      await _post(
+          '/event',
+          {
+            'reelId': reelId,
+            'event': event,
+            'data': data ?? const <String, dynamic>{}
+          },
+          authenticated: false);
+    } catch (_) {
+      // Analytics tracking must never crash playback or UI interaction.
+    }
   }
 
   String _interactionId(String reelId) {
@@ -156,26 +162,54 @@ class ReelService {
     });
   }
 
-  Future<String> uploadVideo(
-      {required Uint8List bytes,
-      required String fileName,
-      required String contentType}) async {
+  Future<String> uploadVideo({
+    required Uint8List bytes,
+    required String fileName,
+    required String contentType,
+    String? propertyId,
+    String? scope,
+  }) async {
     if (_apiBaseUrl.isEmpty) throw StateError('REELS_API_NOT_CONFIGURED');
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
     if (token == null) throw StateError('AUTH_REQUIRED');
-    final response = await http.post(
-        Uri.parse(
-            '$_apiBaseUrl/upload?fileName=${Uri.encodeQueryComponent(fileName)}'),
-        body: bytes,
-        headers: {
-          'Content-Type': contentType,
-          'Authorization': 'Bearer $token'
-        });
+    final query = <String, String>{
+      'fileName': fileName,
+      if (scope != null && scope.trim().isNotEmpty) 'scope': scope.trim(),
+      if (propertyId != null && propertyId.trim().isNotEmpty)
+        'propertyId': propertyId.trim(),
+    };
+    final uri = Uri.parse('$_apiBaseUrl/upload').replace(queryParameters: query);
+    final response = await http.post(uri, body: bytes, headers: {
+      'Content-Type': contentType,
+      'Authorization': 'Bearer $token',
+    });
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError('UPLOAD_FAILED');
+      String code = 'UPLOAD_FAILED_${response.statusCode}';
+      try {
+        final err = jsonDecode(response.body);
+        if (err is Map && err['error'] is String) {
+          code = '${err['error']}';
+        }
+      } catch (_) {}
+      throw StateError(code);
     }
     final payload = jsonDecode(response.body) as Map<String, dynamic>;
     return payload['publicUrl'] as String;
+  }
+
+  Future<void> deletePropertyVideo({
+    required String propertyId,
+    required String videoUrl,
+  }) async {
+    if (_apiBaseUrl.isEmpty ||
+        propertyId.trim().isEmpty ||
+        videoUrl.trim().isEmpty) {
+      return;
+    }
+    await _post('/delete-property-video', {
+      'propertyId': propertyId.trim(),
+      'videoUrl': videoUrl.trim(),
+    });
   }
 
   Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body,

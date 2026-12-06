@@ -14,6 +14,25 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../screens/admin/admin_chat_screen.dart';
 
+enum NotificationDestinationKind {
+  booking,
+  bookingVenue,
+  property,
+  office,
+  chat,
+  notificationsInbox,
+}
+
+class NotificationDestination {
+  const NotificationDestination({
+    required this.kind,
+    this.targetId = '',
+  });
+
+  final NotificationDestinationKind kind;
+  final String targetId;
+}
+
 class NotificationNavigationService {
   NotificationNavigationService._();
 
@@ -49,6 +68,107 @@ class NotificationNavigationService {
     }
 
     return normalized;
+  }
+
+  /// Resolves a normalized notification payload into a concrete destination
+  /// screen across all roles (user, property owner, office owner, venue owner, admin).
+  static NotificationDestination resolveDestination(Map<String, dynamic> raw) {
+    final data = _normalizePayload(raw);
+    final bookingId = bookingNotificationId(data);
+    if (bookingId != null) {
+      return NotificationDestination(
+        kind: NotificationDestinationKind.booking,
+        targetId: bookingId,
+      );
+    }
+
+    final type = (data['type'] ?? 'general').toString().trim();
+    final propertyId = (data['propertyId'] ?? '').toString().trim();
+    final officeId = (data['officeId'] ?? '').toString().trim();
+    final chatId = (data['chatId'] ?? '').toString().trim();
+    final venueId = (data['venueId'] ?? '').toString().trim();
+
+    switch (type) {
+      case 'booking_venue':
+      case 'venue':
+        if (venueId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.bookingVenue,
+            targetId: venueId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      case 'property':
+      case 'property_approved':
+      case 'property_rejected':
+      case 'comment':
+      case 'reply':
+        if (propertyId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.property,
+            targetId: propertyId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      case 'office':
+      case 'office_notification':
+      case 'office_approved':
+      case 'office_rejected':
+      case 'office_subscription':
+        if (officeId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.office,
+            targetId: officeId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      case 'chat':
+      case 'chat_message':
+        if (chatId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.chat,
+            targetId: chatId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      default:
+        // Fallback by explicit ID when a general notification carries a target.
+        if (propertyId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.property,
+            targetId: propertyId,
+          );
+        }
+        if (officeId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.office,
+            targetId: officeId,
+          );
+        }
+        if (venueId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.bookingVenue,
+            targetId: venueId,
+          );
+        }
+        if (chatId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.chat,
+            targetId: chatId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+    }
   }
 
   static String _notificationKey(
@@ -88,9 +208,11 @@ class NotificationNavigationService {
     Map<String, dynamic> data,
   ) async {
     final normalized = _normalizePayload(data);
-    if ((PushMigration.enabled || TrustedInbox.enabled) &&
-        FirebaseAuth.instance.currentUser != null &&
-        normalized['userId'] != FirebaseAuth.instance.currentUser?.uid) {
+    final payloadUserId = (normalized['userId'] ?? '').toString().trim();
+    final activeUid = FirebaseAuth.instance.currentUser?.uid;
+    if (payloadUserId.isNotEmpty &&
+        activeUid != null &&
+        payloadUserId != activeUid) {
       return;
     }
     final notificationKey = _notificationKey(normalized);
@@ -102,55 +224,34 @@ class NotificationNavigationService {
     }
     _lastHandledKey = notificationKey;
     _lastHandledAt = now;
-    final bookingId = bookingNotificationId(normalized);
-    if (bookingId != null) {
-      await routes.open((context) async {
-        if ((PushMigration.enabled || TrustedInbox.enabled)) {
-          if (normalized['userId'] != null &&
-              normalized['userId'] != FirebaseAuth.instance.currentUser?.uid) {
-            return;
-          }
-          await TrustedInbox.markEventRead(normalized);
-          if (!context.mounted) return;
-        }
+    final destination = resolveDestination(normalized);
+    await routes.open((context) async {
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
+      if (payloadUserId.isNotEmpty &&
+          currentUid != null &&
+          payloadUserId != currentUid) {
+        return;
+      }
+      if (PushMigration.enabled || TrustedInbox.enabled) {
+        await TrustedInbox.markEventRead(normalized);
+        if (!context.mounted) return;
+      }
+      if (destination.kind == NotificationDestinationKind.booking) {
         final builder = bookingDetailsScreenBuilder;
         if (builder != null) {
           await Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => builder(bookingId)));
+            MaterialPageRoute(builder: (_) => builder(destination.targetId)),
+          );
         } else {
           await _openNotifications(context);
         }
-      });
-      return;
-    }
-    // External taps open the existing notifications inbox. Its items retain
-    // their normal property/office/chat destinations.
-    await routes.open((context) async {
-      if ((PushMigration.enabled || TrustedInbox.enabled)) {
-        if (normalized['userId'] != FirebaseAuth.instance.currentUser?.uid) {
-          return;
-        }
-        await TrustedInbox.markEventRead(normalized);
-        if (!context.mounted) return;
-        await _navigate(context: context, data: normalized);
-        if (normalized['type'] == 'general' ||
-            ![
-              'property',
-              'property_approved',
-              'property_rejected',
-              'comment',
-              'reply',
-              'office',
-              'office_notification',
-              'office_approved',
-              'chat',
-              'chat_message'
-            ].contains(normalized['type'])) {
-          if (context.mounted) await _openNotifications(context);
-        }
-      } else {
-        await _openNotifications(context);
+        return;
       }
+      if (destination.kind == NotificationDestinationKind.notificationsInbox) {
+        await _openNotifications(context);
+        return;
+      }
+      await _navigate(context: context, data: normalized);
     });
   }
 
@@ -188,6 +289,15 @@ class NotificationNavigationService {
           if (bookingId != null && builder != null && context.mounted) {
             await Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => builder(bookingId)));
+          }
+          break;
+        case 'booking_venue':
+        case 'venue':
+          final venueId = (data['venueId'] ?? '').toString().trim();
+          if (venueId.isNotEmpty) {
+            await _openBookingVenue(context, venueId);
+          } else {
+            _showMessage(context, 'تعذر تحديد مكان الحجز');
           }
           break;
         // ============================
@@ -281,6 +391,8 @@ class NotificationNavigationService {
         case 'office':
         case 'office_notification':
         case 'office_approved':
+        case 'office_rejected':
+        case 'office_subscription':
           if (officeId.isNotEmpty) {
             await _openOffice(context, officeId);
           } else {
@@ -463,6 +575,49 @@ class NotificationNavigationService {
           context,
           'تعذر فتح العقار',
         );
+      }
+    }
+  }
+
+  // =========================================================
+  // فتح مكان الحجز
+  // =========================================================
+
+  static Future<void> _openBookingVenue(
+    BuildContext context,
+    String venueId,
+  ) async {
+    final actorUid = FirebaseAuth.instance.currentUser?.uid;
+    try {
+      final snapshot =
+          await _firestore.collection('booking_venues').doc(venueId).get();
+      if (!snapshot.exists || snapshot.data() == null) {
+        if (context.mounted) {
+          _showMessage(context, 'مكان الحجز غير موجود أو غير متاح');
+        }
+        return;
+      }
+      if (!context.mounted ||
+          FirebaseAuth.instance.currentUser?.uid != actorUid) {
+        return;
+      }
+      final venue = <String, dynamic>{
+        ...snapshot.data()!,
+        'id': snapshot.id,
+      };
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => BookingRequestScreen(
+            venueId: snapshot.id,
+            venue: venue,
+          ),
+        ),
+      );
+    } catch (e, stackTrace) {
+      debugPrint('Open booking venue error: $e');
+      debugPrintStack(stackTrace: stackTrace);
+      if (context.mounted) {
+        _showMessage(context, 'تعذر فتح مكان الحجز');
       }
     }
   }
