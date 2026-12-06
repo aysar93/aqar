@@ -13,11 +13,14 @@ import 'booking_screen.dart';
 import 'booking_video_resolver.dart';
 import 'booking_widgets.dart';
 
-/// Data model representing a single vertical reel item for a bookable venue.
+/// Data model representing a single vertical reel item for a bookable venue
+/// or a standalone promotional booking reel.
 class BookingReelItem {
   final String id;
   final String venueId;
   final String ownerId;
+  final String title;
+  final String description;
   final String venueName;
   final String category;
   final String location;
@@ -31,11 +34,14 @@ class BookingReelItem {
   final int viewsCount;
   final DateTime createdAt;
   final Map<String, dynamic> rawVenue;
+  final bool venueAvailable;
 
   const BookingReelItem({
     required this.id,
     required this.venueId,
     required this.ownerId,
+    this.title = '',
+    this.description = '',
     required this.venueName,
     required this.category,
     required this.location,
@@ -49,17 +55,64 @@ class BookingReelItem {
     this.viewsCount = 0,
     required this.createdAt,
     this.rawVenue = const {},
+    this.venueAvailable = true,
   });
 
-  factory BookingReelItem.fromFirestore(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? {};
+  /// Returns true ONLY when this reel is linked to a valid, available venue ID.
+  bool get hasLinkedVenue => venueId.trim().isNotEmpty && venueAvailable;
+
+  /// Human-readable title displayed in the bottom overlay.
+  String get displayTitle {
+    if (hasLinkedVenue && venueName.trim().isNotEmpty) return venueName.trim();
+    if (title.trim().isNotEmpty) return title.trim();
+    if (venueName.trim().isNotEmpty) return venueName.trim();
+    return 'إعلان عقارات الأنبار';
+  }
+
+  BookingReelItem copyWith({
+    String? venueId,
+    String? venueName,
+    String? category,
+    String? location,
+    int? price,
+    int? deposit,
+    Map<String, dynamic>? rawVenue,
+    bool? venueAvailable,
+  }) {
     return BookingReelItem(
-      id: doc.id,
-      venueId: data['venueId']?.toString() ?? '',
+      id: id,
+      venueId: venueId ?? this.venueId,
+      ownerId: ownerId,
+      title: title,
+      description: description,
+      venueName: venueName ?? this.venueName,
+      category: category ?? this.category,
+      location: location ?? this.location,
+      price: price ?? this.price,
+      deposit: deposit ?? this.deposit,
+      videoUrl: videoUrl,
+      thumbnailUrl: thumbnailUrl,
+      likesCount: likesCount,
+      commentsCount: commentsCount,
+      sharesCount: sharesCount,
+      viewsCount: viewsCount,
+      createdAt: createdAt,
+      rawVenue: rawVenue ?? this.rawVenue,
+      venueAvailable: venueAvailable ?? this.venueAvailable,
+    );
+  }
+
+  factory BookingReelItem.fromMap(String id, Map<String, dynamic> data) {
+    final trimmedVenueId = (data['venueId'] ?? '').toString().trim();
+    return BookingReelItem(
+      id: id,
+      venueId: trimmedVenueId,
       ownerId: data['ownerId']?.toString() ?? '',
-      venueName: data['venueName']?.toString() ?? 'مكان مميز',
-      category: data['category']?.toString() ?? 'chalet',
-      location: data['location']?.toString() ?? 'الأنبار',
+      title: (data['title'] ?? '').toString().trim(),
+      description: (data['description'] ?? '').toString().trim(),
+      venueName: (data['venueName'] ?? '').toString().trim(),
+      category: (data['category'] ?? '').toString().trim(),
+      location: (data['location'] ?? '').toString().trim(),
       price: (data['price'] as num?)?.toInt() ?? 0,
       deposit: (data['deposit'] as num?)?.toInt(),
       videoUrl: data['videoUrl']?.toString() ?? '',
@@ -69,30 +122,88 @@ class BookingReelItem {
       sharesCount: (data['sharesCount'] as num?)?.toInt() ?? 0,
       viewsCount: (data['viewsCount'] as num?)?.toInt() ?? 0,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      rawVenue: data['rawVenue'] as Map<String, dynamic>? ?? {},
+      rawVenue: data['rawVenue'] is Map
+          ? Map<String, dynamic>.from(data['rawVenue'] as Map)
+          : const {},
+      venueAvailable: trimmedVenueId.isNotEmpty,
     );
   }
 
-  factory BookingReelItem.fromVenueDoc(DocumentSnapshot<Map<String, dynamic>> doc, String videoUrl) {
+  factory BookingReelItem.fromFirestore(
+      DocumentSnapshot<Map<String, dynamic>> doc) {
+    return BookingReelItem.fromMap(doc.id, doc.data() ?? const {});
+  }
+
+  factory BookingReelItem.fromVenueDoc(
+      DocumentSnapshot<Map<String, dynamic>> doc, String videoUrl) {
     final data = doc.data() ?? {};
     return BookingReelItem(
       id: 'venue_${doc.id}',
       venueId: doc.id,
       ownerId: data['ownerId']?.toString() ?? '',
+      title: data['name']?.toString() ?? '',
+      description: data['description']?.toString() ?? '',
       venueName: data['name']?.toString() ?? 'مكان للإيجار',
       category: data['category']?.toString() ?? 'chalet',
       location: data['location']?.toString() ?? 'الأنبار',
       price: (data['price'] as num?)?.toInt() ?? 0,
       deposit: (data['deposit'] as num?)?.toInt(),
       videoUrl: videoUrl,
-      thumbnailUrl: (data['mediaPaths'] as List?)?.isNotEmpty == true ? data['mediaPaths'][0]?.toString() : null,
+      thumbnailUrl: (data['mediaPaths'] as List?)?.isNotEmpty == true
+          ? data['mediaPaths'][0]?.toString()
+          : null,
       likesCount: (data['likesCount'] as num?)?.toInt() ?? 0,
       commentsCount: 0,
       sharesCount: 0,
       viewsCount: 0,
       createdAt: (data['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       rawVenue: data,
+      venueAvailable: isPubliclyEligibleBookingVenue(data),
     );
+  }
+
+  /// Resolves live venue availability for a list of reel items.
+  /// Reels whose linked venue was deleted or unpublished remain playable
+  /// safely with [venueAvailable] = false so the «احجز» button is hidden.
+  static Future<List<BookingReelItem>> resolveLinkedVenues(
+    List<BookingReelItem> items, {
+    required Future<Map<String, dynamic>?> Function(String venueId) loadVenue,
+  }) async {
+    final uniqueVenueIds = <String>{
+      for (final item in items)
+        if (item.venueId.trim().isNotEmpty) item.venueId.trim(),
+    };
+    if (uniqueVenueIds.isEmpty) return items;
+
+    final liveVenues = <String, Map<String, dynamic>?>{};
+    await Future.wait(uniqueVenueIds.map((vid) async {
+      try {
+        liveVenues[vid] = await loadVenue(vid);
+      } catch (_) {
+        liveVenues[vid] = null;
+      }
+    }));
+
+    return items.map((item) {
+      final vid = item.venueId.trim();
+      if (vid.isEmpty) {
+        return item.copyWith(venueAvailable: false, rawVenue: const {});
+      }
+      final live = liveVenues[vid];
+      if (live == null || !isPubliclyEligibleBookingVenue(live)) {
+        return item.copyWith(venueAvailable: false, rawVenue: const {});
+      }
+      final fullVenue = <String, dynamic>{...live, 'id': vid};
+      return item.copyWith(
+        venueName: (live['name'] ?? item.venueName).toString().trim(),
+        category: (live['category'] ?? item.category).toString().trim(),
+        location: (live['location'] ?? item.location).toString().trim(),
+        price: bookingStartingPrice(fullVenue).toInt(),
+        deposit: (live['deposit'] as num?)?.toInt() ?? item.deposit,
+        rawVenue: fullVenue,
+        venueAvailable: true,
+      );
+    }).toList();
   }
   static List<BookingReelItem> extractEligibleVenueReels(
     Iterable<DocumentSnapshot<Map<String, dynamic>>> docs,
@@ -175,7 +286,15 @@ class BookingReelRecommendationService {
       int nextIdx = 0;
       if (diverse.isNotEmpty) {
         final last = diverse.last;
-        final candidate = remaining.indexWhere((r) => r.venueId != last.venueId && r.ownerId != last.ownerId);
+        final candidate = remaining.indexWhere((r) {
+          final sameVenue = r.venueId.isNotEmpty &&
+              last.venueId.isNotEmpty &&
+              r.venueId == last.venueId;
+          final sameOwner = r.ownerId.isNotEmpty &&
+              last.ownerId.isNotEmpty &&
+              r.ownerId == last.ownerId;
+          return !sameVenue && !sameOwner;
+        });
         if (candidate != -1) nextIdx = candidate;
       }
       diverse.add(remaining.removeAt(nextIdx));
@@ -190,12 +309,17 @@ class BookingReelsScreen extends StatefulWidget {
   final List<BookingReelItem>? initialReels;
   final VoidCallback? onBack;
   final bool admin;
+  final Future<Map<String, dynamic>?> Function(String venueId)? loadVenue;
+  final Widget Function(String venueId, Map<String, dynamic> venue)?
+      bookingPageBuilder;
 
   const BookingReelsScreen({
     super.key,
     this.initialReels,
     this.onBack,
     this.admin = false,
+    this.loadVenue,
+    this.bookingPageBuilder,
   });
 
   @override
@@ -239,6 +363,26 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
     if (mounted) setState(() => _isMuted = next);
   }
 
+  Future<Map<String, dynamic>?> _fetchLiveVenue(String venueId) async {
+    final trimmed = venueId.trim();
+    if (trimmed.isEmpty) return null;
+    if (widget.loadVenue != null) {
+      return widget.loadVenue!(trimmed);
+    }
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('booking_venues')
+          .doc(trimmed)
+          .get();
+      if (!doc.exists) return null;
+      final data = doc.data();
+      if (data == null) return null;
+      return <String, dynamic>{...data, 'id': doc.id};
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _fetchBookingReels() async {
     try {
       final items = <BookingReelItem>[];
@@ -260,7 +404,11 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
         items.addAll(BookingReelItem.extractEligibleVenueReels(venuesSnap.docs));
       }
 
-      final ranked = await BookingReelRecommendationService.rankFeed(items);
+      final resolved = await BookingReelItem.resolveLinkedVenues(
+        items,
+        loadVenue: _fetchLiveVenue,
+      );
+      final ranked = await BookingReelRecommendationService.rankFeed(resolved);
       if (mounted) {
         setState(() {
           _reels = ranked;
@@ -354,6 +502,8 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
                 isActive: index == _currentIndex,
                 isMuted: _isMuted,
                 onToggleMute: _toggleMute,
+                loadVenue: _fetchLiveVenue,
+                bookingPageBuilder: widget.bookingPageBuilder,
               );
             },
           ),
@@ -397,6 +547,9 @@ class BookingReelCard extends StatefulWidget {
     String rawPathOrUrl,
     bool Function() isCancelled,
   )? videoLoader;
+  final Future<Map<String, dynamic>?> Function(String venueId)? loadVenue;
+  final Widget Function(String venueId, Map<String, dynamic> venue)?
+      bookingPageBuilder;
 
   const BookingReelCard({
     super.key,
@@ -405,6 +558,8 @@ class BookingReelCard extends StatefulWidget {
     required this.isMuted,
     required this.onToggleMute,
     this.videoLoader,
+    this.loadVenue,
+    this.bookingPageBuilder,
   });
 
   @override
@@ -426,6 +581,11 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
   bool _isSaveInProgress = false;
   int _likesCount = 0;
   bool _showHeartAnimation = false;
+  bool _venueInvalidated = false;
+  bool _openingVenue = false;
+
+  bool get _canShowBookButton =>
+      widget.reel.hasLinkedVenue && !_venueInvalidated;
 
   @override
   void initState() {
@@ -699,13 +859,24 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
   }
 
   void _shareReel() {
-    final shareUrl =
-        'https://aysar93.github.io/aqar-pages/booking/venue/?id=${widget.reel.venueId}';
-    Share.share(
-      'شاهد هذا المكان المميز في عقارات الأنبار:\n${widget.reel.venueName} — ${widget.reel.location}\nالسعر: ${widget.reel.price} د.ع\n\nاحجز الآن عبر الرابط:\n$shareUrl',
-      subject: widget.reel.venueName,
-      sharePositionOrigin: shareOrigin(context),
-    );
+    if (_canShowBookButton) {
+      final shareUrl =
+          'https://aysar93.github.io/aqar-pages/booking/venue/?id=${widget.reel.venueId}';
+      Share.share(
+        'شاهد هذا المكان المميز في عقارات الأنبار:\n${widget.reel.displayTitle}${widget.reel.location.isNotEmpty ? ' — ${widget.reel.location}' : ''}${widget.reel.price > 0 ? '\nالسعر: ${widget.reel.price} د.ع' : ''}\n\nاحجز الآن عبر الرابط:\n$shareUrl',
+        subject: widget.reel.displayTitle,
+        sharePositionOrigin: shareOrigin(context),
+      );
+    } else {
+      final desc = widget.reel.description.isNotEmpty
+          ? '\n${widget.reel.description}'
+          : '';
+      Share.share(
+        '${widget.reel.displayTitle}$desc\n\nعقارات الأنبار:\nhttps://aysar93.github.io/aqar-pages/',
+        subject: widget.reel.displayTitle,
+        sharePositionOrigin: shareOrigin(context),
+      );
+    }
   }
 
   void _openComments() {
@@ -738,6 +909,7 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
                         'venueId': widget.reel.venueId,
                         'reporterId': uid,
                         'reason': r,
+                        'status': 'open',
                         'createdAt': FieldValue.serverTimestamp(),
                       });
                     } catch (_) {}
@@ -756,6 +928,46 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
   }
 
   Future<void> _navigateToBooking() async {
+    if (!_canShowBookButton || _openingVenue) return;
+    final venueId = widget.reel.venueId.trim();
+    if (venueId.isEmpty) return;
+
+    setState(() => _openingVenue = true);
+    Map<String, dynamic>? freshVenue;
+    try {
+      if (widget.loadVenue != null) {
+        freshVenue = await widget.loadVenue!(venueId);
+      } else {
+        final doc = await FirebaseFirestore.instance
+            .collection('booking_venues')
+            .doc(venueId)
+            .get();
+        if (doc.exists && doc.data() != null) {
+          freshVenue = <String, dynamic>{...doc.data()!, 'id': doc.id};
+        }
+      }
+    } catch (_) {
+      freshVenue = null;
+    }
+
+    if (!mounted) return;
+    setState(() => _openingVenue = false);
+
+    if (freshVenue == null || !isPubliclyEligibleBookingVenue(freshVenue)) {
+      setState(() => _venueInvalidated = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'عذراً، هذا المكان غير متاح للحجز حالياً.',
+            style: TextStyle(fontFamily: 'Cairo'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    final resolvedVenue = <String, dynamic>{...freshVenue, 'id': venueId};
+
     if (_controller != null && _controller!.value.isInitialized) {
       _controller!.pause();
       setState(() => _isPlaying = false);
@@ -764,24 +976,19 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => BookingRequestScreen(
-          venueId: widget.reel.venueId,
-          venue: widget.reel.rawVenue.isNotEmpty
-              ? widget.reel.rawVenue
-              : {
-                  'id': widget.reel.venueId,
-                  'name': widget.reel.venueName,
-                  'location': widget.reel.location,
-                  'category': widget.reel.category,
-                  'price': widget.reel.price,
-                  'deposit': widget.reel.deposit,
-                  'active': true,
-                },
-        ),
+        builder: (_) =>
+            widget.bookingPageBuilder?.call(venueId, resolvedVenue) ??
+            BookingRequestScreen(
+              venueId: venueId,
+              venue: resolvedVenue,
+            ),
       ),
     );
 
-    if (mounted && widget.isActive && _controller != null && _controller!.value.isInitialized) {
+    if (mounted &&
+        widget.isActive &&
+        _controller != null &&
+        _controller!.value.isInitialized) {
       _controller!.play();
       setState(() => _isPlaying = true);
     }
@@ -959,7 +1166,7 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
             ),
           ),
 
-          // Bottom Left Venue Information & «احجز الآن» Button
+          // Bottom Left Venue/Ad Information & Conditional «احجز» Button
           Positioned(
             right: 16,
             left: 76,
@@ -968,44 +1175,83 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(
-                  child: Text(
-                    widget.reel.venueName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      height: 1.3,
-                      shadows: [
-                        Shadow(color: Colors.black87, blurRadius: 8),
-                      ],
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.reel.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                          height: 1.3,
+                          shadows: [
+                            Shadow(color: Colors.black87, blurRadius: 8),
+                          ],
+                        ),
+                      ),
+                      if (widget.reel.description.isNotEmpty &&
+                          widget.reel.description != widget.reel.displayTitle)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            widget.reel.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Colors.white70,
+                              height: 1.3,
+                              shadows: [
+                                Shadow(color: Colors.black87, blurRadius: 6),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                FilledButton.icon(
-                  onPressed: _navigateToBooking,
-                  icon: const Icon(Icons.calendar_month, size: 15),
-                  label: const Text(
-                    'احجز',
-                    style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
+                if (_canShowBookButton) ...[
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    key: ValueKey('booking-reel-book-btn-${widget.reel.id}'),
+                    onPressed: _openingVenue ? null : _navigateToBooking,
+                    icon: _openingVenue
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: bookingNavy,
+                            ),
+                          )
+                        : const Icon(Icons.calendar_month, size: 15),
+                    label: const Text(
+                      'احجز',
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: bookingGold,
+                      foregroundColor: bookingNavy,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      minimumSize: const Size(80, 36),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      elevation: 3,
                     ),
                   ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: bookingGold,
-                    foregroundColor: bookingNavy,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    minimumSize: const Size(80, 36),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 3,
-                  ),
-                ),
+                ],
               ],
-            ),          ),
+            ),
+          ),
         ],
       ),
     );

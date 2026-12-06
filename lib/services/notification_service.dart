@@ -1,9 +1,7 @@
 import './trusted_inbox.dart';
-import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'push_migration.dart';
 
 class NotificationService {
@@ -192,20 +190,10 @@ class NotificationService {
       return 0;
     }
 
-    // Firestore Batch يسمح بحد أقصى 500 عملية.
-    // نقسم المتابعين إلى دفعات حتى يعمل النظام مع أعداد كبيرة.
+    // نكتب كل إشعار متابع موثّق (بمعرف مركّب) بشكل مستقل حتى لا يؤدي
+    // مستند legacy قديم أو فشل إشعار واحد إلى إلغاء بقية الإشعارات،
+    // ولا نعدّ الإشعار ناجحاً إلا بعد نجاح كتابته فعلياً.
     var createdCount = 0;
-    WriteBatch batch = _firestore.batch();
-    var batchOperations = 0;
-
-    Future<void> commitBatch() async {
-      if (batchOperations == 0) return;
-
-      await batch.commit();
-
-      batch = _firestore.batch();
-      batchOperations = 0;
-    }
 
     for (final followerDoc in followersSnapshot.docs) {
       final follower = followerDoc.data();
@@ -213,11 +201,18 @@ class NotificationService {
 
       if (userId.isEmpty) continue;
 
-      final notificationRef = _firestore.collection('notifications').doc();
+      final expectedDocId = '${normalizedOfficeId}_$userId';
+      if (followerDoc.id != expectedDocId) {
+        debugPrint(
+          'NotificationService: skipping legacy office_followers doc '
+          '${followerDoc.id} (expected composite id $expectedDocId) for review.',
+        );
+        continue;
+      }
 
-      batch.set(
-        notificationRef,
-        {
+      try {
+        final notificationRef = _firestore.collection('notifications').doc();
+        await notificationRef.set({
           'title': officeName.trim().isEmpty
               ? 'عقار جديد'
               : 'عقار جديد من $officeName',
@@ -234,18 +229,15 @@ class NotificationService {
           'readBy': <String>[],
           'createdAt': FieldValue.serverTimestamp(),
           'isOfficeFollowerNotification': true,
-        },
-      );
-
-      createdCount++;
-      batchOperations++;
-
-      if (batchOperations >= 500) {
-        await commitBatch();
+        });
+        createdCount++;
+      } catch (e) {
+        debugPrint(
+          'NotificationService: failed office follower notification for '
+          '$userId on office $normalizedOfficeId: $e',
+        );
       }
     }
-
-    await commitBatch();
 
     return createdCount;
   }
@@ -278,21 +270,25 @@ class NotificationService {
     final notificationRef =
         _firestore.collection('notifications').doc(notificationId);
 
-    await notificationRef.set({
-      'title': title,
-      'message': message,
-      'type': 'chat_message',
-      'target': 'user',
-      'userId': userId,
-      'chatId': chatId,
-      'unreadCount': unreadCount,
-      'deliveryType': 'external',
-      ...PushMigration.fields,
-      if (messageId.isNotEmpty) 'messageId': messageId,
-      'readBy': <String>[],
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    try {
+      await notificationRef.set({
+        'title': title,
+        'message': message,
+        'type': 'chat_message',
+        'target': 'user',
+        'userId': userId,
+        'chatId': chatId,
+        'unreadCount': unreadCount,
+        'deliveryType': 'external',
+        ...PushMigration.fields,
+        if (messageId.isNotEmpty) 'messageId': messageId,
+        'readBy': <String>[],
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (e) {
+      debugPrint('NotificationService: chat notification doc write failed: $e');
+    }
 
     await sendPush(
       title: title,
@@ -349,7 +345,10 @@ class NotificationService {
   }
 
   // =========================================================
-  // إرسال Push عبر Railway
+  // إرسال Push عبر Firebase Cloud Functions (FCM v1)
+  // تم إيقاف خادم Vercel الخارجي غير الموثّق نهائياً؛
+  // أي وثيقة في notifications/{id} بـ deliveryType=='external'
+  // يتم تسليمها حصرياً وبلا تكرار عبر deliverAqarPushNotification.
   // =========================================================
 
   static Future<void> sendPush({
@@ -365,83 +364,14 @@ class NotificationService {
     String notificationId = '',
     Map<String, dynamic>? extraData,
   }) async {
-    try {
-      // The committed Firestore document owns delivery in migration builds.
-      // Never invoke both providers for the same event.
-      if (TrustedInbox.enabled ||
-          PushMigration.enabled ||
-          deliveryType == 'internal') {
-        return;
-      }
-      final data = <String, dynamic>{
-        'type': type,
-        'deliveryType': deliveryType,
-        if (notificationId.isNotEmpty) 'notificationId': notificationId,
-        if (propertyId.isNotEmpty) 'propertyId': propertyId,
-        if (officeId.isNotEmpty) 'officeId': officeId,
-        if (chatId.isNotEmpty) 'chatId': chatId,
-        if (extraData != null) ...extraData,
-      };
-
-      final payload = <String, dynamic>{
-        'title': title,
-        'message': message,
-        'type': type,
-        'target': target,
-        'userId': userId,
-        'deliveryType': deliveryType,
-        if (notificationId.isNotEmpty) 'notificationId': notificationId,
-
-        if (propertyId.isNotEmpty) 'propertyId': propertyId,
-
-        if (officeId.isNotEmpty) 'officeId': officeId,
-
-        if (chatId.isNotEmpty) 'chatId': chatId,
-
-        // Payload موحد يمكن لخادم vercel تمريره
-        // إلى OneSignal / FCM.
-        'data': data,
-      };
-
-      final response = await http.post(
-        Uri.parse(
-          'https://notification-server-henna.vercel.app/send',
-        ),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode(payload),
-      );
-
+    // Firestore `notifications/{notificationId}` owns authoritative FCM v1
+    // delivery via `deliverAqarPushNotification`. Never invoke the retired,
+    // unauthenticated Vercel endpoint or duplicate push providers.
+    if (kDebugMode) {
       debugPrint(
-        '========== Railway ==========',
-      );
-
-      debugPrint(
-        'Status: ${response.statusCode}',
-      );
-
-      debugPrint(
-        'Body: ${response.body}',
-      );
-
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        debugPrint(
-          'NotificationService: '
-          'Push request failed.',
-        );
-      }
-    } catch (e, stackTrace) {
-      debugPrint(
-        '========== PUSH ERROR ==========',
-      );
-
-      debugPrint(
-        e.toString(),
-      );
-
-      debugPrintStack(
-        stackTrace: stackTrace,
+        'NotificationService.sendPush: delegated to Firebase FCM v1 '
+        '(type=$type, target=$target, deliveryType=$deliveryType, '
+        'notificationId=$notificationId)',
       );
     }
   }

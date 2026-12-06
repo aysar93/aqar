@@ -48,9 +48,20 @@ class _BookingAdminDepositPolicyScreenState extends State<BookingAdminDepositPol
       _error = null;
     });
     try {
-      final doc = await FirebaseFirestore.instance.doc('settings/booking_categories').get();
-      if (doc.exists && doc.data() != null) {
-        _initialData = doc.data()!;
+      final pubDoc = await FirebaseFirestore.instance
+          .doc('settings/booking_categories_public')
+          .get();
+      final legacyDoc = pubDoc.exists
+          ? null
+          : await FirebaseFirestore.instance
+              .doc('settings/booking_categories')
+              .get();
+      final sourceData = pubDoc.exists
+          ? pubDoc.data()
+          : (legacyDoc != null && legacyDoc.exists ? legacyDoc.data() : null);
+
+      if (sourceData != null) {
+        _initialData = sourceData;
         final chaletVal = _extractDeposit(_initialData['chalet']);
         final farmVal = _extractDeposit(_initialData['farm']);
         final hallVal = _extractDeposit(_initialData['hall']);
@@ -58,18 +69,24 @@ class _BookingAdminDepositPolicyScreenState extends State<BookingAdminDepositPol
         _chaletCtrl.text = (chaletVal ?? 50000).toString();
         _farmCtrl.text = (farmVal ?? 50000).toString();
         _hallCtrl.text = (hallVal ?? 100000).toString();
-
-        if (_initialData['history'] is List) {
-          _auditHistory = (_initialData['history'] as List)
-              .whereType<Map<String, dynamic>>()
-              .toList()
-              .reversed
-              .toList();
-        }
       } else {
         _chaletCtrl.text = '50000';
         _farmCtrl.text = '50000';
         _hallCtrl.text = '100000';
+      }
+
+      final auditDoc = await FirebaseFirestore.instance
+          .doc('settings/booking_categories_audit')
+          .get();
+      final auditHistoryRaw = auditDoc.exists
+          ? (auditDoc.data()?['history'])
+          : _initialData['history'];
+      if (auditHistoryRaw is List) {
+        _auditHistory = auditHistoryRaw
+            .whereType<Map<String, dynamic>>()
+            .toList()
+            .reversed
+            .toList();
       }
     } catch (e) {
       _error = 'تعذر تحميل سياسة العربون: $e';
@@ -146,19 +163,30 @@ class _BookingAdminDepositPolicyScreenState extends State<BookingAdminDepositPol
         'after': afterSnapshot,
       };
 
-      final updatedDoc = {
+      final otherDep = _extractDeposit(_initialData['other']) ?? 50000;
+      final publicDoc = {
         'chalet': {'name': 'شاليه', 'deposit': chaletDep},
         'farm': {'name': 'مزرعة', 'deposit': farmDep},
         'hall': {'name': 'قاعة', 'deposit': hallDep},
+        'other': {'name': 'أخرى', 'deposit': otherDep},
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      final auditDoc = {
         'updatedAt': FieldValue.serverTimestamp(),
         'updatedBy': uid,
         'history': FieldValue.arrayUnion([auditEntry]),
       };
 
-      await FirebaseFirestore.instance.doc('settings/booking_categories').set(
-            updatedDoc,
-            SetOptions(merge: true),
-          );
+      await FirebaseFirestore.instance
+          .doc('settings/booking_categories_public')
+          .set(publicDoc);
+      await FirebaseFirestore.instance
+          .doc('settings/booking_categories')
+          .set(publicDoc);
+      await FirebaseFirestore.instance
+          .doc('settings/booking_categories_audit')
+          .set(auditDoc, SetOptions(merge: true));
 
       _initialData = {
         ..._initialData,
@@ -403,7 +431,7 @@ class _BookingAdminDepositPolicyScreenState extends State<BookingAdminDepositPol
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'تحديث بواسطة: ${(entry['actorUid'] ?? '').toString().substring(0, 8)}...',
+                        'تحديث بواسطة: ${() { final s = (entry['actorUid'] ?? '').toString(); return s.length > 8 ? '${s.substring(0, 8)}...' : (s.isEmpty ? 'النظام' : s); }()}',
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                       ),
                       Text(

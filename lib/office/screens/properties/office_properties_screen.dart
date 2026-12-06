@@ -143,6 +143,7 @@ class _OfficePropertiesScreenState extends State<OfficePropertiesScreen> {
 
     _subscriptionStream = _subscriptionService.watchOfficeSubscription(
       widget.officeId,
+      ownerId: isOwner ? widget.ownerUid : null,
     );
   }
 

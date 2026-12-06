@@ -94,7 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       "allowComments": allowComments,
       "allowChat": allowChat,
       "updatedAt": FieldValue.serverTimestamp(),
-    });
+    }, SetOptions(merge: true));
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

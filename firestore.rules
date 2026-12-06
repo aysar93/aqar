@@ -113,15 +113,42 @@ service cloud.firestore {
     }
     match /booking_reels/{reelId} {
       allow read: if true;
-      allow create, delete: if activeUser() && (isAdmin() || (resource != null && resource.data.ownerId == request.auth.uid) || (request.resource != null && request.resource.data.ownerId == request.auth.uid));
+      allow create: if activeUser() && (
+        isAdmin() ||
+        (
+          request.resource.data.ownerId == request.auth.uid &&
+          request.resource.data.get('venueId', '') is string &&
+          request.resource.data.get('venueId', '').size() > 0 &&
+          request.resource.data.get('venueId', '').size() <= 128 &&
+          !request.resource.data.get('venueId', '').matches('(?s).*/.*') &&
+          exists(/databases/$(database)/documents/booking_venues/$(request.resource.data.venueId)) &&
+          get(/databases/$(database)/documents/booking_venues/$(request.resource.data.venueId)).data.ownerId == request.auth.uid
+        )
+      );
+      allow delete: if activeUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      function validCounterDelta(field, allowDecrement) {
+        let oldVal = resource.data.get(field, 0);
+        let newVal = request.resource.data.get(field, -1);
+        return resource != null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([field]) &&
+          field in request.resource.data &&
+          oldVal is int && oldVal >= 0 &&
+          newVal is int && newVal >= 0 &&
+          (newVal == oldVal + 1 || (allowDecrement && oldVal > 0 && newVal == oldVal - 1));
+      }
       allow update: if activeUser() && (
         isAdmin() ||
-        (resource != null && resource.data.ownerId == request.auth.uid) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sharesCount']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount'])
+        (
+          resource != null &&
+          resource.data.ownerId == request.auth.uid &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'ownerId', 'venueId', 'likesCount', 'commentsCount', 'sharesCount', 'viewsCount'
+          ])
+        ) ||
+        validCounterDelta('likesCount', true) ||
+        validCounterDelta('commentsCount', true) ||
+        validCounterDelta('sharesCount', false) ||
+        validCounterDelta('viewsCount', false)
       );
 
       match /likes/{userId} {
@@ -221,8 +248,22 @@ service cloud.firestore {
  
  match /properties/{propertyId} {
 
-      // الجميع يستطيع مشاهدة العقارات
-      allow read: if true;
+      // الجميع يستطيع مشاهدة العقارات المعتمدة فقط؛ غير المعتمدة للمالك أو الأدمن فقط
+      // السماح بقراءة مستند غير موجود في get يرجع exists == false بدل PERMISSION_DENIED
+      allow get: if resource == null ||
+        resource.data.get('status', '') == 'approved' ||
+        (isSignedIn() && (
+          resource.data.get('userId', '') == request.auth.uid ||
+          resource.data.get('publisherUid', '') == request.auth.uid ||
+          isAdmin()
+        ));
+
+      allow list: if resource.data.get('status', '') == 'approved' ||
+        (isSignedIn() && (
+          resource.data.get('userId', '') == request.auth.uid ||
+          resource.data.get('publisherUid', '') == request.auth.uid ||
+          isAdmin()
+        ));
 
       // أي مستخدم مسجل يستطيع إضافة عقار
       allow create: if activeUser() && request.resource.data.userId == request.auth.uid &&
@@ -385,14 +426,6 @@ match /officeRequests/{requestId} {
         allow delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
-    // ==================================================
-// مشاهدات المكاتب
-// ==================================================
-match /office_events/{eventId} {
-  allow read: if true;
-  allow create: if true;
-  allow update, delete: if false;
-}
 // ==================================================
 // متابعو المكاتب
 // ==================================================
@@ -563,7 +596,18 @@ match /office_subscriptions/{subscriptionId} {
   allow delete: if false;
 }
 match /office_events/{eventId} {
-  allow create: if isSignedIn();
+  function validOfficeEvent(d) {
+    return d.keys().hasAll(['officeId', 'type']) &&
+      d.keys().hasOnly(['officeId', 'type', 'userId', 'propertyId', 'createdAt']) &&
+      d.officeId is string && d.officeId.size() > 0 && d.officeId.size() <= 128 &&
+      !d.officeId.matches('(?s).*/.*') &&
+      d.type is string && d.type.size() > 0 && d.type.size() <= 64 &&
+      (!('userId' in d) || d.userId == null || d.userId == '' || d.userId == request.auth.uid) &&
+      (!('propertyId' in d) || d.propertyId == null ||
+        (d.propertyId is string && d.propertyId.size() <= 128)) &&
+      (!('createdAt' in d) || d.createdAt == null || d.createdAt is timestamp);
+  }
+  allow create: if isSignedIn() && validOfficeEvent(request.resource.data);
   allow read: if isSignedIn() && (isAdmin() ||
     get(/databases/$(database)/documents/offices/$(resource.data.officeId)).data.ownerId == request.auth.uid);
   allow update, delete: if isAdmin();
@@ -861,8 +905,152 @@ match /auth_rate_limits/{document=**} {
     // ==================================================
     match /notifications/{notificationId} {
 
-      // الإنشاء للمستخدمين المسجلين والأدمن
-      allow create: if isSignedIn() && request.resource.data.get('type', '') != 'booking' && !request.resource.data.keys().hasAny(['bookingId']) && !notificationId.matches('booking_.*');
+      function validDocId(val) {
+        return val is string &&
+          val.size() > 0 &&
+          val.size() <= 128 &&
+          !val.matches('(?s).*/.*');
+      }
+
+      function validChatCollapseCreate() {
+        let d = request.resource.data;
+        return 'userId' in d &&
+          validDocId(d.userId) &&
+          notificationId == 'chat_' + request.auth.uid + '_' + d.userId &&
+          d.get('type', '') == 'chat_message' &&
+          d.get('chatId', '') == request.auth.uid &&
+          d.get('target', 'user') == 'user' &&
+          !d.keys().hasAny(['bookingId']) &&
+          exists(/databases/$(database)/documents/users/$(d.userId)) &&
+          get(/databases/$(database)/documents/users/$(d.userId)).data.get('isAdmin', false) == true &&
+          (!('title' in d) || (d.title is string && d.title.size() <= 300)) &&
+          (!('message' in d) || (d.message is string && d.message.size() <= 5000)) &&
+          (!('deliveryType' in d) || (d.deliveryType is string && d.deliveryType.size() <= 32)) &&
+          (!('unreadCount' in d) || (d.unreadCount is int && d.unreadCount >= 0 && d.unreadCount <= 100000)) &&
+          (!('messageId' in d) || (d.messageId is string && d.messageId.size() <= 128)) &&
+          (!('readBy' in d) || (d.readBy is list && d.readBy.size() == 0)) &&
+          (!('createdAt' in d) || d.createdAt is timestamp) &&
+          (!('updatedAt' in d) || d.updatedAt is timestamp) &&
+          (!('pushTransport' in d) || (d.pushTransport is string && d.pushTransport.size() <= 32)) &&
+          (!('createdBy' in d) || d.createdBy == request.auth.uid) &&
+          (!('requestVersion' in d) || d.requestVersion is int) &&
+          (!('isRead' in d) || d.isRead is bool);
+      }
+
+      function validCommentNotificationCreate() {
+        let d = request.resource.data;
+        return d.get('type', '') == 'comment' &&
+          'userId' in d &&
+          validDocId(d.userId) &&
+          d.userId != request.auth.uid &&
+          'propertyId' in d &&
+          validDocId(d.propertyId) &&
+          'commentId' in d &&
+          validDocId(d.commentId) &&
+          (!('title' in d) || (d.title is string && d.title.size() <= 300)) &&
+          (!('message' in d) || (d.message is string && d.message.size() <= 5000)) &&
+          exists(/databases/$(database)/documents/properties/$(d.propertyId)) &&
+          (
+            get(/databases/$(database)/documents/properties/$(d.propertyId)).data.get('publisherUid', '') == d.userId ||
+            get(/databases/$(database)/documents/properties/$(d.propertyId)).data.get('userId', '') == d.userId
+          ) &&
+          exists(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)) &&
+          get(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)).data.get('userId', '') == request.auth.uid;
+      }
+
+      function validReplyNotificationCreate() {
+        let d = request.resource.data;
+        return d.get('type', '') == 'reply' &&
+          'userId' in d &&
+          validDocId(d.userId) &&
+          d.userId != request.auth.uid &&
+          'propertyId' in d &&
+          validDocId(d.propertyId) &&
+          'commentId' in d &&
+          validDocId(d.commentId) &&
+          'replyId' in d &&
+          validDocId(d.replyId) &&
+          (!('title' in d) || (d.title is string && d.title.size() <= 300)) &&
+          (!('message' in d) || (d.message is string && d.message.size() <= 5000)) &&
+          exists(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)) &&
+          get(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)).data.get('userId', '') == d.userId &&
+          exists(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)/replies/$(d.replyId)) &&
+          get(/databases/$(database)/documents/properties/$(d.propertyId)/comments/$(d.commentId)/replies/$(d.replyId)).data.get('userId', '') == request.auth.uid;
+      }
+
+      function validOfficeFollowerNotificationCreate() {
+        let d = request.resource.data;
+        return d.get('type', '') == 'property' &&
+          d.get('isOfficeFollowerNotification', false) == true &&
+          'userId' in d &&
+          validDocId(d.userId) &&
+          d.userId != request.auth.uid &&
+          'officeId' in d &&
+          validDocId(d.officeId) &&
+          'propertyId' in d &&
+          validDocId(d.propertyId) &&
+          (!('title' in d) || (d.title is string && d.title.size() <= 300)) &&
+          (!('message' in d) || (d.message is string && d.message.size() <= 5000)) &&
+          exists(/databases/$(database)/documents/offices/$(d.officeId)) &&
+          get(/databases/$(database)/documents/offices/$(d.officeId)).data.get('ownerId', '') == request.auth.uid &&
+          get(/databases/$(database)/documents/offices/$(d.officeId)).data.get('status', '') == 'active' &&
+          get(/databases/$(database)/documents/offices/$(d.officeId)).data.get('isVerified', false) == true &&
+          exists(/databases/$(database)/documents/properties/$(d.propertyId)) &&
+          get(/databases/$(database)/documents/properties/$(d.propertyId)).data.get('officeId', '') == d.officeId &&
+          exists(/databases/$(database)/documents/office_followers/$(d.officeId + '_' + d.userId)) &&
+          get(/databases/$(database)/documents/office_followers/$(d.officeId + '_' + d.userId)).data.get('isActive', false) == true;
+      }
+
+      function validChatCollapseUpdate() {
+        let d = request.resource.data;
+        let changed = d.diff(resource.data).affectedKeys();
+        return activeUser() &&
+          resource.data.userId is string &&
+          validDocId(resource.data.userId) &&
+          exists(/databases/$(database)/documents/users/$(resource.data.userId)) &&
+          get(/databases/$(database)/documents/users/$(resource.data.userId)).data.get('isAdmin', false) == true &&
+          notificationId == 'chat_' + request.auth.uid + '_' + resource.data.userId &&
+          resource.data.get('type', '') == 'chat_message' &&
+          d.get('type', '') == 'chat_message' &&
+          resource.data.get('chatId', '') == request.auth.uid &&
+          d.get('chatId', '') == request.auth.uid &&
+          d.userId == resource.data.userId &&
+          resource.data.get('target', 'user') == 'user' &&
+          d.get('target', 'user') == 'user' &&
+          !resource.data.keys().hasAny(['bookingId']) &&
+          !d.keys().hasAny(['bookingId']) &&
+          changed.hasOnly([
+            'title', 'message', 'target', 'deliveryType', 'unreadCount',
+            'messageId', 'readBy', 'createdAt', 'updatedAt',
+            'pushTransport', 'createdBy', 'requestVersion', 'isRead'
+          ]) &&
+          (!('title' in d) || (d.title is string && d.title.size() <= 300)) &&
+          (!('message' in d) || (d.message is string && d.message.size() <= 5000)) &&
+          (!('deliveryType' in d) || (d.deliveryType is string && d.deliveryType.size() <= 32)) &&
+          (!('unreadCount' in d) || (d.unreadCount is int && d.unreadCount >= 0 && d.unreadCount <= 100000)) &&
+          (!('messageId' in d) || (d.messageId is string && d.messageId.size() <= 128)) &&
+          (!('readBy' in d) || (d.readBy is list && d.readBy.size() <= 20)) &&
+          (!changed.hasAny(['readBy']) || (d.readBy is list && d.readBy.size() == 0)) &&
+          (!('createdAt' in d) || d.createdAt is timestamp) &&
+          (!('updatedAt' in d) || d.updatedAt is timestamp) &&
+          (!('pushTransport' in d) || (d.pushTransport is string && d.pushTransport.size() <= 32)) &&
+          (!changed.hasAny(['createdBy']) || d.createdBy == request.auth.uid) &&
+          (!('requestVersion' in d) || d.requestVersion is int) &&
+          (!('isRead' in d) || d.isRead is bool);
+      }
+
+      // الإنشاء للمستخدمين النشطين وفق المسارات الموثّقة فقط والأدمن (مع منع إشعارات الحجز)
+      allow create: if activeUser() &&
+        request.resource.data.get('type', '') != 'booking' &&
+        !request.resource.data.keys().hasAny(['bookingId']) &&
+        !notificationId.matches('booking_.*') &&
+        (
+          isAdmin() ||
+          validChatCollapseCreate() ||
+          validCommentNotificationCreate() ||
+          validReplyNotificationCreate() ||
+          validOfficeFollowerNotificationCreate()
+        );
 
       // القراءة للأدمن أو لصاحب الإشعار أو للتنبيهات العامة
 allow read: if isSignedIn() &&
@@ -871,14 +1059,16 @@ allow read: if isSignedIn() &&
   isAdmin()
 );
 
-      // التحديث لصاحب الإشعار أو الأدمن
-      allow update: if isSignedIn() &&
+      // التحديث لصاحب الإشعار أو الأدمن، أو تحديث إشعار المحادثة المدمج من المرسل النشط فقط
+      allow update: if (
+        isSignedIn() &&
         ((resource.data.get('type', '') != 'booking' && request.resource.data.get('type', '') != 'booking' && !request.resource.data.keys().hasAny(['bookingId'])) ||
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])) &&
         (
           resource.data.userId == request.auth.uid ||
           isAdmin()
-        );
+        )
+      ) || validChatCollapseUpdate();
 
       // الحذف لصاحب الإشعار أو الأدمن
 allow delete: if isSignedIn() &&
@@ -940,8 +1130,8 @@ match /payment_account_audit/{entry} {
 }
 match /settings/{document} {
 
-  // الجميع يستطيع قراءة الإعدادات
-  allow read: if true;
+  // الجميع يستطيع قراءة الإعدادات ما عدا booking_categories_audit (للأدمن فقط لحماية سجل التعديلات)
+  allow read: if document != 'booking_categories_audit' || isAdmin();
 
   // ==================================================
   // تحديث عداد العقارات
@@ -980,11 +1170,18 @@ match /settings/{document} {
 
     ||
 
-    // الأدمن يستطيع تحديث بقية إعدادات التطبيق
-    isAdmin();
+    // الأدمن يستطيع تحديث بقية إعدادات التطبيق (مع تقييد حقول booking_categories و booking_categories_public)
+    (
+      isAdmin() &&
+      ((document != 'booking_categories' && document != 'booking_categories_public') ||
+        request.resource.data.keys().hasOnly(['chalet', 'farm', 'hall', 'other', 'updatedAt']))
+    );
 
-  // إنشاء أو حذف مستندات settings للأدمن فقط
-  allow create, delete: if isAdmin();
+  // إنشاء أو حذف مستندات settings للأدمن فقط (مع تقييد حقول booking_categories و booking_categories_public)
+  allow create: if isAdmin() &&
+    ((document != 'booking_categories' && document != 'booking_categories_public') ||
+      request.resource.data.keys().hasOnly(['chalet', 'farm', 'hall', 'other', 'updatedAt']));
+  allow delete: if isAdmin();
 }
 
 // ==================================================
