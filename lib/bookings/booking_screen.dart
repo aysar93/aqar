@@ -1431,14 +1431,30 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
     if (widget.resolveCategoryDeposit != null) {
       resolved = await widget.resolveCategoryDeposit!(category);
     } else if (Firebase.apps.isNotEmpty) {
+      int? extractDeposit(Map<String, dynamic>? data) {
+        final rawCat = data?[category];
+        final catVal = rawCat is Map ? rawCat['deposit'] : rawCat;
+        return (catVal is num && catVal.toInt() > 0) ? catVal.toInt() : null;
+      }
+
       try {
-        final catDoc = await FirebaseFirestore.instance
-            .doc('settings/booking_categories')
+        final pubDoc = await FirebaseFirestore.instance
+            .doc('settings/booking_categories_public')
             .get();
-        final catVal = (catDoc.data()?[category] as Map?)?['deposit'];
-        if (catVal is num && catVal.toInt() > 0) {
-          resolved = catVal.toInt();
-        } else {
+        resolved = extractDeposit(pubDoc.data());
+      } catch (_) {}
+
+      if (resolved == null) {
+        try {
+          final legacyDoc = await FirebaseFirestore.instance
+              .doc('settings/booking_categories')
+              .get();
+          resolved = extractDeposit(legacyDoc.data());
+        } catch (_) {}
+      }
+
+      if (resolved == null) {
+        try {
           final payDoc = await FirebaseFirestore.instance
               .doc('settings/payment_configuration')
               .get();
@@ -1447,8 +1463,8 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
           if (payVal is num && payVal.toInt() > 0) {
             resolved = payVal.toInt();
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
     if (resolved != null && resolved > 0 && mounted) {
       setState(() => _resolvedCategoryDeposit = resolved);
@@ -1530,7 +1546,19 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
           end = DateTime.fromMillisecondsSinceEpoch(
               (pending['end'] as num).toInt());
         }
-        shiftId = pending['shiftId'];
+        shiftId = pending['shiftId']?.toString();
+        if (isShiftsPricing) {
+          final validShift =
+              availableShifts.any((s) => s['id']?.toString() == shiftId);
+          if (!validShift) {
+            shiftId = availableShifts.isNotEmpty
+                ? availableShifts.first['id'] as String?
+                : null;
+            start = null;
+            end = null;
+            submittedIntent = null;
+          }
+        }
         notes.text = pending['notes'] as String? ?? '';
         if (pending['guestName'] is String)
           guestName.text = pending['guestName'] as String;
@@ -1538,8 +1566,10 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
           guestPhone.text = pending['guestPhone'] as String;
         if (pending['guestCount'] is num)
           guestCount = (pending['guestCount'] as num).toInt();
-        step = 3;
-        accepted = true;
+        if (submittedIntent != null) {
+          step = 3;
+          accepted = true;
+        }
       }
       setState(() => intentReady = true);
     } catch (_) {
@@ -1614,18 +1644,21 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
       ? pricingV2!.enabledShifts
       : [
           for (final s in widget.venue['shifts'] as List? ?? [])
-            if (s is Map) Map<String, dynamic>.from(s)
+            if (s is Map && s['enabled'] != false) Map<String, dynamic>.from(s)
         ];
 
   int get baseTotal {
     final v = widget.venue;
     final v2 = pricingV2;
     if (v2 != null && shiftId != null) {
-      if (start != null && end != null) {
-        return v2.quote(shiftId!, start!, end!)['total'] as int;
+      final matched =
+          v2.enabledShifts.where((s) => s['id'] == shiftId).firstOrNull;
+      if (matched != null) {
+        if (start != null && end != null) {
+          return v2.quote(shiftId!, start!, end!)['total'] as int;
+        }
+        return matched['weekdayPrice'] as int;
       }
-      return v2.enabledShifts
-          .firstWhere((s) => s['id'] == shiftId)['weekdayPrice'] as int;
     }
     if (v['pricingMode'] == 'hourly' && start != null && end != null) {
       return ((end!.difference(start!).inMinutes / 60) *
@@ -1633,10 +1666,13 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
           .round();
     }
     if (v['pricingMode'] == 'shifts' && shiftId != null) {
-      return (v['shifts'] as List)
-          .firstWhere((s) => s['id'] == shiftId)['price'] as int;
+      final matched =
+          availableShifts.where((s) => s['id'] == shiftId).firstOrNull;
+      if (matched != null && matched['price'] is num) {
+        return (matched['price'] as num).toInt();
+      }
     }
-    return v['price'] as int;
+    return (v['price'] as num?)?.toInt() ?? 0;
   }
 
   void setShiftDate(DateTime date) {
@@ -2630,12 +2666,21 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                                         final endMinute = shift[
                                                                 'checkOutMinute'] ??
                                                             shift['endMinute'];
+                                                        final isOvernight =
+                                                            shift['endDayOffset'] ==
+                                                                    1 ||
+                                                                (startMinute
+                                                                        is int &&
+                                                                    endMinute
+                                                                        is int &&
+                                                                    endMinute <
+                                                                        startMinute);
                                                         final timeText =
                                                             (startMinute !=
                                                                         null &&
                                                                     endMinute !=
                                                                         null)
-                                                                ? '${bookingClock12(startMinute)} إلى ${bookingClock12(endMinute)}'
+                                                                ? '${bookingClock12(startMinute)} إلى ${bookingClock12(endMinute)}${isOvernight ? ' (اليوم التالي)' : ''}'
                                                                 : '';
                                                         return Row(
                                                           children: [
@@ -3806,10 +3851,47 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                                         ? Map<String, dynamic>.from(
                                             b['venueSnapshot'])
                                         : null);
+                                String? liveCheckInCode;
+                                int? liveCheckInExpiresAt;
+                                final nowMs =
+                                    DateTime.now().millisecondsSinceEpoch;
+                                final startMs = b['start'] is num
+                                    ? (b['start'] as num).toInt()
+                                    : null;
+                                final endMs = b['end'] is num
+                                    ? (b['end'] as num).toInt()
+                                    : null;
+                                final inCheckInWindow = customer &&
+                                    b['status'] == 'confirmed' &&
+                                    startMs != null &&
+                                    endMs != null &&
+                                    nowMs >= startMs - 10 * 60000 &&
+                                    nowMs < endMs;
+                                if (inCheckInWindow) {
+                                  try {
+                                    final issued = await widget.call(
+                                      'issueBookingCheckInCode',
+                                      {'bookingId': widget.bookingId},
+                                    );
+                                    if (issued['code'] is String) {
+                                      liveCheckInCode =
+                                          issued['code'] as String;
+                                    }
+                                    if (issued['expiresAt'] is num) {
+                                      liveCheckInExpiresAt =
+                                          (issued['expiresAt'] as num).toInt();
+                                    }
+                                  } catch (_) {
+                                    // Offline or outside check-in window: fall back to booking deep-link QR.
+                                  }
+                                }
+                                if (!context.mounted) return;
                                 await BookingReceiptService.shareReceipt(
                                   booking: b,
                                   bookingId: widget.bookingId,
                                   venue: vSnap,
+                                  secureCheckInCode: liveCheckInCode,
+                                  checkInExpiresAt: liveCheckInExpiresAt,
                                   context: context,
                                 );
                               } catch (e) {
@@ -4317,43 +4399,61 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   late final TextEditingController eveningPriceCtrl;
   late final String eveningId;
 
+  late bool nightActive;
+  late final TextEditingController nightInCtrl;
+  late final TextEditingController nightOutCtrl;
+  late final TextEditingController nightPriceCtrl;
+  late final String nightId;
+
   late bool fullDayActive;
   late final TextEditingController fullDayInCtrl;
   late final TextEditingController fullDayOutCtrl;
   late final TextEditingController fullDayPriceCtrl;
   late final String fullDayId;
 
+  final List<Map<String, dynamic>> _extraLegacyShifts = [];
+
   @override
   void initState() {
     super.initState();
-    final rawShifts = (widget.data['shifts'] as List? ?? []);
-    Map? findShift(String kw) {
-      for (final s in rawShifts) {
-        if (s is Map) {
-          final n = (s['name']?.toString() ?? '').toLowerCase();
-          final id = (s['id']?.toString() ?? '').toLowerCase();
-          if (n.contains(kw) || id.contains(kw)) {
-            return s;
-          }
-        }
+    final rawShifts = (widget.data['shifts'] as List? ?? [])
+        .whereType<Map>()
+        .map((s) => Map<String, dynamic>.from(s))
+        .where((s) => s['enabled'] != false)
+        .toList();
+
+    Map<String, dynamic>? mShift;
+    Map<String, dynamic>? eShift;
+    Map<String, dynamic>? nShift;
+    Map<String, dynamic>? fShift;
+
+    for (final s in rawShifts) {
+      final kind = BookingShiftVisual.resolve(s).kind;
+      switch (kind) {
+        case BookingShiftKind.morning:
+          mShift ??= s;
+          break;
+        case BookingShiftKind.evening:
+          eShift ??= s;
+          break;
+        case BookingShiftKind.night:
+          nShift ??= s;
+          break;
+        case BookingShiftKind.fullDay:
+          fShift ??= s;
+          break;
+        case BookingShiftKind.other:
+          _extraLegacyShifts.add(s);
+          break;
       }
-      return null;
     }
 
-    final mShift = findShift('صباح') ?? findShift('morning');
-    final eShift = findShift('مساء') ??
-        findShift('مسائ') ??
-        findShift('night') ??
-        findShift('evening');
-    final fShift =
-        findShift('كامل') ?? findShift('يوم') ?? findShift('fullday');
-
     final bool hasExisting = rawShifts.isNotEmpty;
+    final nowMicros = DateTime.now().microsecondsSinceEpoch;
 
     morningActive = mShift != null ||
         (!hasExisting && widget.data['pricingMode'] == 'shifts');
-    morningId = mShift?['id']?.toString() ??
-        'shift_morning_${DateTime.now().microsecondsSinceEpoch}';
+    morningId = mShift?['id']?.toString() ?? 'shift_morning_$nowMicros';
     morningInCtrl = TextEditingController(
         text: bookingTime12(mShift?['checkInMinute'] ?? 480));
     morningOutCtrl = TextEditingController(
@@ -4363,18 +4463,25 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
 
     eveningActive = eShift != null ||
         (!hasExisting && widget.data['pricingMode'] == 'shifts');
-    eveningId = eShift?['id']?.toString() ??
-        'shift_evening_${DateTime.now().microsecondsSinceEpoch}';
+    eveningId = eShift?['id']?.toString() ?? 'shift_evening_${nowMicros + 1}';
     eveningInCtrl = TextEditingController(
         text: bookingTime12(eShift?['checkInMinute'] ?? 900));
     eveningOutCtrl = TextEditingController(
-        text: bookingTime12(eShift?['checkOutMinute'] ?? 1380));
+        text: bookingTime12(eShift?['checkOutMinute'] ?? 1260));
     eveningPriceCtrl =
         TextEditingController(text: (eShift?['price'] ?? 150000).toString());
 
+    nightActive = nShift != null;
+    nightId = nShift?['id']?.toString() ?? 'shift_night_${nowMicros + 2}';
+    nightInCtrl = TextEditingController(
+        text: bookingTime12(nShift?['checkInMinute'] ?? 1320));
+    nightOutCtrl = TextEditingController(
+        text: bookingTime12(nShift?['checkOutMinute'] ?? 480));
+    nightPriceCtrl =
+        TextEditingController(text: (nShift?['price'] ?? 150000).toString());
+
     fullDayActive = fShift != null;
-    fullDayId = fShift?['id']?.toString() ??
-        'shift_fullday_${DateTime.now().microsecondsSinceEpoch}';
+    fullDayId = fShift?['id']?.toString() ?? 'shift_fullday_${nowMicros + 3}';
     fullDayInCtrl = TextEditingController(
         text: bookingTime12(fShift?['checkInMinute'] ?? 480));
     fullDayOutCtrl = TextEditingController(
@@ -4452,6 +4559,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
         if (morningActive)
           {
             'id': morningId,
+            'kind': 'morning',
             'name': 'الفترة الصباحية',
             'checkInMinute': bookingMinute(morningInCtrl.text) ?? 480,
             'checkOutMinute': bookingMinute(morningOutCtrl.text) ?? 840,
@@ -4460,19 +4568,31 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
         if (eveningActive)
           {
             'id': eveningId,
+            'kind': 'evening',
             'name': 'الفترة المسائية',
             'checkInMinute': bookingMinute(eveningInCtrl.text) ?? 900,
-            'checkOutMinute': bookingMinute(eveningOutCtrl.text) ?? 1380,
+            'checkOutMinute': bookingMinute(eveningOutCtrl.text) ?? 1260,
             'price': int.tryParse(eveningPriceCtrl.text) ?? 0,
+          },
+        if (nightActive)
+          {
+            'id': nightId,
+            'kind': 'night',
+            'name': 'الفترة الليلية',
+            'checkInMinute': bookingMinute(nightInCtrl.text) ?? 1320,
+            'checkOutMinute': bookingMinute(nightOutCtrl.text) ?? 480,
+            'price': int.tryParse(nightPriceCtrl.text) ?? 0,
           },
         if (fullDayActive)
           {
             'id': fullDayId,
+            'kind': 'full_day',
             'name': 'يوم كامل',
             'checkInMinute': bookingMinute(fullDayInCtrl.text) ?? 480,
             'checkOutMinute': bookingMinute(fullDayOutCtrl.text) ?? 1380,
             'price': int.tryParse(fullDayPriceCtrl.text) ?? 0,
           },
+        ..._extraLegacyShifts,
       ];
   late final amenities = Set<String>.from(
       widget.data['amenities'] is Iterable ? widget.data['amenities'] : []);
@@ -4498,6 +4618,155 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   String _uploadStatus = '';
   String? _uploadError;
   Future<void> Function()? _retryUploadTask;
+  final List<Map<String, dynamic>> _queuedMedia = [];
+
+  Future<void> _queueNewVenueMedia({required bool video}) async {
+    try {
+      if (widget.localMediaHooks != null) {
+        widget.localMediaHooks!.checkLocalOnly();
+        final picked = await widget.localMediaHooks!.pick(video);
+        if (picked == null || picked.isEmpty) return;
+        final bytes = video
+            ? picked
+            : await BookingMediaService.prepareImageUploadBytes(picked);
+        if (!mounted) return;
+        setState(() {
+          _queuedMedia.add({
+            'id': '${DateTime.now().microsecondsSinceEpoch}_${_queuedMedia.length}',
+            'video': video,
+            'bytes': bytes,
+            'status': 'queued',
+            'error': null,
+          });
+        });
+        return;
+      }
+
+      if (video) {
+        final file = await ImagePicker().pickVideo(source: ImageSource.gallery);
+        if (file == null) return;
+        if (await file.length() > 50 * 1024 * 1024) {
+          throw StateError('حجم الملف يتجاوز الحد المسموح به (50 ميغابايت)');
+        }
+        final bytes = await file.readAsBytes();
+        if (!mounted || bytes.isEmpty) return;
+        setState(() {
+          _queuedMedia.add({
+            'id': '${DateTime.now().microsecondsSinceEpoch}_${_queuedMedia.length}',
+            'video': true,
+            'bytes': bytes,
+            'status': 'queued',
+            'error': null,
+          });
+        });
+      } else {
+        final files = await ImagePicker().pickMultiImage(
+          maxWidth: 2000,
+          imageQuality: 90,
+        );
+        if (files.isEmpty) return;
+        for (final file in files) {
+          if (await file.length() > 10 * 1024 * 1024) {
+            throw StateError('حجم الصورة يتجاوز الحد المسموح به (10 ميغابايت)');
+          }
+          final raw = await file.readAsBytes();
+          final compressed = await BookingMediaService.prepareImageUploadBytes(
+            raw,
+            compress: (input) => FlutterImageCompress.compressWithList(
+              input,
+              format: CompressFormat.jpeg,
+              quality: 85,
+            ),
+          );
+          if (!mounted) return;
+          setState(() {
+            _queuedMedia.add({
+              'id': '${DateTime.now().microsecondsSinceEpoch}_${_queuedMedia.length}',
+              'video': false,
+              'bytes': compressed,
+              'status': 'queued',
+              'error': null,
+            });
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _uploadError = e
+              .toString()
+              .replaceAll('Exception: ', '')
+              .replaceAll('StateError: ', '');
+        });
+      }
+    }
+  }
+
+  Future<bool> _uploadQueuedMediaForVenue(String venueId) async {
+    if (_queuedMedia.isEmpty) return true;
+    var allSucceeded = true;
+    for (var i = 0; i < _queuedMedia.length; i++) {
+      final item = _queuedMedia[i];
+      if (item['status'] == 'done') continue;
+      final isVideo = item['video'] == true;
+      final bytes = item['bytes'] as Uint8List;
+      if (mounted) {
+        setState(() {
+          item['status'] = 'uploading';
+          item['error'] = null;
+          _uploadingMedia = true;
+          _uploadProgress = (i + 0.3) / _queuedMedia.length;
+          _uploadStatus = isVideo
+              ? 'جارٍ رفع الفيديو (${i + 1}/${_queuedMedia.length})...'
+              : 'جارٍ رفع الصورة (${i + 1}/${_queuedMedia.length})...';
+        });
+      }
+      try {
+        if (isVideo) {
+          await BookingMediaService.uploadVideo(
+            bytes,
+            venueId,
+            widget.call,
+          );
+        } else {
+          await BookingMediaService.uploadImage(
+            bytes,
+            widget.call,
+            venueId: venueId,
+          );
+        }
+        if (mounted) {
+          setState(() {
+            item['status'] = 'done';
+            item['error'] = null;
+          });
+        }
+      } catch (e) {
+        allSucceeded = false;
+        if (mounted) {
+          setState(() {
+            item['status'] = 'failed';
+            item['error'] = e
+                .toString()
+                .replaceAll('Exception: ', '')
+                .replaceAll('StateError: ', '');
+          });
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _uploadingMedia = false;
+        _uploadProgress = allSucceeded ? 1.0 : 0.0;
+        _uploadStatus = allSucceeded
+            ? 'تم رفع الوسائط بنجاح — الوسائط بانتظار موافقة الإدارة'
+            : 'فشل رفع بعض الملفات، يمكنك إعادة المحاولة.';
+        _uploadError = allSucceeded ? null : 'فشل رفع ملف واحد أو أكثر';
+        if (allSucceeded) _queuedMedia.clear();
+      });
+    }
+    return allSucceeded;
+  }
 
   Future<void> _startMediaUpload({required bool video}) async {
     Future<void> task() async {
@@ -4736,6 +5005,9 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
     eveningInCtrl.dispose();
     eveningOutCtrl.dispose();
     eveningPriceCtrl.dispose();
+    nightInCtrl.dispose();
+    nightOutCtrl.dispose();
+    nightPriceCtrl.dispose();
     fullDayInCtrl.dispose();
     fullDayOutCtrl.dispose();
     fullDayPriceCtrl.dispose();
@@ -4870,7 +5142,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   Widget _buildShiftCard({
     required BuildContext context,
     required String title,
-    required IconData icon,
+    required BookingShiftKind kind,
     required bool isActive,
     required ValueChanged<bool> onToggle,
     required TextEditingController inCtrl,
@@ -4881,11 +5153,14 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
   }) {
     final brightness = Theme.of(context).brightness;
     final isDark = brightness == Brightness.dark;
-    final visual = BookingShiftVisual.resolve(title);
+    final visual = BookingShiftVisual.specForKind(kind, label: title);
     final accentColor = visual.accentColor;
     final iconFg = visual.foreground(brightness);
     final iconBg = visual.background(brightness);
     final iconBorder = visual.border(brightness);
+    final inM = bookingMinute(inCtrl.text);
+    final outM = bookingMinute(outCtrl.text);
+    final isOvernight = inM != null && outM != null && outM < inM;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
@@ -4943,7 +5218,11 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                         ),
                       ),
                       Text(
-                        isActive ? 'مفعلة للحجز' : 'معطلة (غير متاحة للحجز)',
+                        isActive
+                            ? (isOvernight
+                                ? 'مفعلة للحجز (تمتد لليوم التالي)'
+                                : 'مفعلة للحجز')
+                            : 'معطلة (غير متاحة للحجز)',
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 11,
@@ -5245,7 +5524,11 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
 
               await bookingRun(tabContext, () async {
                 if (pricingMode == 'shifts') {
-                  if (!morningActive && !eveningActive && !fullDayActive) {
+                  if (!morningActive &&
+                      !eveningActive &&
+                      !nightActive &&
+                      !fullDayActive &&
+                      _extraLegacyShifts.isEmpty) {
                     throw StateError(
                         'يجب تفعيل فترة واحدة على الأقل في نظام الفترات اليومية');
                   }
@@ -5285,14 +5568,20 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                     checkShift('الفترة المسائية', eveningInCtrl,
                         eveningOutCtrl, eveningPriceCtrl);
                   }
+                  if (nightActive) {
+                    checkShift('الفترة الليلية', nightInCtrl, nightOutCtrl,
+                        nightPriceCtrl);
+                  }
                   if (fullDayActive) {
                     checkShift('اليوم الكامل', fullDayInCtrl, fullDayOutCtrl,
                         fullDayPriceCtrl);
                   }
                   if (morningActive && eveningActive) {
+                    final mIn = bookingMinute(morningInCtrl.text) ?? 480;
                     final mOut = bookingMinute(morningOutCtrl.text) ?? 840;
                     final eIn = bookingMinute(eveningInCtrl.text) ?? 900;
-                    if (mOut > eIn) {
+                    final eOut = bookingMinute(eveningOutCtrl.text) ?? 1260;
+                    if (mIn < mOut && eIn < eOut && mOut > eIn) {
                       throw StateError(
                           'يوجد تداخل بين وقت نهاية الفترة الصباحية وبداية الفترة المسائية');
                     }
@@ -5351,6 +5640,9 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 final savedId = res['id']?.toString().trim();
                 if (savedId != null && savedId.isNotEmpty && mounted) {
                   setState(() => _venueId = savedId);
+                }
+                if (_venueId != null && _queuedMedia.isNotEmpty) {
+                  await _uploadQueuedMediaForVenue(_venueId!);
                 }
                 if (context.mounted) {
                   if (wasNew && _venueId != null) {
@@ -5581,7 +5873,18 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                       ],
                       onChanged: busy
                           ? null
-                          : (v) => setState(() => pricingMode = v!)),
+                          : (v) => setState(() {
+                                pricingMode = v!;
+                                if (pricingMode == 'shifts' &&
+                                    !morningActive &&
+                                    !eveningActive &&
+                                    !nightActive &&
+                                    !fullDayActive &&
+                                    _extraLegacyShifts.isEmpty) {
+                                  morningActive = true;
+                                  eveningActive = true;
+                                }
+                              })),
                   if (pricingMode == 'fixed') editorField('price'),
                   if (pricingMode == 'hourly') editorField('hourlyPrice'),
                   if (pricingMode == 'shifts') ...[
@@ -5620,7 +5923,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                     _buildShiftCard(
                       context: context,
                       title: 'الفترة الصباحية',
-                      icon: Icons.wb_sunny_rounded,
+                      kind: BookingShiftKind.morning,
                       isActive: morningActive,
                       onToggle: (v) => setState(() => morningActive = v),
                       inCtrl: morningInCtrl,
@@ -5632,7 +5935,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                     _buildShiftCard(
                       context: context,
                       title: 'الفترة المسائية',
-                      icon: Icons.nights_stay_rounded,
+                      kind: BookingShiftKind.evening,
                       isActive: eveningActive,
                       onToggle: (v) => setState(() => eveningActive = v),
                       inCtrl: eveningInCtrl,
@@ -5643,8 +5946,20 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                     ),
                     _buildShiftCard(
                       context: context,
+                      title: 'الفترة الليلية',
+                      kind: BookingShiftKind.night,
+                      isActive: nightActive,
+                      onToggle: (v) => setState(() => nightActive = v),
+                      inCtrl: nightInCtrl,
+                      outCtrl: nightOutCtrl,
+                      priceCtrl: nightPriceCtrl,
+                      onPickIn: () => _pickShiftTime(context, nightInCtrl),
+                      onPickOut: () => _pickShiftTime(context, nightOutCtrl),
+                    ),
+                    _buildShiftCard(
+                      context: context,
                       title: 'اليوم الكامل',
-                      icon: Icons.timelapse_rounded,
+                      kind: BookingShiftKind.fullDay,
                       isActive: fullDayActive,
                       onToggle: (v) => setState(() => fullDayActive = v),
                       inCtrl: fullDayInCtrl,
@@ -5882,27 +6197,47 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                               in snapshot.data?.docs ??
                                                   <QueryDocumentSnapshot<
                                                       Map<String, dynamic>>>[])
-                                            if ([2, 3].contains(doc
-                                                    .data()['schemaVersion']) &&
-                                                [
-                                                  'uploading',
-                                                  'pending',
-                                                  'delete_pending'
-                                                ].contains(
-                                                    doc.data()['status']))
+                                            if ([
+                                              'uploading',
+                                              'pending',
+                                              'under_review',
+                                              'review',
+                                              'مراجعة الادارة',
+                                              'مراجعة الإدارة',
+                                              'rejected',
+                                              'delete_pending',
+                                            ].contains(
+                                                doc.data()['status']))
                                               Card(
                                                   child: Column(children: [
                                                 ListTile(
-                                                    title: Text(const {
-                                                          'uploading':
-                                                              'لم يكتمل الرفع',
-                                                          'pending':
-                                                              'بانتظار مراجعة الإدارة',
-                                                          'delete_pending':
-                                                              'قيد الحذف'
-                                                        }[doc.data()[
-                                                            'status']] ??
-                                                        ''),
+                                                    title: Text(() {
+                                                      final st = (doc.data()['status'] ?? '').toString();
+                                                      final dec = (doc.data()['reviewDecision'] ?? '').toString();
+                                                      if (st == 'rejected' || dec == 'rejected') {
+                                                        return 'تم رفض الوسائط';
+                                                      }
+                                                      if (st == 'uploading') {
+                                                        return 'فشل رفع الملف، يمكنك إعادة المحاولة';
+                                                      }
+                                                      if (st == 'delete_pending') {
+                                                        return 'قيد الحذف';
+                                                      }
+                                                      return 'الوسائط بانتظار موافقة الإدارة';
+                                                    }()),
+                                                    subtitle: (doc.data()['rejectionReason'] ?? '')
+                                                            .toString()
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? Text(
+                                                            'السبب: ${doc.data()['rejectionReason']}',
+                                                            style: const TextStyle(
+                                                              color: Color(0xFFB91C1C),
+                                                              fontFamily: 'Cairo',
+                                                              fontSize: 12,
+                                                            ),
+                                                          )
+                                                        : null,
                                                     trailing: doc.data()[
                                                                 'status'] ==
                                                             'delete_pending'
@@ -5926,15 +6261,21 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                                                                                 doc.data()['path']
                                                                           });
                                                                     }))),
-                                                if (doc.data()['status'] ==
-                                                    'pending')
+                                                if ([
+                                                  'pending',
+                                                  'under_review',
+                                                  'review',
+                                                  'مراجعة الادارة',
+                                                  'مراجعة الإدارة',
+                                                ].contains(doc.data()['status']) &&
+                                                    doc.data()['path'] is String)
                                                   BookingMediaGallery(paths: [
                                                     doc.data()['path'] as String
                                                   ]),
                                               ])),
                                         ])),
                               )),
-                    if (widget.ownerMode && _venueId == null)
+                    if (widget.ownerMode && _venueId == null) ...[
                       Container(
                         margin: const EdgeInsets.symmetric(vertical: 8),
                         padding: const EdgeInsets.all(12),
@@ -5959,6 +6300,99 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                           ],
                         ),
                       ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.add_photo_alternate_outlined),
+                            label: const Text('إضافة صور قبل الحفظ (10 MB)',
+                                style: TextStyle(fontFamily: 'Cairo')),
+                            onPressed: (busy || _uploadingMedia)
+                                ? null
+                                : () => _queueNewVenueMedia(video: false),
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.video_call_outlined),
+                            label: const Text('إضافة فيديو قبل الحفظ (50 MB)',
+                                style: TextStyle(fontFamily: 'Cairo')),
+                            onPressed: (busy || _uploadingMedia)
+                                ? null
+                                : () => _queueNewVenueMedia(video: true),
+                          ),
+                        ],
+                      ),
+                      if (_queuedMedia.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'وسائط جاهزة للإرسال مع المكان (${_queuedMedia.length}) — ستُرفع تلقائياً عند حفظ المكان وتظهر للإدارة للمراجعة:',
+                          style: const TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        for (var i = 0; i < _queuedMedia.length; i++)
+                          Card(
+                            child: ListTile(
+                              leading: _queuedMedia[i]['video'] == true
+                                  ? const Icon(Icons.videocam_rounded,
+                                      color: bookingGold, size: 36)
+                                  : ClipRRect(
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: Image.memory(
+                                        _queuedMedia[i]['bytes'] as Uint8List,
+                                        width: 44,
+                                        height: 44,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                              title: Text(
+                                _queuedMedia[i]['video'] == true
+                                    ? 'فيديو #${i + 1}'
+                                    : (i == 0
+                                        ? 'صورة #${i + 1} (الصورة الرئيسية)'
+                                        : 'صورة #${i + 1}'),
+                                style: const TextStyle(
+                                    fontFamily: 'Cairo', fontSize: 13),
+                              ),
+                              subtitle: Text(
+                                _queuedMedia[i]['status'] == 'failed'
+                                    ? 'فشل الرفع: ${_queuedMedia[i]['error'] ?? ''}'
+                                    : 'جاهز للرفع مع طلب إضافة المكان',
+                                style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 11.5,
+                                  color: _queuedMedia[i]['status'] == 'failed'
+                                      ? const Color(0xFFB91C1C)
+                                      : null,
+                                ),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_queuedMedia[i]['video'] != true && i > 0)
+                                    IconButton(
+                                      tooltip: 'تعيين كصورة رئيسية',
+                                      icon: const Icon(Icons.star_border_rounded),
+                                      onPressed: () => setState(() {
+                                        final item = _queuedMedia.removeAt(i);
+                                        _queuedMedia.insert(0, item);
+                                      }),
+                                    ),
+                                  IconButton(
+                                    tooltip: 'حذف قبل الإرسال',
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => setState(
+                                        () => _queuedMedia.removeAt(i)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
                     if (widget.ownerMode && _venueId != null) ...[
                       Wrap(children: [
                         for (final video in [false, true])
@@ -5975,7 +6409,7 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                     ],
                     if (widget.ownerMode &&
                         _venueId != null &&
-                        ['pending', 'rejected'].contains(
+                        ['pending', 'rejected', 'needs_revision'].contains(
                             widget.data['verificationStatus'] ?? 'pending'))
                       FilledButton(
                           onPressed: busy
@@ -6080,6 +6514,29 @@ class _BookingSettingsScreenState extends State<BookingSettingsScreen> {
               {};
       if (!mounted) return;
       hold.text = '${data['holdMinutes'] ?? 120}';
+      if (widget.loadSettings == null) {
+        try {
+          final pubDoc = await FirebaseFirestore.instance
+              .doc('settings/booking_categories_public')
+              .get(const GetOptions(source: Source.server));
+          final catsDoc = pubDoc.exists
+              ? pubDoc
+              : await FirebaseFirestore.instance
+                  .doc('settings/booking_categories')
+                  .get(const GetOptions(source: Source.server));
+          final cats = catsDoc.data() ?? {};
+          int readDep(String key, int fallback) {
+            final v = cats[key];
+            if (v is Map && v['deposit'] is num) return (v['deposit'] as num).toInt();
+            if (v is num) return v.toInt();
+            return fallback;
+          }
+          chaletDeposit.text = '${readDep('chalet', 50000)}';
+          farmDeposit.text = '${readDep('farm', 50000)}';
+          hallDeposit.text = '${readDep('hall', 100000)}';
+          otherDeposit.text = '${readDep('other', 50000)}';
+        } catch (_) {}
+      }
       setState(() {
         loaded = true;
         error = null;
@@ -6116,16 +6573,32 @@ class _BookingSettingsScreenState extends State<BookingSettingsScreen> {
       } else {
         await FirebaseFirestore.instance
             .doc('settings/bookings')
-            .set({'holdMinutes': minutes});
+            .set({'holdMinutes': minutes}, SetOptions(merge: true));
+        final publicCategories = {
+          'chalet': {
+            'name': 'شاليه',
+            'deposit': int.tryParse(chaletDeposit.text) ?? 50000,
+          },
+          'farm': {
+            'name': 'مزرعة',
+            'deposit': int.tryParse(farmDeposit.text) ?? 50000,
+          },
+          'hall': {
+            'name': 'قاعة',
+            'deposit': int.tryParse(hallDeposit.text) ?? 100000,
+          },
+          'other': {
+            'name': 'أخرى',
+            'deposit': int.tryParse(otherDeposit.text) ?? 50000,
+          },
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        await FirebaseFirestore.instance
+            .doc('settings/booking_categories_public')
+            .set(publicCategories);
         await FirebaseFirestore.instance
             .doc('settings/booking_categories')
-            .set({
-          'chalet': int.tryParse(chaletDeposit.text) ?? 50000,
-          'farm': int.tryParse(farmDeposit.text) ?? 50000,
-          'hall': int.tryParse(hallDeposit.text) ?? 100000,
-          'other': int.tryParse(otherDeposit.text) ?? 50000,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+            .set(publicCategories);
       }
       if (mounted)
         ScaffoldMessenger.of(context)

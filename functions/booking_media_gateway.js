@@ -5,13 +5,18 @@ const {getFirestore} = require('firebase-admin/firestore');
 const {bookingStorageBucket} = require('./booking_storage_bucket');
 const {createHash} = require('node:crypto');
 const CHUNK = 4 * 1024 * 1024;
-async function identity(req) {
-  const header = req.get('authorization');
+async function resolveIdentity(header, {verifyIdToken, getUserDoc}) {
   if (!header) return null;
-  const token = await getAuth().verifyIdToken(header.replace(/^(Bearer|Firebase) /, ''), true);
-  const user = (await getFirestore().doc(`users/${token.uid}`).get()).data();
+  const token = await verifyIdToken(header.replace(/^(Bearer|Firebase) /, ''), true);
+  const user = await getUserDoc(token.uid);
   if (!user || user.isBlocked || token.firebase?.sign_in_provider === 'anonymous') throw Error('denied');
   return {...user, uid: token.uid};
+}
+async function identity(req) {
+  return resolveIdentity(req.get('authorization'), {
+    verifyIdToken: (raw, checkRevoked) => getAuth().verifyIdToken(raw, checkRevoked),
+    getUserDoc: async (uid) => (await getFirestore().doc(`users/${uid}`).get()).data(),
+  });
 }
 async function context(id, legacyPath) {
   if (legacyPath !== undefined) {
@@ -35,8 +40,10 @@ async function context(id, legacyPath) {
   ]);
   return {m, owner:owner.data(), venue:venue.data()};
 }
+const PENDING_REVIEW_STATUSES = ['pending', 'under_review', 'review', 'مراجعة الادارة', 'مراجعة الإدارة'];
 function canRead({m, owner, venue}, u) {
-  if (!['pending','approved'].includes(m.status)) return false;
+  if (!['approved', ...PENDING_REVIEW_STATUSES].includes(m.status)) return false;
+  if (u?.isBlocked === true) return false;
   const owns = m.kind === 'banner' ? u?.uid === m.ownerUid : venue?.ownerId === m.ownerUid && u?.uid === m.ownerUid;
   if (u?.isAdmin === true || owns) return true;
   return m.status === 'approved' && owner && !owner.isBlocked &&
@@ -86,4 +93,4 @@ exports.uploadBookingVideoChunk = onRequest({cors:true, timeoutSeconds:120, memo
     res.json({ok:true,index});
   } catch(e) {console.warn('booking_video_chunk_failed',{code:e.code || 'authorization'});res.status(e.message==='denied' || String(e.code).startsWith('auth/') ? 403 : 500).end();}
 });
-exports._policy = {canRead,canUpload,CHUNK};
+exports._policy = {canRead,canUpload,resolveIdentity,CHUNK};

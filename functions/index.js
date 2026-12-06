@@ -344,3 +344,6 @@ exports.uploadBookingVideoChunk = gateway.uploadBookingVideoChunk;
 
 const propertyReelsSync = require('./property_reels_sync');
 exports.syncPropertyReels = propertyReelsSync.syncPropertyReels;
+
+const aqarPushDelivery = require('./aqar_push_delivery');
+exports.deliverAqarPushNotification = aqarPushDelivery.deliverAqarPushNotification;

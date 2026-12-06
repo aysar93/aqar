@@ -87,6 +87,7 @@ async function actor(request, tx) {
   return {...user, uid: request.auth.uid};
 }
 function person(u) { return {name: text(u.name || u.displayName || u.userName, 200), phone: text(u.phone || u.phoneNumber, 50)}; }
+function displayNameOf(u, fallback = 'مستخدم') { const n = String(u?.name || u?.displayName || u?.userName || '').trim().slice(0, 200); return n || fallback; }
 exports.setBookingVenueStaff = onCall(async r=>{
   const venueId=id(r.data.venueId), userId=id(r.data.userId), scopes=r.data.scopes;
   if(!Array.isArray(scopes) || scopes.some(s=>!['calendar','bookings','checkin'].includes(s)) || new Set(scopes).size!==scopes.length) fail('صلاحيات غير صالحة');
@@ -245,7 +246,7 @@ exports.submitBookingOwnershipProof = onCall(async r=>{
   if(!['image/jpeg','image/png','application/pdf'].includes(meta.contentType) || Number(meta.size)<=0 || Number(meta.size)>10*1024*1024) fail('ملف غير صالح');
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), v=(await tx.get(db.doc(`booking_venues/${venueId}`))).data();
-    if(!v || v.ownerId!==u.uid || !['pending','rejected'].includes(v.verificationStatus)) fail('طلب غير صالح');
+    if(!v || v.ownerId!==u.uid || !['pending','rejected','needs_revision'].includes(v.verificationStatus || 'pending')) fail('طلب غير صالح');
     tx.set(db.doc(`booking_ownership_proofs/${venueId}`),{venueId,ownerId:u.uid,path,status:'pending',updatedAt:FieldValue.serverTimestamp()});
     tx.update(db.doc(`booking_venues/${venueId}`),{verificationStatus:'pending'});
   }); return {ok:true};
@@ -264,16 +265,61 @@ exports.submitBookingMedia = onCall(async r=>{
     tx.create(ref,{venueId,ownerId:u.uid,path,type:meta.contentType,status:'pending',createdAt:FieldValue.serverTimestamp()});
   }); return {ok:true};
 });
+const {
+  PENDING_REVIEW_STATUSES,
+  isCanonicalVenueMediaPath,
+  verifyPendingVenueMediaInStorage,
+  selectApprovableVenueMedia,
+} = require('./booking_media_approval_guard');
+
 exports.reviewBookingMedia = onCall(async r=>{
   const ref=db.doc(`booking_media_reviews/${id(r.data.mediaId)}`);
+  const rawReason = typeof r.data?.reason === 'string' ? r.data.reason.trim().slice(0, 1000) : '';
+  const approved = r.data.approved===true;
+  let verifiedPath = null;
+  if (approved) {
+    const pre = (await ref.get()).data();
+    const preOwner = pre?.ownerUid || pre?.ownerId;
+    if (!pre || !isCanonicalVenueMediaPath(pre, ref.id, pre.venueId, preOwner)) {
+      fail('مسار الملف غير صالح');
+    }
+    const [fileExists] = await bookingStorageBucket().file(pre.path).exists();
+    if (!fileExists) fail('ملف الوسائط غير موجود في التخزين');
+    verifiedPath = pre.path;
+  }
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), m=(await tx.get(ref)).data();
-    if(u.isAdmin!==true || !m || m.status!=='pending' || m.ownerId===u.uid) fail('مراجعة إدارية مستقلة مطلوبة');
+    if(u.isAdmin!==true || !m || !PENDING_REVIEW_STATUSES.includes(m.status) || m.ownerId===u.uid) fail('مراجعة إدارية مستقلة مطلوبة');
+    if (approved && m.path !== verifiedPath) fail('مسار الملف تغير أثناء المراجعة');
     const venueRef=db.doc(`booking_venues/${m.venueId}`), v=(await tx.get(venueRef)).data();
-    if(!v || v.ownerId!==m.ownerId || (v.mediaPaths || []).length>=20) fail('تغير المالك أو تجاوز حد 20 ملفًا');
-    tx.update(ref,{status:r.data.approved===true?'approved':'rejected',reviewedBy:u.uid,reviewedAt:FieldValue.serverTimestamp()});
-    if(r.data.approved===true) tx.update(venueRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
-    tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewMedia',after:{path:m.path,approved:r.data.approved===true},createdAt:FieldValue.serverTimestamp()});
+    if(!v || v.ownerId!==m.ownerId || ((v.mediaPaths || []).length>=20 && approved)) fail('تغير المالك أو تجاوز حد 20 ملفًا');
+    tx.update(ref,{
+      status:approved?'approved':'rejected',
+      reviewDecision:approved?'approved':'rejected',
+      rejectionReason:approved?FieldValue.delete():(rawReason || 'لم تستوفِ الوسائط شروط النشر'),
+      reviewedBy:u.uid,
+      reviewedAt:FieldValue.serverTimestamp(),
+    });
+    if(approved) tx.update(venueRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
+    tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewMedia',after:{path:m.path,approved,reason:rawReason || null},createdAt:FieldValue.serverTimestamp()});
+    if(m.ownerId) {
+      const venueTitle = v?.name ? ` (${v.name})` : '';
+      tx.create(db.collection('notifications').doc(),{
+        userId:m.ownerId,
+        type:'booking_media_review',
+        target:'user',
+        deliveryType:'external',
+        venueId:m.venueId,
+        mediaId:ref.id,
+        title:approved?'تمت الموافقة على وسائط مكانك':'تم رفض وسائط مكانك',
+        message:approved
+          ? `تمت الموافقة على الوسائط الجديدة لمكانك${venueTitle} وأصبحت منشورة.`
+          : `تم رفض الوسائط الجديدة لمكانك${venueTitle}${rawReason ? `: ${rawReason}` : '.'}`,
+        isRead:false,
+        readBy:[],
+        createdAt:FieldValue.serverTimestamp(),
+      });
+    }
   }); return {ok:true};
 });
 exports.reviewBookingOwnershipProof = onCall(async r=>{
@@ -297,6 +343,28 @@ exports.approveBookingVenue = onCall(async r => {
     : (shouldPublish ? 'اعتماد إداري وتفعيل نشر المكان' : 'اعتماد إداري للمكان دون نشر فوري');
   const venueRef = db.doc(`booking_venues/${venueId}`);
   const proofRef = db.doc(`booking_ownership_proofs/${venueId}`);
+  const shouldApprovePendingMedia = r.data.approvePendingMedia !== false;
+
+  // Verify actual Storage object existence OUTSIDE the Firestore transaction
+  // (Firestore transactions cannot perform Storage I/O). Inside the transaction
+  // below, we re-read the docs and only approve items whose path matches this
+  // pre-verified Storage map and still satisfies canonical/owner/status rules.
+  let verifiedStoragePaths = new Map();
+  if (shouldApprovePendingMedia) {
+    const preVenue = (await venueRef.get()).data();
+    if (preVenue && preVenue.ownerId) {
+      const preMediaSnap = await db.collection('booking_media_reviews').where('venueId', '==', venueId).get();
+      verifiedStoragePaths = await verifyPendingVenueMediaInStorage({
+        docs: preMediaSnap.docs,
+        venueId,
+        ownerId: preVenue.ownerId,
+        fileExistsFn: async (storagePath) => {
+          const [exists] = await bookingStorageBucket().file(storagePath).exists();
+          return exists === true;
+        },
+      });
+    }
+  }
 
   await db.runTransaction(async tx => {
     const u = await actor(r, tx);
@@ -330,7 +398,33 @@ exports.approveBookingVenue = onCall(async r => {
       reviewedAt: v.reviewedAt || null,
     };
 
-    tx.update(venueRef, {
+    const pendingMediaSnap = shouldApprovePendingMedia
+      ? await tx.get(db.collection('booking_media_reviews').where('venueId', '==', venueId))
+      : null;
+    const { approvedDocIds, approvedMediaPaths } = pendingMediaSnap
+      ? selectApprovableVenueMedia({
+          docs: pendingMediaSnap.docs,
+          venueId,
+          ownerId: v.ownerId,
+          existingMediaPaths: v.mediaPaths,
+          verifiedStoragePaths,
+          maxFiles: 20,
+        })
+      : { approvedDocIds: [], approvedMediaPaths: [] };
+    if (pendingMediaSnap && approvedDocIds.length > 0) {
+      const approvedSet = new Set(approvedDocIds);
+      for (const mDoc of pendingMediaSnap.docs) {
+        if (!approvedSet.has(mDoc.id)) continue;
+        tx.update(mDoc.ref, {
+          status: 'approved',
+          reviewDecision: 'approved',
+          reviewedBy: u.uid,
+          reviewedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    const venueUpdate = {
       verificationStatus: 'verified',
       active: shouldPublish,
       reviewedBy: u.uid,
@@ -339,7 +433,29 @@ exports.approveBookingVenue = onCall(async r => {
       verifiedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       bookingRevision: FieldValue.increment(1),
-    });
+    };
+    if (approvedMediaPaths.length > 0) {
+      venueUpdate.mediaPaths = FieldValue.arrayUnion(...approvedMediaPaths);
+    }
+    tx.update(venueRef, venueUpdate);
+
+    if (v.ownerId) {
+      const venueTitle = v.name ? ` (${v.name})` : '';
+      tx.create(db.collection('notifications').doc(), {
+        userId: v.ownerId,
+        type: 'booking_venue_approved',
+        target: 'user',
+        deliveryType: 'external',
+        venueId,
+        title: 'تمت الموافقة على مكانك',
+        message: approvedMediaPaths.length > 0
+          ? `تم اعتماد مكانك${venueTitle} ونشر ${approvedMediaPaths.length} من الوسائط المرفقة.`
+          : `تم اعتماد مكانك${venueTitle} بنجاح.`,
+        isRead: false,
+        readBy: [],
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     tx.create(db.collection('booking_venue_audit').doc(), {
       venueId,
@@ -673,7 +789,7 @@ exports.addBookingAdminNote = onCall(async r => {
       id: noteId,
       bookingId,
       adminUid: u.uid,
-      adminName: person(u).name,
+      adminName: displayNameOf(u, 'الإدارة'),
       note: noteText,
       createdAt: Date.now(),
     };
@@ -733,7 +849,7 @@ exports.migrateLegacyBookingAdminNotes = onCall(async r => {
       const textVal = typeof n.note === 'string' ? n.note : '';
       const createdVal = Number.isSafeInteger(n.createdAt) ? n.createdAt : Date.now();
       const adminUidVal = typeof n.adminUid === 'string' ? n.adminUid : u.uid;
-      const adminNameVal = typeof n.adminName === 'string' ? n.adminName : (person(u).name || 'المشرف');
+      const adminNameVal = typeof n.adminName === 'string' ? n.adminName : displayNameOf(u, 'المشرف');
 
       const hashId = createHash('sha256')
         .update(`${bId}_${textVal}_${createdVal}`)
@@ -875,8 +991,11 @@ exports.saveBookingVenue = onCall(async r => {
       ? initialDeposit
       : (previous?.deposit ?? (requestedDeposit !== undefined ? initialDeposit : 50000));
     if (!money(basePrice, effectiveDeposit)) fail('سعر أو عربون غير صالح');
+    const clearLegacyDraft = !(d.pricing && typeof d.pricing === 'object' && d.pricing.version === 2)
+      ? { pricing: FieldValue.delete(), pricingDraft: FieldValue.delete() }
+      : {};
     tx.set(ref, {ownerId, ownerName: ownerDetails.name, name: text(d.name,200), location: text(d.location,500), category:d.category,
-      ...pricing, ...geo, ...policy(()=>discovery.metadata(d, previous)), ...(!previous && currentActor.isAdmin!==true?{verificationStatus:'pending'}:{}), commissionBps, cancellationPolicy:cancellation, price:basePrice, deposit:effectiveDeposit, terms:text(d.terms,5000), active:d.active === true, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
+      ...clearLegacyDraft, ...pricing, ...geo, ...policy(()=>discovery.metadata(d, previous)), ...(!previous && currentActor.isAdmin!==true?{verificationStatus:'pending'}:{}), commissionBps, cancellationPolicy:cancellation, price:basePrice, deposit:effectiveDeposit, terms:text(d.terms,5000), active:d.active === true, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:ref.id,actorUid:u.uid,before:previous || null,after:{...pricing,cancellationPolicy:cancellation,price:basePrice,deposit:effectiveDeposit,terms:d.terms,active:d.active === true},createdAt:FieldValue.serverTimestamp()});
   });
   return {id:ref.id};
@@ -902,12 +1021,20 @@ exports.requestBooking = onCall(async r => {
     if (!venue?.cancellationPolicy) fail('يجب على الإدارة تهيئة سياسة الإلغاء للمكان');
     let categoryDeposit = null;
     try {
-      const catDoc = await tx.get(db.doc('settings/booking_categories'));
-      if (catDoc.exists) {
-        const catData = catDoc.data();
+      const readCatDeposit = (catData) => {
         const conf = catData && catData[venue.category];
-        if (conf && Number.isSafeInteger(conf.deposit) && conf.deposit > 0) {
-          categoryDeposit = conf.deposit;
+        if (conf && Number.isSafeInteger(conf.deposit) && conf.deposit > 0) return conf.deposit;
+        if (Number.isSafeInteger(conf) && conf > 0) return conf;
+        return null;
+      };
+      const pubCatDoc = await tx.get(db.doc('settings/booking_categories_public'));
+      if (pubCatDoc.exists) {
+        categoryDeposit = readCatDeposit(pubCatDoc.data());
+      }
+      if (!categoryDeposit) {
+        const catDoc = await tx.get(db.doc('settings/booking_categories'));
+        if (catDoc.exists) {
+          categoryDeposit = readCatDeposit(catDoc.data());
         }
       }
       if (!categoryDeposit) {
@@ -1075,7 +1202,7 @@ exports.reportBookingVenue = onCall(async r => {
     venueName: v.name || 'شاليه',
     ownerId: v.ownerId,
     userId: u.uid,
-    userName: person(u).name,
+    userName: displayNameOf(u),
     reason,
     details,
     status: 'open',
@@ -1119,7 +1246,7 @@ exports.reportBooking = onCall(async r => {
     ownerId: b.ownerId,
     customerId: b.customerId,
     userId: u.uid,
-    userName: person(u).name,
+    userName: displayNameOf(u),
     reason,
     details,
     status: 'open',
@@ -1244,7 +1371,7 @@ exports.openBookingSupportTicket = onCall(async r => {
     const otherPartyId = u.uid === b.customerId ? b.ownerId : b.customerId;
     const initialMsg = {
       senderUid: u.uid,
-      senderName: person(u).name,
+      senderName: displayNameOf(u, u.isAdmin === true ? 'الإدارة' : 'مستخدم'),
       senderRole: role,
       text: message,
       createdAt: Date.now()
@@ -1258,7 +1385,7 @@ exports.openBookingSupportTicket = onCall(async r => {
       customerId: b.customerId,
       ownerId: b.ownerId,
       userId: u.uid,
-      userName: person(u).name,
+      userName: displayNameOf(u),
       openedByRole: role,
       otherPartyId,
       type: disputeType,
@@ -1295,7 +1422,7 @@ exports.addBookingSupportMessage = onCall(async r => {
     const role = isAdmin ? 'admin' : (isCustomer ? 'customer' : (isOwner ? 'owner' : 'user'));
     const newMsg = {
       senderUid: u.uid,
-      senderName: person(u).name,
+      senderName: displayNameOf(u, u.isAdmin === true ? 'الإدارة' : 'مستخدم'),
       senderRole: role,
       text: msgText,
       createdAt: Date.now()
@@ -1333,7 +1460,7 @@ exports.addBookingSupportMessage = onCall(async r => {
         target: 'user',
         userId: targetUid,
         title: 'رد جديد على تذكرة الحجز',
-        message: `${person(u).name}: ${msgText.slice(0, 60)}`,
+        message: `${displayNameOf(u, isAdmin ? 'الإدارة' : 'مستخدم')}: ${msgText.slice(0, 60)}`,
         deliveryType: 'external',
         readBy: [],
         createdAt: FieldValue.serverTimestamp()
@@ -1346,12 +1473,19 @@ exports.addBookingSupportMessage = onCall(async r => {
 exports.attachBookingDisputeEvidence = onCall(async r => {
   const ticketId = id(r.data.ticketId);
   const ref = db.doc(`booking_support/${ticketId}`);
-  const fileUrl = text(r.data.fileUrl, 1000);
+  const fileUrl = r.data.fileUrl ? text(r.data.fileUrl, 1000) : '';
   const fileName = text(r.data.fileName, 255);
   const fileType = text(r.data.fileType, 100);
   const fileSize = typeof r.data.fileSize === 'number' ? r.data.fileSize : 0;
   const storagePath = r.data.storagePath ? text(r.data.storagePath, 500) : '';
   const note = r.data.note ? text(r.data.note, 500) : '';
+
+  if (!storagePath && !fileUrl) {
+    fail('مسار أو رابط الدليل مطلوب');
+  }
+  if (storagePath && (!storagePath.startsWith(`booking_dispute_evidence/${ticketId}/`) || storagePath.includes('..') || !/^booking_dispute_evidence\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp|pdf)$/i.test(storagePath))) {
+    fail('مسار الدليل غير صالح');
+  }
 
   // Validate allowed mime types
   const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
@@ -1403,7 +1537,7 @@ exports.attachBookingDisputeEvidence = onCall(async r => {
       fileSize,
       note,
       uploadedByUid: u.uid,
-      uploadedByName: person(u).name,
+      uploadedByName: displayNameOf(u, isAdmin ? 'الإدارة' : 'مستخدم'),
       uploadedByRole: role,
       uploadedAt: Date.now()
     };
@@ -1456,7 +1590,7 @@ exports.updateBookingSupportTicket = onCall(async r => {
       patch.response = response;
       patch.messages = FieldValue.arrayUnion({
         senderUid: u.uid,
-        senderName: person(u).name,
+        senderName: displayNameOf(u, u.isAdmin === true ? 'الإدارة' : 'مستخدم'),
         senderRole: 'admin',
         text: response,
         createdAt: Date.now()

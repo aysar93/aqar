@@ -8,7 +8,11 @@ const {randomUUID} = require('node:crypto');
 const sharp = require('sharp');
 const {LIMITS, validId, imageBytes} = require('./booking_media_policy');
 const db = getFirestore();
-const ref = id => db.doc(`booking_media_reviews/${validId(id)}`);
+function safeId(id) {
+  try { return validId(id); }
+  catch (_) { throw new HttpsError('invalid-argument', 'معرّف غير صالح'); }
+}
+const ref = id => db.doc(`booking_media_reviews/${safeId(id)}`);
 const error = message => { throw new HttpsError('failed-precondition', message); };
 async function actor(r, tx) {
   if (!r.auth || r.auth.token?.firebase?.sign_in_provider === 'anonymous') throw new HttpsError('unauthenticated','سجل الدخول');
@@ -17,8 +21,9 @@ async function actor(r, tx) {
   return {...u, uid:r.auth.uid};
 }
 async function reserve(r, type, size) {
-  const kind = r.data.kind === 'banner' ? 'banner' : 'venue';
-  const venueId = kind === 'venue' || r.data.venueId ? validId(r.data.venueId) : 'banners';
+  const data = r.data || {};
+  const kind = data.kind === 'banner' ? 'banner' : 'venue';
+  const venueId = kind === 'venue' || data.venueId ? safeId(data.venueId) : 'banners';
   const mediaId = randomUUID();
   const extension = type === 'video/mp4' ? 'mp4' : type === 'image/png' ? 'png' : 'jpg';
   await db.runTransaction(async tx=>{
@@ -56,8 +61,10 @@ exports.uploadBookingImage = onCall({timeoutSeconds:300,memory:'512MiB'},async r
   return result;
 });
 exports.reserveBookingVideo = onCall(async r=>{
-  if(r.data.kind==='banner' || !Number.isSafeInteger(r.data.size) || r.data.size<12 || r.data.size>LIMITS.video) error('حجم فيديو غير صالح');
-  return reserve(r,'video/mp4',r.data.size);
+  await actor(r,{get:reference=>reference.get()});
+  const data = r.data || {};
+  if(data.kind==='banner' || !Number.isSafeInteger(data.size) || data.size<12 || data.size>LIMITS.video) error('حجم فيديو غير صالح');
+  return reserve(r,'video/mp4',data.size);
 });
 async function finish(r,mediaId) {
   const mRef=ref(mediaId), m=(await mRef.get()).data();
@@ -94,8 +101,8 @@ async function finish(r,mediaId) {
   });
 }
 exports.finishBookingVideo = onCall(async r=>{
-  const id=validId(r.data.mediaId), m=(await ref(id).get()).data();
   const u=await actor(r,{get:reference=>reference.get()});
+  const id=safeId(r.data?.mediaId), m=(await ref(id).get()).data();
   const v=m?.kind==='venue'?(await db.doc('booking_venues/'+m.venueId).get()).data():null;
   if(m && m.type==='video/mp4' && m.ownerUid===u.uid && v?.ownerId===u.uid && ['pending','approved'].includes(m.status)) {
     await bookingStorageBucket().deleteFiles({prefix:'_booking_upload_parts/'+id+'/'});
@@ -110,26 +117,67 @@ function canonical(m,id) {
   return extension && m.path===`booking_media_v3/${validId(m.venueId)}/${validId(m.ownerUid)}/${validId(id)}.${extension}`;
 }
 exports.reviewBookingExternalMedia = onCall(async r=>{
-  const mRef=ref(r.data.mediaId);
-  if(typeof r.data.approved!=='boolean') error('قرار غير صالح');
+  await actor(r,{get:reference=>reference.get()});
+  const mRef=ref(r.data?.mediaId);
+  if(typeof r.data?.approved!=='boolean') error('قرار غير صالح');
+  const rawReason = typeof r.data?.reason === 'string' ? r.data.reason.trim().slice(0, 1000) : '';
+  const pendingStatuses = ['pending', 'under_review', 'review', 'مراجعة الادارة', 'مراجعة الإدارة'];
+  let verifiedPath = null;
+  if (r.data.approved) {
+    const pre = (await mRef.get()).data();
+    if (!pre || !pre.path || (pre.schemaVersion === 3 && !canonical(pre, mRef.id))) error('مسار الملف غير صالح');
+    if (pre.provider === 'firebase') {
+      const [fileExists] = await bookingStorageBucket().file(pre.path).exists();
+      if (!fileExists) error('ملف الوسائط غير موجود في التخزين');
+    }
+    verifiedPath = pre.path;
+  }
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), m=(await tx.get(mRef)).data();
-    if(!m || ![2,3].includes(m.schemaVersion) || m.status!=='pending' || u.isAdmin!==true || u.uid===m.ownerUid) error('مراجعة إدارية مستقلة مطلوبة');
+    if(!m || ![2,3].includes(m.schemaVersion) || !pendingStatuses.includes(m.status) || u.isAdmin!==true || u.uid===m.ownerUid) error('مراجعة إدارية مستقلة مطلوبة');
+    if(r.data.approved && m.path !== verifiedPath) error('مسار الملف تغير أثناء المراجعة');
     const vRef=db.doc(`booking_venues/${m.venueId}`), v=m.kind==='venue'?(await tx.get(vRef)).data():null;
     const owner=(await tx.get(db.doc(`users/${m.ownerUid}`))).data();
     if(r.data.approved && (!owner || owner.isBlocked)) error('المالك غير متاح');
     if(m.kind==='venue' && (!v || v.ownerId!==m.ownerUid || (v.mediaPaths||[]).length>=20 && r.data.approved)) error('تغير المالك أو تجاوز حد الملفات');
-    tx.update(mRef,{status:r.data.approved?'approved':'delete_pending',reviewedBy:u.uid,reviewedAt:FieldValue.serverTimestamp()});
+    tx.update(mRef,{
+      status:r.data.approved?'approved':'delete_pending',
+      reviewDecision:r.data.approved?'approved':'rejected',
+      rejectionReason:r.data.approved?FieldValue.delete():(rawReason || 'لم تستوفِ الوسائط شروط النشر'),
+      reviewedBy:u.uid,
+      reviewedAt:FieldValue.serverTimestamp(),
+    });
     if(m.kind==='venue' && r.data.approved) tx.update(vRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
-    tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewExternalMedia',mediaId:mRef.id,approved:r.data.approved,createdAt:FieldValue.serverTimestamp()});
+    tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewExternalMedia',mediaId:mRef.id,approved:r.data.approved,reason:rawReason || null,createdAt:FieldValue.serverTimestamp()});
+    if(m.ownerUid) {
+      const venueTitle = v?.name ? ` (${v.name})` : '';
+      tx.create(db.collection('notifications').doc(),{
+        userId:m.ownerUid,
+        type:'booking_media_review',
+        target:'user',
+        deliveryType:'external',
+        venueId:m.venueId,
+        mediaId:mRef.id,
+        title:r.data.approved?'تمت الموافقة على وسائط مكانك':'تم رفض وسائط مكانك',
+        message:r.data.approved
+          ? `تمت الموافقة على الوسائط الجديدة لمكانك${venueTitle} وأصبحت منشورة.`
+          : `تم رفض الوسائط الجديدة لمكانك${venueTitle}${rawReason ? `: ${rawReason}` : '.'}`,
+        isRead:false,
+        readBy:[],
+        createdAt:FieldValue.serverTimestamp(),
+      });
+    }
   }); return {ok:true};
 });
 exports.removeBookingExternalMedia = onCall(async r=>{
   await db.runTransaction(async tx=>{
-    const u=await actor(r,tx), records=await tx.get(db.collection('booking_media_reviews').where('path','==',r.data.path));
+    const u=await actor(r,tx);
+    const path = typeof r.data?.path === 'string' ? r.data.path : '';
+    if (!path || path.length > 512) error('ملف غير صالح');
+    const records=await tx.get(db.collection('booking_media_reviews').where('path','==',path));
     if(records.size!==1) error('ملف غير صالح');
     const doc=records.docs[0], m=doc.data();
-    const vRef=db.doc(`booking_venues/${validId(m.venueId)}`), v=(await tx.get(vRef)).data();
+    const vRef=db.doc(`booking_venues/${safeId(m.venueId)}`), v=(await tx.get(vRef)).data();
     if(![2,3].includes(m.schemaVersion) || m.kind!=='venue' || m.venueId!==r.data.venueId || !v || v.ownerId!==u.uid && u.isAdmin!==true) error('للمالك أو الإدارة فقط');
     // Repeated removals must preserve the abandoned-upload delay and retries.
     if(['deleted','delete_pending'].includes(m.status)) return;
@@ -178,17 +226,19 @@ exports.cleanupBookingExternalMedia = onSchedule({schedule:'every 60 minutes',ti
   }
 });
 exports.saveBookingBanner = onCall(async r=>{
-  const bannerId=r.data.bannerId?validId(r.data.bannerId):randomUUID(), bRef=db.doc(`booking_banners/${bannerId}`), d=r.data.banner;
+  await actor(r,{get:reference=>reference.get()});
+  const data = r.data || {};
+  const bannerId=data.bannerId?safeId(data.bannerId):randomUUID(), bRef=db.doc(`booking_banners/${bannerId}`), d=data.banner;
   if(!d || !['chalet','hall','farm','external'].includes(d.type) || typeof d.targetId!=='string' || typeof d.title!=='string' || d.title.length>200 || typeof d.subtitle!=='string' || d.subtitle.length>1000 || typeof d.isActive!=='boolean' || !Number.isSafeInteger(d.order)) error('بنر غير صالح');
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx); if(u.isAdmin!==true) error('للإدارة فقط');
     const old=(await tx.get(bRef)).data();
-    const mediaId=r.data.mediaId || old?.mediaId;
+    const mediaId=data.mediaId || old?.mediaId;
     const mRef=mediaId?ref(mediaId):null, m=mRef?(await tx.get(mRef)).data():null;
     const oldRef=old?.mediaId && old.mediaId!==mediaId?ref(old.mediaId):null;
     if(oldRef) await tx.get(oldRef);
     if(d.type==='external') {let target; try {target=new URL(d.targetId);} catch (_) {error('رابط غير صالح');} if(target.protocol!=='https:') error('رابط غير صالح');}
-    else {const v=(await tx.get(db.doc(`booking_venues/${validId(d.targetId)}`))).data(); if(!v || v.category!==d.type) error('مكان غير صالح');}
+    else {const v=(await tx.get(db.doc(`booking_venues/${safeId(d.targetId)}`))).data(); if(!v || v.category!==d.type) error('مكان غير صالح');}
     if(m && m.venueId!== (d.type==='external'?'banners':d.targetId)) error('الصورة مخصصة لوجهة أخرى');
     if(m && m.bannerId && m.bannerId!==bannerId) error('الملف مرتبط ببنر آخر');
     if(m && (m.kind!=='banner' || !['pending','approved'].includes(m.status) || m.expiresAt<Date.now() && m.status==='pending')) error('وسيط بنر غير صالح');
@@ -204,7 +254,7 @@ exports.saveBookingBanner = onCall(async r=>{
 exports.deleteBookingBanner = onCall(async r=>{
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx); if(u.isAdmin!==true) error('للإدارة فقط');
-    const bRef=db.doc(`booking_banners/${validId(r.data.bannerId)}`), b=(await tx.get(bRef)).data();
+    const bRef=db.doc(`booking_banners/${safeId(r.data?.bannerId)}`), b=(await tx.get(bRef)).data();
     const mRef=b?.mediaId?ref(b.mediaId):null; if(mRef) await tx.get(mRef);
     if(mRef) tx.update(mRef,{status:'delete_pending'});
     if(b && !b.mediaId) tx.create(db.collection('booking_legacy_media_retained').doc(),{bannerId:bRef.id,imageUrl:b.imageUrl,reason:'deleted_legacy_banner',retainedAt:FieldValue.serverTimestamp()});

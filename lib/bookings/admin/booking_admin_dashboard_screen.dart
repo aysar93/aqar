@@ -4,6 +4,7 @@ import 'booking_admin_theme.dart';
 import 'tabs/booking_admin_overview_tab.dart';
 import 'tabs/booking_admin_bookings_tab.dart';
 import 'tabs/booking_admin_venues_tab.dart';
+import 'tabs/booking_admin_media_reviews_tab.dart';
 import 'tabs/booking_admin_reels_tab.dart';
 import 'tabs/booking_admin_payments_tab.dart';
 import 'tabs/booking_admin_reports_tab.dart';
@@ -38,7 +39,7 @@ class _BookingAdminDashboardScreenState
   int _currentTabIndex = 0;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _pillScrollController = ScrollController();
-  final List<GlobalKey> _tabKeys = List.generate(9, (_) => GlobalKey());
+  final List<GlobalKey> _tabKeys = List.generate(10, (_) => GlobalKey());
 
   final List<Map<String, dynamic>> _tabs = const [
     {
@@ -60,6 +61,11 @@ class _BookingAdminDashboardScreenState
       'title': 'إدارة الأماكن',
       'icon': Icons.villa_outlined,
       'badgeKey': 'venues',
+    },
+    {
+      'title': 'مراجعة الوسائط',
+      'icon': Icons.perm_media_outlined,
+      'badgeKey': 'media_reviews',
     },
     {
       'title': 'التحكيم والنزاعات',
@@ -141,6 +147,7 @@ class _BookingAdminDashboardScreenState
                 venuesStream: widget.venuesStream,
               ),
               BookingAdminVenuesTab(venuesStream: widget.venuesStream),
+              BookingAdminMediaReviewsTab(venuesStream: widget.venuesStream),
               const BookingAdminDisputesTab(),
               BookingAdminReelsTab(
                   reelsStream: widget.reelsStream,
