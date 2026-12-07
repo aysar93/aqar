@@ -61,20 +61,7 @@ class PropertyHorizontalHomeCard extends StatelessWidget {
     final double imageHeight =
         AqarBreakpoints.isTablet(context) ? 145.0 : 126.0;
 
-    return TweenAnimationBuilder<double>(
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-      tween: Tween(begin: .96, end: 1),
-      builder: (context, value, child) {
-        return Transform.scale(
-          scale: value,
-          child: Opacity(
-            opacity: value,
-            child: child,
-          ),
-        );
-      },
-      child: SizedBox(
+    return SizedBox(
         width: double.infinity,
         child: InkWell(
           borderRadius: AqarRadius.dialog(context),
@@ -120,12 +107,24 @@ class PropertyHorizontalHomeCard extends StatelessWidget {
                                 image.toString(),
                                 width: double.infinity,
                                 height: imageHeight,
+                                cacheHeight: (imageHeight *
+                                        (MediaQuery.maybeDevicePixelRatioOf(
+                                                context) ??
+                                            2.0))
+                                    .round()
+                                    .clamp(120, 600),
                                 fit: BoxFit.cover,
                               )
                             : CachedNetworkImage(
                                 imageUrl: image.toString(),
                                 width: double.infinity,
                                 height: imageHeight,
+                                memCacheHeight: (imageHeight *
+                                        (MediaQuery.maybeDevicePixelRatioOf(
+                                                context) ??
+                                            2.0))
+                                    .round()
+                                    .clamp(120, 600),
                                 fit: BoxFit.cover,
                                 fadeInDuration: Duration.zero,
                                 placeholder: (context, url) => Container(
@@ -383,7 +382,6 @@ class PropertyHorizontalHomeCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }

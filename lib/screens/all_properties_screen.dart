@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:aqar/moderation/user_blocks.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -44,6 +45,7 @@ class AllPropertiesScreen extends StatefulWidget {
 
 class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
   final TextEditingController searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   String search = '';
   String selectedCategory = "الكل";
@@ -104,6 +106,7 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _catalog?.dispose();
     searchController.dispose();
     super.dispose();
@@ -281,6 +284,19 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
                 SearchSection(
                   controller: searchController,
                   onChanged: (value) {
+                    _searchDebounce?.cancel();
+                    _searchDebounce =
+                        Timer(const Duration(milliseconds: 250), () {
+                      if (!mounted) return;
+                      setState(() {
+                        search = value.toLowerCase();
+                        _configureCatalog();
+                        _visibleCount = 20;
+                      });
+                    });
+                  },
+                  onSubmitted: (value) {
+                    _searchDebounce?.cancel();
                     setState(() {
                       search = value.toLowerCase();
                       _configureCatalog();
@@ -566,6 +582,7 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
                     child: TextButton.icon(
                       onPressed: () {
                         if (_catalog?.loadingMore ?? false) return;
+                        _searchDebounce?.cancel();
                         searchController.clear();
 
                         setState(() {

@@ -6,28 +6,37 @@ import 'package:flutter/material.dart';
 import 'dart:typed_data';
 import 'booking_media_service.dart';
 import 'booking_storage_resolver.dart';
+import '../widgets/media_image.dart' show resolveSingleAxisDecodeBounds;
 
 /// Wait for authentication before resolving NetworkImage: its cache key does
 /// not distinguish Authorization headers on the same URL.
-class BookingMediaImage extends StatelessWidget {
+class BookingMediaImage extends StatefulWidget {
   const BookingMediaImage(
       {super.key, required this.url, this.width, this.height, this.token});
   final String url;
   final double? width, height;
   final Future<String?>? token;
 
+  static final Map<String, Uint8List> _v3MemoryCache = <String, Uint8List>{};
+  static const int _maxV3CacheEntries = 32;
+
+  static void clearCache() => _v3MemoryCache.clear();
+
   static bool isTrustedMediaUrl(String rawUrl) {
     final uri = Uri.tryParse(rawUrl);
     if (uri == null) return false;
     if (uri.scheme != 'https' && uri.scheme != 'http') return false;
-    if (uri.scheme == 'http' && uri.host != 'localhost' && uri.host != '127.0.0.1') {
+    if (uri.scheme == 'http' &&
+        uri.host != 'localhost' &&
+        uri.host != '127.0.0.1') {
       return false;
     }
     final host = uri.host.toLowerCase();
     if (host == 'firebasestorage.googleapis.com' ||
         host == 'storage.googleapis.com' ||
         host.endsWith('.firebasestorage.app') ||
-        RegExp(r'^us-central1-[a-z0-9_-]+\.cloudfunctions\.net$').hasMatch(host)) {
+        RegExp(r'^us-central1-[a-z0-9_-]+\.cloudfunctions\.net$')
+            .hasMatch(host)) {
       return true;
     }
     if (host == 'image.test' || host == '127.0.0.1' || host == 'localhost') {
@@ -36,18 +45,86 @@ class BookingMediaImage extends StatelessWidget {
     return false;
   }
 
-  Future<Uint8List> loadV3() async {
-    final bearer = await (token ??
-        FirebaseAuth.instance.currentUser?.getIdToken() ??
+  @override
+  State<BookingMediaImage> createState() => _BookingMediaImageState();
+}
+
+class _BookingMediaImageState extends State<BookingMediaImage> {
+  Future<Uint8List>? _v3Future;
+  Future<String?>? _tokenFuture;
+
+  bool get _isV3Path =>
+      widget.url.startsWith('booking_media_v3/') ||
+      widget.url.startsWith('booking_media/');
+
+  @override
+  void initState() {
+    super.initState();
+    _initFutures();
+  }
+
+  @override
+  void didUpdateWidget(BookingMediaImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url || oldWidget.token != widget.token) {
+      _initFutures();
+    }
+  }
+
+  void _initFutures() {
+    if (widget.url.startsWith('asset://')) {
+      _v3Future = null;
+      _tokenFuture = null;
+      return;
+    }
+    if (_isV3Path) {
+      _tokenFuture = null;
+      _v3Future = _loadV3();
+    } else {
+      _v3Future = null;
+      _tokenFuture = widget.token ??
+          (Firebase.apps.isNotEmpty
+              ? FirebaseAuth.instance.currentUser?.getIdToken()
+              : null) ??
+          Future<String?>.value(null);
+    }
+  }
+
+  Future<Uint8List> _loadV3() async {
+    final targetUrl = widget.url;
+    final targetToken = widget.token;
+    final uid = Firebase.apps.isNotEmpty
+        ? (FirebaseAuth.instance.currentUser?.uid ?? '')
+        : '';
+    final cacheKey = '$uid::$targetUrl';
+    final cached = BookingMediaImage._v3MemoryCache.remove(cacheKey);
+    if (cached != null) {
+      BookingMediaImage._v3MemoryCache[cacheKey] = cached;
+      return cached;
+    }
+    final bearer = await (targetToken ??
+        (Firebase.apps.isNotEmpty
+            ? FirebaseAuth.instance.currentUser?.getIdToken()
+            : null) ??
         Future<String?>.value(null));
-    return BookingMediaService.readImageData(
-        BookingMediaService.videoUrl(BookingStorageResolver.currentBucket(), url),
+    final bytes = await BookingMediaService.readImageData(
+        BookingMediaService.videoUrl(
+            BookingStorageResolver.currentBucket(), targetUrl),
         bearer);
+    if (bytes.isNotEmpty && bytes.length <= 2 * 1024 * 1024) {
+      if (BookingMediaImage._v3MemoryCache.length >=
+          BookingMediaImage._maxV3CacheEntries) {
+        BookingMediaImage._v3MemoryCache
+            .remove(BookingMediaImage._v3MemoryCache.keys.first);
+      }
+      BookingMediaImage._v3MemoryCache[cacheKey] = bytes;
+    }
+    return bytes;
   }
 
   Widget placeholder(BuildContext context, {bool loading = false}) => SizedBox(
-      width: width,
-      height: height,
+      width: widget.width,
+      height: widget.height,
       child: ColoredBox(
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Center(
@@ -74,49 +151,67 @@ class BookingMediaImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (url.startsWith('asset://')) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final memoryBounds = resolveSingleAxisDecodeBounds(
+      width: widget.width,
+      height: widget.height,
+      devicePixelRatio: dpr,
+      maxPx: 1400,
+      fallbackLogicalWidth: 500,
+    );
+    final networkBounds = resolveSingleAxisDecodeBounds(
+      width: widget.width,
+      height: widget.height,
+      devicePixelRatio: dpr,
+      maxPx: 1400,
+      fallbackLogicalWidth: null,
+    );
+
+    if (widget.url.startsWith('asset://')) {
       if (!kDebugMode ||
           appFlavor != 'bookingsOfflinePreview' ||
           !const bool.fromEnvironment('BOOKING_OFFLINE_PREVIEW'))
         return placeholder(context);
-      return Image.asset(url.substring(8),
-          width: width,
-          height: height,
+      return Image.asset(widget.url.substring(8),
+          width: widget.width,
+          height: widget.height,
+          cacheWidth: memoryBounds.width,
+          cacheHeight: memoryBounds.height,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) => placeholder(context));
     }
-    if (url.startsWith('booking_media_v3/') ||
-        url.startsWith('booking_media/')) {
+    if (_isV3Path) {
       return FutureBuilder<Uint8List>(
-          future: loadV3(),
+          future: _v3Future,
           builder: (context, snapshot) {
             if (snapshot.hasError) return placeholder(context);
             if (!snapshot.hasData) return placeholder(context, loading: true);
             return Image.memory(snapshot.data!,
-                width: width,
-                height: height,
+                width: widget.width,
+                height: widget.height,
+                cacheWidth: memoryBounds.width,
+                cacheHeight: memoryBounds.height,
                 fit: BoxFit.cover,
                 errorBuilder: (_, __, ___) => placeholder(context));
           });
     }
     return FutureBuilder<String?>(
-        future: token ??
-            (Firebase.apps.isNotEmpty
-                ? FirebaseAuth.instance.currentUser?.getIdToken()
-                : null) ??
-            Future<String?>.value(null),
+        future: _tokenFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return SizedBox(
-                width: width,
-                height: height,
+                width: widget.width,
+                height: widget.height,
                 child: const Center(child: CircularProgressIndicator()));
           }
           if (snapshot.hasError) return placeholder(context);
-          final canAttach = snapshot.data != null && isTrustedMediaUrl(url);
-          return Image.network(url,
-              width: width,
-              height: height,
+          final canAttach =
+              snapshot.data != null && BookingMediaImage.isTrustedMediaUrl(widget.url);
+          return Image.network(widget.url,
+              width: widget.width,
+              height: widget.height,
+              cacheWidth: networkBounds.width,
+              cacheHeight: networkBounds.height,
               fit: BoxFit.cover,
               headers: canAttach
                   ? {'Authorization': 'Bearer ${snapshot.data}'}

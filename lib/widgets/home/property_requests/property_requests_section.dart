@@ -7,6 +7,39 @@ import 'property_request_home_card.dart';
 import '../../../screens/property_requests/all_property_requests_screen.dart';
 import '../../../screens/property_requests/property_request_details_screen.dart';
 
+/// Deduplicates, sorts newest-first (with deterministic ID tie-breaker), and
+/// slices property requests for safe incremental pagination without dropping
+/// newly approved requests when >20 exist.
+({List<T> items, bool hasMore}) paginatePropertyRequests<T>({
+  required List<T> allItems,
+  required String Function(T item) idOf,
+  required DateTime? Function(T item) createdAtOf,
+  required int limit,
+}) {
+  final seen = <String>{};
+  final unique = <T>[];
+  for (final item in allItems) {
+    if (seen.add(idOf(item))) {
+      unique.add(item);
+    }
+  }
+  unique.sort((a, b) {
+    final aTime = createdAtOf(a);
+    final bTime = createdAtOf(b);
+    if (aTime == null && bTime == null) {
+      return idOf(b).compareTo(idOf(a));
+    }
+    if (aTime == null) return 1;
+    if (bTime == null) return -1;
+    final cmp = bTime.compareTo(aTime);
+    return cmp != 0 ? cmp : idOf(b).compareTo(idOf(a));
+  });
+  final effectiveLimit = limit < 1 ? 1 : limit;
+  final hasMore = unique.length > effectiveLimit;
+  final items = hasMore ? unique.sublist(0, effectiveLimit) : unique;
+  return (items: items, hasMore: hasMore);
+}
+
 class PropertyRequestsSection extends StatefulWidget {
   const PropertyRequestsSection({super.key});
 
@@ -60,7 +93,10 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
     }
   }
 
+  static const int _pageSize = 20;
   int _currentPage = 0;
+  int _visibleLimit = _pageSize;
+  bool _loadingMore = false;
   bool _isAdmin = false;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _requestsStream;
 
@@ -72,6 +108,15 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
         .where('status', isEqualTo: 'approved')
         .safeSnapshots();
     _checkAdmin();
+  }
+
+  void _loadMoreRequests(int totalCount) {
+    if (_loadingMore || _visibleLimit >= totalCount) return;
+    setState(() {
+      _loadingMore = true;
+      _visibleLimit = (_visibleLimit + _pageSize).clamp(_pageSize, totalCount);
+      _loadingMore = false;
+    });
   }
 
   Future<void> _checkAdmin() async {
@@ -128,31 +173,19 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
           return const SizedBox.shrink();
         }
 
-        final requests = snapshot.data?.docs.toList() ?? [];
-
-        requests.sort((a, b) {
-          final aData = a.data() as Map<String, dynamic>;
-
-          final bData = b.data() as Map<String, dynamic>;
-
-          final aTime = aData['createdAt'] as Timestamp?;
-
-          final bTime = bData['createdAt'] as Timestamp?;
-
-          if (aTime == null && bTime == null) {
-            return 0;
-          }
-
-          if (aTime == null) {
-            return 1;
-          }
-
-          if (bTime == null) {
-            return -1;
-          }
-
-          return bTime.compareTo(aTime);
-        });
+        final rawRequests = snapshot.data?.docs.toList() ?? [];
+        final page = paginatePropertyRequests<QueryDocumentSnapshot>(
+          allItems: rawRequests,
+          idOf: (d) => d.id,
+          createdAtOf: (d) {
+            final data = d.data() as Map<String, dynamic>;
+            final ts = data['createdAt'];
+            return ts is Timestamp ? ts.toDate() : null;
+          },
+          limit: _visibleLimit,
+        );
+        final requests = page.items;
+        final hasMore = page.hasMore;
 
         if (requests.isEmpty) {
           return const SizedBox.shrink();
@@ -200,7 +233,7 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
                       controller: _pageController,
                       padEnds: false,
                       physics: const BouncingScrollPhysics(),
-                      itemCount: requests.length,
+                      itemCount: requests.length + (hasMore ? 1 : 0),
                       findChildIndexCallback: (key) {
                         if (key is! ValueKey<String>) return null;
                         final index =
@@ -213,8 +246,33 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
                         setState(() {
                           _currentPage = index;
                         });
+                        if (hasMore && index >= requests.length - 3) {
+                          _loadMoreRequests(rawRequests.length);
+                        }
                       },
                       itemBuilder: (context, index) {
+                        if (index >= requests.length) {
+                          return Center(
+                            child: _loadingMore
+                                ? const CircularProgressIndicator(
+                                    color: _gold,
+                                    strokeWidth: 2,
+                                  )
+                                : TextButton.icon(
+                                    onPressed: () =>
+                                        _loadMoreRequests(rawRequests.length),
+                                    icon: const Icon(Icons.expand_more_rounded,
+                                        color: _gold),
+                                    label: const Text(
+                                      'عرض المزيد من الطلبات',
+                                      style: TextStyle(
+                                        color: _gold,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                          );
+                        }
                         final doc = requests[index];
 
                         final data = doc.data() as Map<String, dynamic>;

@@ -102,12 +102,24 @@ class PropertyHorizontalCard extends StatelessWidget {
                                 image.toString(),
                                 height: 190,
                                 width: double.infinity,
+                                cacheHeight: (190 *
+                                        (MediaQuery.maybeDevicePixelRatioOf(
+                                                context) ??
+                                            2.0))
+                                    .round()
+                                    .clamp(180, 760),
                                 fit: BoxFit.cover,
                               )
                             : CachedNetworkImage(
                                 imageUrl: image.toString(),
                                 height: 190,
                                 width: double.infinity,
+                                memCacheHeight: (190 *
+                                        (MediaQuery.maybeDevicePixelRatioOf(
+                                                context) ??
+                                            2.0))
+                                    .round()
+                                    .clamp(180, 760),
                                 fit: BoxFit.cover,
                                 placeholder: (_, __) => Container(
                                   height: 190,

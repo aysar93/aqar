@@ -312,6 +312,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         "updatedAt": FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
+      try {
+        final trimmedName = nameController.text.trim();
+        if (trimmedName.isNotEmpty) {
+          await user.updateDisplayName(trimmedName);
+        }
+        if (imageUrl.trim().isNotEmpty) {
+          await user.updatePhotoURL(imageUrl.trim());
+        }
+      } catch (_) {}
+
       photoUrl = imageUrl;
 
       if (!mounted) return;

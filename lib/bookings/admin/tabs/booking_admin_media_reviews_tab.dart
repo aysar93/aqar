@@ -1,4 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
 import '../../booking_screen.dart' show bookingCall;
@@ -16,6 +19,48 @@ bool isBookingMediaPendingStatus(dynamic status) {
   final normalized = (status ?? '').toString().trim();
   return kBookingMediaPendingStatuses.contains(normalized) ||
       kBookingMediaPendingStatuses.contains(normalized.toLowerCase());
+}
+
+bool isVenueMediaReviewItem(Map<String, dynamic> item) {
+  final kind = (item['kind'] ?? '').toString().trim().toLowerCase();
+  return kind != 'banner';
+}
+
+String formatBookingMediaReviewError(Object error) {
+  if (error is FirebaseFunctionsException) {
+    final msg = (error.message ?? '').trim();
+    if (msg.isNotEmpty) return msg;
+    switch (error.code) {
+      case 'unauthenticated':
+        return 'يرجى تسجيل الدخول بحساب إداري مخول.';
+      case 'permission-denied':
+        return 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار.';
+      case 'unavailable':
+      case 'deadline-exceeded':
+        return 'تعذر الاتصال بالخادم، يرجى المحاولة مرة أخرى.';
+      default:
+        return 'تعذر تنفيذ القرار في الوقت الحالي.';
+    }
+  }
+  if (error is FirebaseException) {
+    final msg = (error.message ?? '').trim();
+    if (msg.isNotEmpty && !msg.startsWith('[')) return msg;
+    if (error.code == 'permission-denied') {
+      return 'صلاحية الإدارة مطلوبة للوصول إلى هذا الطلب.';
+    }
+    return 'تعذر الاتصال بخدمة البيانات، يرجى المحاولة لاحقاً.';
+  }
+  final raw = error.toString().trim();
+  final stripped = raw
+      .replaceFirst(RegExp(r'^\[[a-zA-Z0-9_\-/]+\]\s*'), '')
+      .replaceFirst(RegExp(r'^Exception:\s*'), '')
+      .trim();
+  if (stripped.isEmpty ||
+      stripped.contains('FirebaseFunctionsException') ||
+      stripped.contains('PlatformException')) {
+    return 'تعذر تنفيذ القرار، يرجى المحاولة مرة أخرى.';
+  }
+  return stripped;
 }
 
 class BookingAdminMediaReviewsTab extends StatefulWidget {
@@ -124,11 +169,12 @@ class _BookingAdminMediaReviewsTabState
       }
     } catch (e) {
       if (mounted) {
+        final friendlyError = formatBookingMediaReviewError(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: const Color(0xFFDC2626),
             content: Text(
-              'تعذر تنفيذ القرار: $e',
+              'تعذر تنفيذ القرار: $friendlyError',
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
           ),
@@ -169,7 +215,7 @@ class _BookingAdminMediaReviewsTabState
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: Text(
-                    'تعذر تحميل طلبات الوسائط: ${reviewsSnap.error}',
+                    'تعذر تحميل طلبات الوسائط: ${formatBookingMediaReviewError(reviewsSnap.error!)}',
                     style: const TextStyle(fontFamily: 'Cairo'),
                   ),
                 ),
@@ -199,10 +245,11 @@ class _BookingAdminMediaReviewsTabState
   ) {
     final dark = BookingAdminTheme.isDark(context);
 
-    final pending = allReviews
+    final venueReviews = allReviews.where(isVenueMediaReviewItem).toList();
+    final pending = venueReviews
         .where((r) => isBookingMediaPendingStatus(r['status']))
         .toList();
-    final history = allReviews.where((r) {
+    final history = venueReviews.where((r) {
       final st = (r['status'] ?? '').toString().trim().toLowerCase();
       final dec = (r['reviewDecision'] ?? '').toString().trim().toLowerCase();
       return st == 'approved' ||
@@ -408,6 +455,46 @@ class _BookingAdminMediaReviewsTabState
               ),
             ],
             if (isPending) ...[
+              Builder(builder: (context) {
+                final currentUid = Firebase.apps.isNotEmpty
+                    ? FirebaseAuth.instance.currentUser?.uid
+                    : null;
+                final mediaOwnerUid =
+                    (item['ownerUid'] ?? item['ownerId'] ?? '')
+                        .toString()
+                        .trim();
+                final isSelfOwned = currentUid != null &&
+                    mediaOwnerUid.isNotEmpty &&
+                    currentUid == mediaOwnerUid;
+                if (!isSelfOwned) return const SizedBox.shrink();
+                return Container(
+                  margin: const EdgeInsets.only(top: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.info_outline,
+                          size: 16, color: Color(0xFFB45309)),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'مراجعة إدارية مستقلة مطلوبة: لا يمكن لصاحب المكان اعتماد وسائطه بنفسه، يلزم مسؤول إداري آخر.',
+                          style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 11.5,
+                            color: Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
               const SizedBox(height: 12),
               Row(
                 children: [

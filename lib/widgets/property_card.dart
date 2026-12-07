@@ -73,7 +73,6 @@ class PropertyCard extends StatefulWidget {
 
 class _PropertyCardState extends State<PropertyCard> {
   bool _pressed = false;
-  bool _visible = false;
 
   Color _statusColor() {
     switch (widget.availabilityStatus) {
@@ -144,14 +143,6 @@ class _PropertyCardState extends State<PropertyCard> {
   @override
   void initState() {
     super.initState();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        setState(() {
-          _visible = true;
-        });
-      }
-    });
   }
 
   Widget _buildPublisher() {
@@ -248,12 +239,9 @@ class _PropertyCardState extends State<PropertyCard> {
 
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: AnimatedOpacity(
-        opacity: _visible ? 1 : 0,
-        duration: const Duration(milliseconds: 350),
-        child: AnimatedScale(
-          scale: _pressed ? 0.985 : 1,
-          duration: const Duration(milliseconds: 120),
+      child: AnimatedScale(
+        scale: _pressed ? 0.985 : 1,
+        duration: const Duration(milliseconds: 120),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth.isFinite
@@ -500,8 +488,7 @@ class _PropertyCardState extends State<PropertyCard> {
             },
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _goldDivider() {

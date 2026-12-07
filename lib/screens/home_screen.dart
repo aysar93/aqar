@@ -222,11 +222,7 @@ class _HomeScreenState extends State<HomeScreen> {
               // Search
               SearchSection(
                     controller: searchController,
-                    onChanged: (value) {
-                      setState(() {
-                        search = value.toLowerCase();
-                      });
-                    },
+                    onChanged: (_) {},
                     onSubmitted: (value) {
                       final text = value.trim();
 

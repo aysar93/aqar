@@ -6,11 +6,11 @@ import '../screens/property_details.dart';
 import 'currency.dart';
 
 class PropertyNavigator {
-  static void open(
+  static Future<T?> open<T>(
     BuildContext context,
     PropertyModel property,
   ) {
-    Navigator.push(
+    return Navigator.push<T>(
       context,
       MaterialPageRoute(
         builder: (_) => PropertyDetails(

@@ -1,17 +1,75 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../providers/user_provider.dart';
 import '../services/share_origin.dart';
 import 'booking_filters.dart';
 import 'booking_screen.dart';
 import 'booking_video_resolver.dart';
 import 'booking_widgets.dart';
+
+String normalizeBookingCommentAuthor(dynamic raw) {
+  final value = (raw ?? '').toString().trim();
+  return value.isNotEmpty ? value : 'مستخدم';
+}
+
+bool isValidBookingAvatarUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  return uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      uri.host.isNotEmpty;
+}
+
+({String userName, String userPhoto}) resolveBookingCommentAuthorIdentity({
+  Map<String, dynamic>? userDoc,
+  String? providerName,
+  String? providerPhoto,
+  String? authDisplayName,
+  String? authPhotoUrl,
+}) {
+  String firstNonEmpty(List<dynamic> candidates) {
+    for (final c in candidates) {
+      final s = (c ?? '').toString().trim();
+      if (s.isNotEmpty) return s;
+    }
+    return '';
+  }
+
+  String firstValidPhoto(List<dynamic> candidates) {
+    for (final c in candidates) {
+      final s = (c ?? '').toString().trim();
+      if (isValidBookingAvatarUrl(s)) return s;
+    }
+    return '';
+  }
+
+  final name = firstNonEmpty([
+    userDoc?['name'],
+    providerName,
+    authDisplayName,
+  ]);
+  final validPhoto = firstValidPhoto([
+    userDoc?['photoUrl'],
+    userDoc?['photo'],
+    providerPhoto,
+    authPhotoUrl,
+  ]);
+
+  return (
+    userName: name.isNotEmpty ? name : 'مستخدم',
+    userPhoto: validPhoto,
+  );
+}
 
 /// Data model representing a single vertical reel item for a bookable venue
 /// or a standalone promotional booking reel.
@@ -1379,10 +1437,37 @@ class _BookingReelCommentsSheetState extends State<BookingReelCommentsSheet> {
 
     setState(() => _submitting = true);
     try {
+      String? providerName;
+      String? providerPhoto;
+      try {
+        final userProvider = context.read<UserProvider>();
+        if (userProvider.uid == user.uid) {
+          providerName = userProvider.name;
+          providerPhoto = userProvider.photoUrl;
+        }
+      } catch (_) {}
+
+      Map<String, dynamic>? userDoc;
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get();
+        userDoc = snap.data();
+      } catch (_) {}
+
+      final identity = resolveBookingCommentAuthorIdentity(
+        userDoc: userDoc,
+        providerName: providerName,
+        providerPhoto: providerPhoto,
+        authDisplayName: user.displayName,
+        authPhotoUrl: user.photoURL,
+      );
+
       final payload = <String, dynamic>{
         'userId': user.uid,
-        'userName': user.displayName ?? 'مستخدم',
-        'userPhoto': user.photoURL ?? '',
+        'userName': identity.userName,
+        'userPhoto': identity.userPhoto,
         'text': text,
         'createdAt': FieldValue.serverTimestamp(),
       };
@@ -1487,8 +1572,11 @@ class _BookingReelCommentsSheetState extends State<BookingReelCommentsSheet> {
                   separatorBuilder: (_, __) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
                     final data = docs[index].data();
-                    final author = data['userName']?.toString() ?? 'مستخدم';
-                    final userPhoto = data['userPhoto']?.toString() ?? '';
+                    final author =
+                        normalizeBookingCommentAuthor(data['userName']);
+                    final rawPhoto = (data['userPhoto'] ?? '').toString().trim();
+                    final userPhoto =
+                        isValidBookingAvatarUrl(rawPhoto) ? rawPhoto : '';
                     final comment = data['text']?.toString() ?? '';
                     final isReply = data['parentId'] != null;
                     final replyToAuthor = data['replyToAuthor']?.toString();
@@ -1513,16 +1601,10 @@ class _BookingReelCommentsSheetState extends State<BookingReelCommentsSheet> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
+                            _BookingCommentAvatar(
+                              photoUrl: userPhoto,
+                              author: author,
                               radius: isReply ? 14 : 18,
-                              backgroundColor: bookingGold.withValues(alpha: .2),
-                              backgroundImage: userPhoto.isNotEmpty ? NetworkImage(userPhoto) : null,
-                              child: userPhoto.isEmpty
-                                  ? Text(
-                                      author.isNotEmpty ? author[0] : '؟',
-                                      style: TextStyle(fontWeight: FontWeight.bold, color: bookingGold, fontSize: isReply ? 11 : 13),
-                                    )
-                                  : null,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -1658,6 +1740,63 @@ class _BookingReelCommentsSheetState extends State<BookingReelCommentsSheet> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BookingCommentAvatar extends StatelessWidget {
+  final String photoUrl;
+  final String author;
+  final double radius;
+
+  const _BookingCommentAvatar({
+    required this.photoUrl,
+    required this.author,
+    required this.radius,
+  });
+
+  Widget _fallback() {
+    final initial = author.trim().isNotEmpty ? author.trim()[0] : '';
+    return Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: bookingGold.withValues(alpha: .2),
+      ),
+      alignment: Alignment.center,
+      child: initial.isNotEmpty
+          ? Text(
+              initial,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: bookingGold,
+                fontSize: radius <= 14 ? 11 : 13,
+              ),
+            )
+          : Icon(
+              Icons.person_rounded,
+              color: bookingGold,
+              size: radius <= 14 ? 14 : 18,
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (photoUrl.isEmpty) return _fallback();
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final cachePx = (radius * 2 * dpr).round().clamp(48, 160);
+    return ClipOval(
+      child: CachedNetworkImage(
+        imageUrl: photoUrl,
+        width: radius * 2,
+        height: radius * 2,
+        memCacheWidth: cachePx,
+        fit: BoxFit.cover,
+        placeholder: (_, __) => _fallback(),
+        errorWidget: (_, __, ___) => _fallback(),
       ),
     );
   }

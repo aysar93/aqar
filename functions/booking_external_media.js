@@ -117,15 +117,30 @@ function canonical(m,id) {
   return extension && m.path===`booking_media_v3/${validId(m.venueId)}/${validId(m.ownerUid)}/${validId(id)}.${extension}`;
 }
 exports.reviewBookingExternalMedia = onCall(async r=>{
-  await actor(r,{get:reference=>reference.get()});
+  const preActor = await actor(r,{get:reference=>reference.get()});
+  if (preActor.isAdmin !== true) {
+    throw new HttpsError('permission-denied', 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+  }
   const mRef=ref(r.data?.mediaId);
   if(typeof r.data?.approved!=='boolean') error('قرار غير صالح');
   const rawReason = typeof r.data?.reason === 'string' ? r.data.reason.trim().slice(0, 1000) : '';
   const pendingStatuses = ['pending', 'under_review', 'review', 'مراجعة الادارة', 'مراجعة الإدارة'];
+  const isPendingStatus = (status) => {
+    const normalized = typeof status === 'string' ? status.trim() : '';
+    return pendingStatuses.includes(normalized) || pendingStatuses.includes(normalized.toLowerCase());
+  };
+  const resolveOwnerUid = (doc) => {
+    if (typeof doc?.ownerUid === 'string' && doc.ownerUid.trim()) return doc.ownerUid.trim();
+    if (typeof doc?.ownerId === 'string' && doc.ownerId.trim()) return doc.ownerId.trim();
+    return '';
+  };
   let verifiedPath = null;
   if (r.data.approved) {
     const pre = (await mRef.get()).data();
-    if (!pre || !pre.path || (pre.schemaVersion === 3 && !canonical(pre, mRef.id))) error('مسار الملف غير صالح');
+    if (!pre) error('طلب مراجعة الوسائط غير موجود');
+    if (![2, 3].includes(pre.schemaVersion)) error('مخطط طلب الوسائط غير مدعوم');
+    if (!isPendingStatus(pre.status)) error('طلب الوسائط لم يعد بانتظار المراجعة');
+    if (!pre.path || (pre.schemaVersion === 3 && !canonical(pre, mRef.id))) error('مسار الملف غير صالح');
     if (pre.provider === 'firebase') {
       const [fileExists] = await bookingStorageBucket().file(pre.path).exists();
       if (!fileExists) error('ملف الوسائط غير موجود في التخزين');
@@ -134,12 +149,18 @@ exports.reviewBookingExternalMedia = onCall(async r=>{
   }
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), m=(await tx.get(mRef)).data();
-    if(!m || ![2,3].includes(m.schemaVersion) || !pendingStatuses.includes(m.status) || u.isAdmin!==true || u.uid===m.ownerUid) error('مراجعة إدارية مستقلة مطلوبة');
+    if (u.isAdmin !== true) error('صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+    if (!m) error('طلب مراجعة الوسائط غير موجود');
+    if (![2, 3].includes(m.schemaVersion)) error('مخطط طلب الوسائط غير مدعوم');
+    if (!isPendingStatus(m.status)) error('طلب الوسائط لم يعد بانتظار المراجعة');
+    const mediaOwnerUid = resolveOwnerUid(m);
+    if (!mediaOwnerUid) error('بيانات مالك الوسائط غير مكتملة');
+    if (u.uid === mediaOwnerUid) error('مراجعة إدارية مستقلة مطلوبة: لا يمكن للمسؤول اعتماد وسائط مكان يملكه بنفسه');
     if(r.data.approved && m.path !== verifiedPath) error('مسار الملف تغير أثناء المراجعة');
     const vRef=db.doc(`booking_venues/${m.venueId}`), v=m.kind==='venue'?(await tx.get(vRef)).data():null;
-    const owner=(await tx.get(db.doc(`users/${m.ownerUid}`))).data();
+    const owner=(await tx.get(db.doc(`users/${mediaOwnerUid}`))).data();
     if(r.data.approved && (!owner || owner.isBlocked)) error('المالك غير متاح');
-    if(m.kind==='venue' && (!v || v.ownerId!==m.ownerUid || (v.mediaPaths||[]).length>=20 && r.data.approved)) error('تغير المالك أو تجاوز حد الملفات');
+    if(m.kind==='venue' && (!v || v.ownerId!==mediaOwnerUid || (v.mediaPaths||[]).length>=20 && r.data.approved)) error('تغير المالك أو تجاوز حد الملفات');
     tx.update(mRef,{
       status:r.data.approved?'approved':'delete_pending',
       reviewDecision:r.data.approved?'approved':'rejected',
@@ -149,10 +170,10 @@ exports.reviewBookingExternalMedia = onCall(async r=>{
     });
     if(m.kind==='venue' && r.data.approved) tx.update(vRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewExternalMedia',mediaId:mRef.id,approved:r.data.approved,reason:rawReason || null,createdAt:FieldValue.serverTimestamp()});
-    if(m.ownerUid) {
+    if(mediaOwnerUid) {
       const venueTitle = v?.name ? ` (${v.name})` : '';
       tx.create(db.collection('notifications').doc(),{
-        userId:m.ownerUid,
+        userId:mediaOwnerUid,
         type:'booking_media_review',
         target:'user',
         deliveryType:'external',

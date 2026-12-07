@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'media_image.dart' show resolveSingleAxisDecodeBounds;
 
 class PropertyImage extends StatelessWidget {
   final String imagePath;
@@ -20,12 +21,21 @@ class PropertyImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final decodeBounds = resolveSingleAxisDecodeBounds(
+      width: width,
+      height: height,
+      devicePixelRatio: dpr,
+      maxPx: 1400,
+      fallbackLogicalWidth: 500,
+    );
     final Widget image;
 
     if (_isAsset) {
-      image = _buildAssetImage(isDark);
+      image = _buildAssetImage(isDark, decodeBounds.width, decodeBounds.height);
     } else {
-      image = _buildCachedNetworkImageProvider(isDark);
+      image = _buildCachedNetworkImageProvider(
+          isDark, decodeBounds.width, decodeBounds.height);
     }
 
     if (borderRadius == null) {
@@ -38,7 +48,7 @@ class PropertyImage extends StatelessWidget {
     );
   }
 
-  Widget _buildAssetImage(bool isDark) {
+  Widget _buildAssetImage(bool isDark, int? cacheWidth, int? cacheHeight) {
     return Container(
       width: width,
       height: height,
@@ -48,17 +58,22 @@ class PropertyImage extends StatelessWidget {
         imagePath,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
         fit: BoxFit.contain,
         errorBuilder: (_, __, ___) => _errorWidget(isDark),
       ),
     );
   }
 
-  Widget _buildCachedNetworkImageProvider(bool isDark) {
+  Widget _buildCachedNetworkImageProvider(
+      bool isDark, int? memWidth, int? memHeight) {
     return CachedNetworkImage(
       imageUrl: imagePath,
       width: width,
       height: height,
+      memCacheWidth: memWidth,
+      memCacheHeight: memHeight,
       fit: BoxFit.cover,
       placeholder: (_, __) => Container(
         width: width,

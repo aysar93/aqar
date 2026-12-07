@@ -6,10 +6,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 class UserProvider extends ChangeNotifier {
+  String? uid;
   String name = "";
   String phone = "";
   String photoUrl = "";
   bool isAdmin = false;
+  int _loadGen = 0;
   StreamSubscription<User?>? _authSubscription;
 
   UserProvider() {
@@ -20,38 +22,76 @@ class UserProvider extends ChangeNotifier {
     }
   }
 
+  /// Applies profile fields bound to [targetUid] (used by loadUser and tests).
+  void applyLoadedProfile({
+    required String targetUid,
+    Map<String, dynamic>? data,
+  }) {
+    uid = targetUid;
+    if (data != null) {
+      name = (data["name"] ?? "").toString();
+      phone = (data["phone"] ?? "").toString();
+      photoUrl = (data["photoUrl"] ?? data["photo"] ?? "").toString();
+      isAdmin = data["isAdmin"] == true;
+    } else {
+      name = "";
+      phone = "";
+      photoUrl = "";
+      isAdmin = false;
+    }
+    notifyListeners();
+  }
+
   Future<void> loadUser() async {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
+      _loadGen++;
       clear();
       return;
+    }
+
+    final targetUid = user.uid;
+    final gen = ++_loadGen;
+
+    // Never retain a previous user's identity/admin state across account switch.
+    if (uid != targetUid) {
+      clear(notify: false);
     }
 
     try {
       final doc = await FirebaseFirestore.instance
           .collection("users")
-          .doc(user.uid)
+          .doc(targetUid)
           .get();
 
-      if (doc.exists) {
-        final data = doc.data()!;
+      if (gen != _loadGen ||
+          FirebaseAuth.instance.currentUser?.uid != targetUid) {
+        return;
+      }
 
-        name = data["name"] ?? "";
-        phone = data["phone"] ?? "";
-        photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
-        isAdmin = data["isAdmin"] == true;
+      if (doc.exists) {
+        applyLoadedProfile(targetUid: targetUid, data: doc.data());
       } else {
+        applyLoadedProfile(targetUid: targetUid, data: null);
+      }
+      return;
+    } catch (_) {
+      if (gen != _loadGen ||
+          FirebaseAuth.instance.currentUser?.uid != targetUid) {
+        return;
+      }
+      // Preserve last known state ONLY if it already belongs to targetUid.
+      if (uid != targetUid) {
         clear(notify: false);
       }
-    } catch (_) {
-      // Preserve last known state on transient Firestore read failure.
     }
 
     notifyListeners();
   }
 
   void clear({bool notify = true}) {
+    uid = null;
     name = "";
     phone = "";
     photoUrl = "";

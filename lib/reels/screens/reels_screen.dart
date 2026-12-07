@@ -1,5 +1,6 @@
 import '../../moderation/user_blocks.dart';
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -84,7 +85,6 @@ class _ReelsScreenState extends State<ReelsScreen> {
                 children: [
                   PageView.builder(
                     scrollDirection: Axis.vertical,
-                    allowImplicitScrolling: true,
                     itemCount: reels.length,
                     onPageChanged: (value) {
                       setState(() => _index = value);
@@ -190,6 +190,8 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
   }
 
   VideoPlayerController? _controller;
+  int _prepareGen = 0;
+  bool _navigating = false;
   bool _muted = false;
   bool _ended = false;
   bool _trackedView = false;
@@ -202,7 +204,9 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
     _auth = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (mounted && user?.uid != _actor) setState(_interactions);
     });
-    _prepare();
+    if (widget.active) {
+      _prepare();
+    }
   }
 
   bool get _isImageMedia {
@@ -223,21 +227,34 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       if (mounted) setState(() {});
       return;
     }
+    final gen = ++_prepareGen;
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted || !widget.active || gen != _prepareGen) return;
     _muted = prefs.getBool('reels_muted') ?? false;
     _quality = prefs.getString('reels_quality') ?? 'auto';
     final url = widget.reel.qualityUrls[_quality] ?? widget.reel.videoUrl;
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
-    _controller = controller;
-    controller.addListener(_listen);
     try {
       await controller.initialize();
+      if (!mounted || !widget.active || gen != _prepareGen) {
+        await controller.dispose();
+        return;
+      }
       await controller.setLooping(false);
       await controller.setVolume(_muted ? 0 : 1);
-      if (widget.active) await controller.play();
-      if (mounted) setState(() {});
+      if (!mounted || !widget.active || gen != _prepareGen) {
+        await controller.dispose();
+        return;
+      }
+      _controller?.removeListener(_listen);
+      _controller?.dispose();
+      _controller = controller;
+      controller.addListener(_listen);
+      if (widget.active && !_navigating) await controller.play();
+      if (mounted && gen == _prepareGen) setState(() {});
     } catch (_) {
-      if (mounted) setState(() {});
+      await controller.dispose();
+      if (mounted && gen == _prepareGen) setState(() {});
     }
   }
 
@@ -259,6 +276,17 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
     }
   }
 
+  void _disposeController() {
+    _prepareGen++;
+    final c = _controller;
+    _controller = null;
+    if (c != null) {
+      c.removeListener(_listen);
+      c.pause();
+      c.dispose();
+    }
+  }
+
   @override
   void didUpdateWidget(covariant ReelPlayerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -270,17 +298,21 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       return;
     }
     if (widget.active && !oldWidget.active) {
-      _controller?.play();
+      if (_controller == null) {
+        _prepare();
+      } else {
+        _controller?.play();
+      }
     } else if (!widget.active && oldWidget.active) {
-      _controller?.pause();
+      _disposeController();
+      if (mounted) setState(() {});
     }
   }
 
   @override
   void dispose() {
     _auth?.cancel();
-    _controller?.removeListener(_listen);
-    _controller?.dispose();
+    _disposeController();
     super.dispose();
   }
 
@@ -325,18 +357,19 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
     if (selected == null || selected == _quality) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('reels_quality', selected);
-    await _controller?.dispose();
+    _disposeController();
     _quality = selected;
-    _controller = null;
     _ended = false;
     _trackedView = false;
     if (mounted) setState(() {});
+    if (!mounted || !widget.active) return;
     await _prepare();
   }
 
   Future<void> _openProperty() async {
     final id = widget.reel.propertyId;
-    if (id == null || id.isEmpty) return;
+    if (id == null || id.isEmpty || _navigating) return;
+    _navigating = true;
     ReelService.instance.track(widget.reel.id, 'propertyClick');
     final wasPlaying = _controller?.value.isPlaying == true;
     _controller?.pause();
@@ -344,11 +377,15 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       final doc =
           await FirebaseFirestore.instance.collection('properties').doc(id).get();
       if (doc.exists && mounted) {
-        PropertyNavigator.open(
+        await PropertyNavigator.open(
             context, PropertyModel.fromMap(doc.data()!, doc.id));
       }
     } finally {
-      if (mounted && widget.active && wasPlaying) {
+      _navigating = false;
+      if (mounted &&
+          widget.active &&
+          wasPlaying &&
+          _controller?.value.isInitialized == true) {
         _controller?.play();
       }
     }
@@ -480,10 +517,15 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       },
       child: Stack(fit: StackFit.expand, children: [
         if (_isImageMedia)
-          Image.network(
-            widget.reel.videoUrl,
+          CachedNetworkImage(
+            imageUrl: widget.reel.videoUrl,
             fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const ColoredBox(
+            memCacheWidth:
+                ((MediaQuery.maybeSizeOf(context)?.width ?? 420) *
+                        (MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0))
+                    .round()
+                    .clamp(360, 1440),
+            errorWidget: (_, __, ___) => const ColoredBox(
               color: Colors.black,
               child: Center(
                 child: Icon(Icons.broken_image_outlined,

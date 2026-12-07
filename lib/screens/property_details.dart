@@ -181,6 +181,8 @@ class PropertyGalleryVideoItem extends StatefulWidget {
 
 class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
   VideoPlayerController? _controller;
+  int _initGen = 0;
+  bool _isInitializing = false;
   bool _isInitialized = false;
   bool _hasError = false;
   bool _showControls = true;
@@ -189,28 +191,63 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
   @override
   void initState() {
     super.initState();
-    _initController();
+    if (widget.isCurrentSlide) {
+      _initController();
+    }
+  }
+
+  void _disposeVideoController() {
+    _initGen++;
+    _isInitializing = false;
+    _hideControlsTimer?.cancel();
+    final old = _controller;
+    _controller = null;
+    old?.dispose();
   }
 
   Future<void> _initController() async {
+    if (_isInitializing || _isInitialized) return;
+    final old = _controller;
+    _controller = null;
+    old?.dispose();
+    final gen = ++_initGen;
+    _isInitializing = true;
+    if (mounted && _hasError) {
+      setState(() {
+        _hasError = false;
+      });
+    } else {
+      _hasError = false;
+    }
+    VideoPlayerController? controller;
     try {
       final uri = Uri.parse(widget.videoUrl);
-      final controller = VideoPlayerController.networkUrl(uri);
-      _controller = controller;
+      controller = VideoPlayerController.networkUrl(uri);
       await controller.initialize();
-      await controller.setLooping(true);
-      if (mounted) {
-        setState(() {
-          _isInitialized = true;
-          _hasError = false;
-        });
+      if (!mounted || gen != _initGen) {
+        await controller.dispose();
+        return;
       }
+      await controller.setLooping(true);
+      if (!mounted || gen != _initGen) {
+        await controller.dispose();
+        return;
+      }
+      _controller = controller;
+      _isInitializing = false;
+      setState(() {
+        _isInitialized = true;
+        _hasError = false;
+      });
     } catch (e) {
       debugPrint('Error initializing property gallery video: $e');
-      if (mounted) {
+      await controller?.dispose();
+      if (mounted && gen == _initGen) {
         setState(() {
-          _hasError = true;
+          _controller = null;
+          _isInitializing = false;
           _isInitialized = false;
+          _hasError = true;
         });
       }
     }
@@ -219,16 +256,22 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
   @override
   void didUpdateWidget(PropertyGalleryVideoItem oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoUrl != widget.videoUrl) {
+      _disposeVideoController();
+      _isInitialized = false;
+      _hasError = false;
+      if (widget.isCurrentSlide) {
+        _initController();
+      }
+      return;
+    }
     if (!widget.isCurrentSlide && (_controller?.value.isPlaying ?? false)) {
       _controller?.pause();
       if (mounted) setState(() {});
-    }
-    if (oldWidget.videoUrl != widget.videoUrl) {
-      _hideControlsTimer?.cancel();
-      _controller?.dispose();
-      _controller = null;
-      _isInitialized = false;
-      _hasError = false;
+    } else if (widget.isCurrentSlide &&
+        _controller == null &&
+        !_isInitializing &&
+        !_hasError) {
       _initController();
     }
   }
@@ -261,8 +304,7 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
 
   @override
   void dispose() {
-    _hideControlsTimer?.cancel();
-    _controller?.dispose();
+    _disposeVideoController();
     super.dispose();
   }
 
@@ -436,11 +478,12 @@ class _PropertyDetailsState extends State<PropertyDetails> {
   String contactLogo = '';
   String? contactOfficeId;
 
-  int activeImage = 0;
+  final ValueNotifier<int> _activeImageNotifier = ValueNotifier<int>(0);
+  int _commentsLimit = 30;
   bool expandedDescription = false;
   int currentViews = 0;
 
-  late final Stream<QuerySnapshot<Map<String, dynamic>>> _comments;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _comments;
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _liveProperty;
   final _replies = <String, Stream<QuerySnapshot<Map<String, dynamic>>>>{};
   Stream<QuerySnapshot<Map<String, dynamic>>> _repliesFor(String id) =>
@@ -453,7 +496,18 @@ class _PropertyDetailsState extends State<PropertyDetails> {
               .doc(id)
               .collection('replies')
               .orderBy('createdAt', descending: true)
+              .limit(30)
               .safeSnapshots());
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _buildCommentsStream() =>
+      SharedStream(FirebaseFirestore.instance
+              .collection('properties')
+              .doc(widget.docId)
+              .collection('comments')
+              .orderBy('createdAt', descending: true)
+              .limit(_commentsLimit)
+              .safeSnapshots())
+          .stream;
   bool showComments = false;
   bool allowComments = true;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
@@ -477,12 +531,7 @@ class _PropertyDetailsState extends State<PropertyDetails> {
   void initState() {
     super.initState();
 
-    _comments = SharedStream(FirebaseFirestore.instance
-            .collection('properties')
-            .doc(widget.docId)
-            .collection('comments')
-            .safeSnapshots())
-        .stream;
+    _comments = _buildCommentsStream();
     _liveProperty = (widget.docId?.isNotEmpty ?? false)
         ? SharedStream(FirebaseFirestore.instance
                 .collection('properties')
@@ -522,6 +571,7 @@ class _PropertyDetailsState extends State<PropertyDetails> {
   @override
   void dispose() {
     _favoriteSubscription?.cancel();
+    _activeImageNotifier.dispose();
     commentController.dispose();
     replyController.dispose();
     _commentsSettingsSubscription?.cancel();
@@ -1161,49 +1211,11 @@ class _PropertyDetailsState extends State<PropertyDetails> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
-              PhotoViewGallery.builder(
-                itemCount: widget.images.isEmpty ? 1 : widget.images.length,
-                pageController: PageController(initialPage: initialIndex),
-                builder: (context, index) {
-                  final galleryUrl = widget.images.isEmpty
-                      ? PropertyDefaultImages.resolveDisplayImage(
-                          images: widget.images,
-                          imageUrl: widget.imageUrl,
-                          propertyType: widget.propertyType,
-                        )
-                      : widget.images[index].toString();
-                  return PhotoViewGalleryPageOptions(
-                    imageProvider: galleryUrl.startsWith('assets/')
-                        ? AssetImage(galleryUrl)
-                        : CachedNetworkImageProvider(galleryUrl)
-                            as ImageProvider,
-                    minScale: PhotoViewComputedScale.contained,
-                    maxScale: PhotoViewComputedScale.covered * 3,
-                  );
-                },
-                backgroundDecoration: const BoxDecoration(color: Colors.black),
-              ),
-              SafeArea(
-                child: Align(
-                  alignment: Alignment.topLeft,
-                  child: IconButton(
-                    icon: const Icon(
-                      Icons.close,
-                      color: Colors.white,
-                      size: 30,
-                    ),
-                    onPressed: () {
-                      Navigator.pop(context);
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
+        builder: (_) => _PropertyPhotoGalleryScreen(
+          images: widget.images,
+          imageUrl: widget.imageUrl,
+          propertyType: widget.propertyType,
+          initialIndex: initialIndex,
         ),
       ),
     );
@@ -1966,73 +1978,89 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                       ],
                     ),
                   ),
-                StreamBuilder<QuerySnapshot>(
-                  stream: _repliesFor(commentId),
-                  builder: (context, snapshot) {
-                    if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                      return const SizedBox();
-                    }
-
-                    final replies = snapshot.data!.docs;
-                    final expanded = expandedReplies[commentId] ?? false;
-
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 8),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(12),
-                          onTap: () {
-                            setState(() {
-                              expandedReplies[commentId] = !expanded;
-                            });
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  expanded
-                                      ? Icons.keyboard_arrow_up
-                                      : Icons.keyboard_arrow_down,
-                                  color: const Color(0xffC5A16B),
+                Builder(builder: (context) {
+                  final expanded = expandedReplies[commentId] ?? false;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 4),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () {
+                          setState(() {
+                            expandedReplies[commentId] = !expanded;
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                expanded
+                                    ? Icons.keyboard_arrow_up
+                                    : Icons.keyboard_arrow_down,
+                                color: const Color(0xffC5A16B),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                expanded ? "إخفاء الردود" : "عرض الردود",
+                                style: const TextStyle(
+                                  color: Color(0xffC5A16B),
+                                  fontWeight: FontWeight.bold,
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  expanded
-                                      ? "إخفاء الردود"
-                                      : "عرض الردود (${replies.length})",
-                                  style: const TextStyle(
-                                    color: Color(0xffC5A16B),
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeInOut,
-                          child: expanded
-                              ? Column(
-                                  children: replies.map((doc) {
-                                    final reply =
-                                        doc.data() as Map<String, dynamic>;
+                      ),
+                      if (expanded)
+                        StreamBuilder<QuerySnapshot>(
+                          stream: _repliesFor(commentId),
+                          builder: (context, snapshot) {
+                            if (!snapshot.hasData) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Color(0xffC5A16B),
+                                  ),
+                                ),
+                              );
+                            }
+                            final replies = snapshot.data!.docs;
+                            if (replies.isEmpty) {
+                              return const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 6),
+                                child: Text(
+                                  "لا توجد ردود",
+                                  style: TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              );
+                            }
+                            return Column(
+                              children: replies.map((doc) {
+                                final reply =
+                                    doc.data() as Map<String, dynamic>;
 
-                                    if (hiddenForViewer(context, reply))
-                                      return const SizedBox.shrink();
-                                    return Column(children: [
-                                      TextButton.icon(
-                                          onPressed: () =>
-                                              showUserContentReportDialog(
-                                                  context,
-                                                  (reply['userId'] ?? '')
-                                                      .toString(),
-                                                  targetPath:
-                                                      'properties/${widget.docId}/comments/$commentId/replies/${doc.id}'),
-                                          icon: const Icon(Icons.flag_outlined),
+                                if (hiddenForViewer(context, reply))
+                                  return const SizedBox.shrink();
+                                return Column(children: [
+                                  TextButton.icon(
+                                      onPressed: () =>
+                                          showUserContentReportDialog(
+                                              context,
+                                              (reply['userId'] ?? '')
+                                                  .toString(),
+                                              targetPath:
+                                                  'properties/${widget.docId}/comments/$commentId/replies/${doc.id}'),
+                                      icon: const Icon(Icons.flag_outlined),
                                           label: const Text('الإبلاغ عن الرد')),
                                       Container(
                                         margin: const EdgeInsets.only(
@@ -2114,9 +2142,9 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                                       )
                                     ]);
                                   }).toList(),
-                                )
-                              : const SizedBox(),
-                        ),
+                                );
+                              },
+                            ),
                       ],
                     );
                   },
@@ -2340,18 +2368,20 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                       pauseAutoPlayOnTouch: true,
                       pauseAutoPlayOnManualNavigate: true,
                       onPageChanged: (index, reason) {
-                        setState(() {
-                          activeImage = index;
-                        });
+                        _activeImageNotifier.value = index;
                       },
                     ),
                     itemBuilder: (_, index, __) {
                       final slide = mediaSlides[index];
                       if (slide.isVideo) {
-                        return PropertyGalleryVideoItem(
-                          videoUrl: slide.url,
-                          thumbnailUrl: slide.thumbnailUrl,
-                          isCurrentSlide: activeImage == index,
+                        return ValueListenableBuilder<int>(
+                          valueListenable: _activeImageNotifier,
+                          builder: (_, currentIdx, __) =>
+                              PropertyGalleryVideoItem(
+                            videoUrl: slide.url,
+                            thumbnailUrl: slide.thumbnailUrl,
+                            isCurrentSlide: currentIdx == index,
+                          ),
                         );
                       }
                       return GestureDetector(
@@ -2409,11 +2439,14 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                       color: Colors.black54,
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: Text(
-                      "${activeImage + 1}/${mediaSlides.length}",
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _activeImageNotifier,
+                      builder: (_, currentIdx, __) => Text(
+                        "${currentIdx + 1}/${mediaSlides.length}",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
                   ),
@@ -2439,13 +2472,16 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                 Positioned(
                   bottom: 12,
                   left: 16,
-                  child: AnimatedSmoothIndicator(
-                    activeIndex: activeImage.clamp(0, mediaSlides.length - 1),
-                    count: mediaSlides.length,
-                    effect: ExpandingDotsEffect(
-                      dotHeight: AqarSizes.detailsDot(context),
-                      dotWidth: AqarSizes.detailsDot(context),
-                      expansionFactor: 3,
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _activeImageNotifier,
+                    builder: (_, currentIdx, __) => AnimatedSmoothIndicator(
+                      activeIndex: currentIdx.clamp(0, mediaSlides.length - 1),
+                      count: mediaSlides.length,
+                      effect: ExpandingDotsEffect(
+                        dotHeight: AqarSizes.detailsDot(context),
+                        dotWidth: AqarSizes.detailsDot(context),
+                        expansionFactor: 3,
+                      ),
                     ),
                   ),
                 ),
@@ -4111,20 +4147,43 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                         return const SizedBox();
                       }
 
-                      return ListView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: docs.length,
-                        itemBuilder: (context, index) {
-                          final data =
-                              docs[index].data() as Map<String, dynamic>;
+                      return Column(
+                        children: [
+                          ListView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: docs.length,
+                            itemBuilder: (context, index) {
+                              final data =
+                                  docs[index].data() as Map<String, dynamic>;
 
-                          if (data["isHidden"] == true) {
-                            return const SizedBox();
-                          }
+                              if (data["isHidden"] == true) {
+                                return const SizedBox();
+                              }
 
-                          return commentItem(data, docs[index].id);
-                        },
+                              return commentItem(data, docs[index].id);
+                            },
+                          ),
+                          if (docs.length >= _commentsLimit)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: TextButton(
+                                onPressed: () {
+                                  setState(() {
+                                    _commentsLimit += 30;
+                                    _comments = _buildCommentsStream();
+                                  });
+                                },
+                                child: const Text(
+                                  'عرض المزيد من التعليقات',
+                                  style: TextStyle(
+                                    color: Color(0xffC5A16B),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       );
                     },
                   ),
@@ -4238,6 +4297,91 @@ class _PropertyLocationRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PropertyPhotoGalleryScreen extends StatefulWidget {
+  final List images;
+  final String imageUrl;
+  final String propertyType;
+  final int initialIndex;
+
+  const _PropertyPhotoGalleryScreen({
+    required this.images,
+    required this.imageUrl,
+    required this.propertyType,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_PropertyPhotoGalleryScreen> createState() =>
+      _PropertyPhotoGalleryScreenState();
+}
+
+class _PropertyPhotoGalleryScreenState
+    extends State<_PropertyPhotoGalleryScreen> {
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          PhotoViewGallery.builder(
+            itemCount: widget.images.isEmpty ? 1 : widget.images.length,
+            pageController: _pageController,
+            builder: (context, index) {
+              final galleryUrl = widget.images.isEmpty
+                  ? PropertyDefaultImages.resolveDisplayImage(
+                      images: widget.images,
+                      imageUrl: widget.imageUrl,
+                      propertyType: widget.propertyType,
+                    )
+                  : widget.images[index].toString();
+              return PhotoViewGalleryPageOptions(
+                imageProvider: galleryUrl.startsWith('assets/')
+                    ? AssetImage(galleryUrl)
+                    : CachedNetworkImageProvider(
+                        galleryUrl,
+                        maxWidth: 1600,
+                      ) as ImageProvider,
+                minScale: PhotoViewComputedScale.contained,
+                maxScale: PhotoViewComputedScale.covered * 3,
+              );
+            },
+            backgroundDecoration: const BoxDecoration(color: Colors.black),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: IconButton(
+                icon: const Icon(
+                  Icons.close,
+                  color: Colors.white,
+                  size: 30,
+                ),
+                onPressed: () {
+                  Navigator.pop(context);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

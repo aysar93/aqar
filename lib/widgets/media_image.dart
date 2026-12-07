@@ -7,6 +7,37 @@ import 'package:flutter/material.dart';
 import '../services/media_store.dart';
 import '../services/media_location.dart';
 
+/// Computes single-axis decode bounds (`cacheWidth` OR `cacheHeight`, never both)
+/// so Flutter's `ResizeImage` preserves the original photo aspect ratio without
+/// stretching or squashing landscape, portrait, or square images.
+({int? width, int? height}) resolveSingleAxisDecodeBounds({
+  double? width,
+  double? height,
+  required double devicePixelRatio,
+  int minPx = 64,
+  int maxPx = 1400,
+  double? fallbackLogicalWidth = 600,
+}) {
+  final dpr = devicePixelRatio.isFinite && devicePixelRatio > 0
+      ? devicePixelRatio
+      : 2.0;
+  int? scale(double? logical) {
+    if (logical == null || !logical.isFinite || logical <= 0) return null;
+    return (logical * dpr).round().clamp(minPx, maxPx);
+  }
+
+  final w = scale(width);
+  final h = scale(height);
+  if (w != null && h != null) {
+    return w >= h ? (width: w, height: null) : (width: null, height: h);
+  }
+  if (w != null || h != null) {
+    return (width: w, height: h);
+  }
+  final fallback = scale(fallbackLogicalWidth);
+  return (width: fallback, height: null);
+}
+
 // Private images use authenticated SDK reads, never a persistent network-image cache.
 // Legacy Cloudinary and public HTTPS links continue using the existing network path.
 class MediaImage extends StatefulWidget {
@@ -38,9 +69,27 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
   Timer? _retry;
   int _attempt = 0;
   int _epoch = 0;
+  bool _hasError = false;
+  bool _observingLifecycle = false;
+
+  void _ensureLifecycleObserver() {
+    if (_observingLifecycle) return;
+    _observingLifecycle = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _removeLifecycleObserver() {
+    if (!_observingLifecycle) return;
+    _observingLifecycle = false;
+    WidgetsBinding.instance.removeObserver(this);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
+    if (state == AppLifecycleState.resumed && mounted && _hasError) {
+      _retry?.cancel();
+      _hasError = false;
+      _removeLifecycleObserver();
       setState(() {
         _epoch++;
         _load();
@@ -51,7 +100,7 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _retry?.cancel();
-    WidgetsBinding.instance.removeObserver(this);
+    _removeLifecycleObserver();
     super.dispose();
   }
 
@@ -69,12 +118,16 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
         error is! TimeoutException) {
       return;
     }
+    _hasError = true;
+    _ensureLifecycleObserver();
     if (_retry?.isActive ?? false) {
       return;
     }
     const seconds = [5, 10, 20, 40, 60];
     _retry = Timer(Duration(seconds: seconds[_attempt < 4 ? _attempt : 4]), () {
       if (mounted) {
+        _hasError = false;
+        _removeLifecycleObserver();
         setState(() {
           _attempt++;
         });
@@ -89,14 +142,19 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void didUpdateWidget(MediaImage old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url || old.store != widget.store) _load();
+    if (old.url != widget.url || old.store != widget.store) {
+      _retry?.cancel();
+      _attempt = 0;
+      _hasError = false;
+      _removeLifecycleObserver();
+      _load();
+    }
   }
 
   bool get _privateImage => MediaLocation.needsAuth(widget.url, _bucket);
@@ -110,6 +168,15 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
       const Icon(Icons.broken_image);
   @override
   Widget build(BuildContext context) {
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
+    final decodeBounds = resolveSingleAxisDecodeBounds(
+      width: widget.width,
+      height: widget.height,
+      devicePixelRatio: dpr,
+      maxPx: 1600,
+      fallbackLogicalWidth: 600,
+    );
+
     if (!_privateImage) {
       return CachedNetworkImage(
           key: ValueKey('${widget.url}:$_attempt:$_epoch'),
@@ -117,6 +184,8 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
           cacheManager: widget.publicCacheManager,
           width: widget.width,
           height: widget.height,
+          memCacheWidth: decodeBounds.width,
+          memCacheHeight: decodeBounds.height,
           fit: widget.fit,
           filterQuality: widget.filterQuality,
           imageBuilder: widget.opacity == null
@@ -154,16 +223,26 @@ class _MediaImageState extends State<MediaImage> with WidgetsBindingObserver {
               key: ValueKey('${auth.data!.uid}:${widget.url}:$_epoch'),
               future: _bytes,
               builder: (context, state) {
-                if (state.hasError) return _error(state.error!);
+                if (state.hasError) {
+                  _hasError = true;
+                  _ensureLifecycleObserver();
+                  return _error(state.error!);
+                }
                 if (!state.hasData) {
                   return SizedBox(
                       width: widget.width,
                       height: widget.height,
                       child: const Center(child: CircularProgressIndicator()));
                 }
+                if (_hasError) {
+                  _hasError = false;
+                  _removeLifecycleObserver();
+                }
                 return Image.memory(state.data!,
                     width: widget.width,
                     height: widget.height,
+                    cacheWidth: decodeBounds.width,
+                    cacheHeight: decodeBounds.height,
                     fit: widget.fit,
                     errorBuilder: widget.errorBuilder);
               });

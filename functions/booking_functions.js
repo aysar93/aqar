@@ -273,14 +273,31 @@ const {
 } = require('./booking_media_approval_guard');
 
 exports.reviewBookingMedia = onCall(async r=>{
-  const ref=db.doc(`booking_media_reviews/${id(r.data.mediaId)}`);
+  const preActor = await actor(r);
+  if (preActor.isAdmin !== true) {
+    throw new HttpsError('permission-denied', 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+  }
+  const ref=db.doc(`booking_media_reviews/${id(r.data?.mediaId)}`);
+  if (typeof r.data?.approved !== 'boolean') fail('قرار غير صالح');
   const rawReason = typeof r.data?.reason === 'string' ? r.data.reason.trim().slice(0, 1000) : '';
   const approved = r.data.approved===true;
+  const isPendingStatus = (status) => {
+    const normalized = typeof status === 'string' ? status.trim() : '';
+    return PENDING_REVIEW_STATUSES.includes(normalized) || PENDING_REVIEW_STATUSES.includes(normalized.toLowerCase());
+  };
+  const resolveOwnerUid = (doc) => {
+    if (typeof doc?.ownerUid === 'string' && doc.ownerUid.trim()) return doc.ownerUid.trim();
+    if (typeof doc?.ownerId === 'string' && doc.ownerId.trim()) return doc.ownerId.trim();
+    return '';
+  };
   let verifiedPath = null;
   if (approved) {
     const pre = (await ref.get()).data();
-    const preOwner = pre?.ownerUid || pre?.ownerId;
-    if (!pre || !isCanonicalVenueMediaPath(pre, ref.id, pre.venueId, preOwner)) {
+    if (!pre) fail('طلب مراجعة الوسائط غير موجود');
+    if ([2, 3].includes(pre.schemaVersion)) fail('استخدم مسار مراجعة الوسائط الخارجية لهذا المستند');
+    if (!isPendingStatus(pre.status)) fail('طلب الوسائط لم يعد بانتظار المراجعة');
+    const preOwner = resolveOwnerUid(pre);
+    if (!preOwner || !isCanonicalVenueMediaPath(pre, ref.id, pre.venueId, preOwner)) {
       fail('مسار الملف غير صالح');
     }
     const [fileExists] = await bookingStorageBucket().file(pre.path).exists();
@@ -289,10 +306,18 @@ exports.reviewBookingMedia = onCall(async r=>{
   }
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), m=(await tx.get(ref)).data();
-    if(u.isAdmin!==true || !m || !PENDING_REVIEW_STATUSES.includes(m.status) || m.ownerId===u.uid) fail('مراجعة إدارية مستقلة مطلوبة');
+    if (u.isAdmin !== true) fail('صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+    if (!m) fail('طلب مراجعة الوسائط غير موجود');
+    if ([2, 3].includes(m.schemaVersion)) fail('استخدم مسار مراجعة الوسائط الخارجية لهذا المستند');
+    if (!isPendingStatus(m.status)) fail('طلب الوسائط لم يعد بانتظار المراجعة');
+    const mediaOwnerUid = resolveOwnerUid(m);
+    if (!mediaOwnerUid) fail('بيانات مالك الوسائط غير مكتملة');
+    if (mediaOwnerUid === u.uid) fail('مراجعة إدارية مستقلة مطلوبة: لا يمكن للمسؤول اعتماد وسائط مكان يملكه بنفسه');
     if (approved && m.path !== verifiedPath) fail('مسار الملف تغير أثناء المراجعة');
     const venueRef=db.doc(`booking_venues/${m.venueId}`), v=(await tx.get(venueRef)).data();
-    if(!v || v.ownerId!==m.ownerId || ((v.mediaPaths || []).length>=20 && approved)) fail('تغير المالك أو تجاوز حد 20 ملفًا');
+    const owner=(await tx.get(db.doc(`users/${mediaOwnerUid}`))).data();
+    if (approved && (!owner || owner.isBlocked)) fail('المالك غير متاح');
+    if(!v || v.ownerId!==mediaOwnerUid || ((v.mediaPaths || []).length>=20 && approved)) fail('تغير المالك أو تجاوز حد 20 ملفًا');
     tx.update(ref,{
       status:approved?'approved':'rejected',
       reviewDecision:approved?'approved':'rejected',
@@ -302,10 +327,10 @@ exports.reviewBookingMedia = onCall(async r=>{
     });
     if(approved) tx.update(venueRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewMedia',after:{path:m.path,approved,reason:rawReason || null},createdAt:FieldValue.serverTimestamp()});
-    if(m.ownerId) {
+    if(mediaOwnerUid) {
       const venueTitle = v?.name ? ` (${v.name})` : '';
       tx.create(db.collection('notifications').doc(),{
-        userId:m.ownerId,
+        userId:mediaOwnerUid,
         type:'booking_media_review',
         target:'user',
         deliveryType:'external',
@@ -323,10 +348,18 @@ exports.reviewBookingMedia = onCall(async r=>{
   }); return {ok:true};
 });
 exports.reviewBookingOwnershipProof = onCall(async r=>{
-  const venueId=id(r.data.venueId), ref=db.doc(`booking_ownership_proofs/${venueId}`), venueRef=db.doc(`booking_venues/${venueId}`);
+  const preActor = await actor(r);
+  if (preActor.isAdmin !== true) {
+    throw new HttpsError('permission-denied', 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+  }
+  const venueId=id(r.data?.venueId), ref=db.doc(`booking_ownership_proofs/${venueId}`), venueRef=db.doc(`booking_venues/${venueId}`);
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx), proof=(await tx.get(ref)).data(), v=(await tx.get(venueRef)).data();
-    if(u.isAdmin!==true || !v || !proof || proof.ownerId!==v.ownerId || proof.status!=='pending') fail('مراجع إداري مستقل مطلوب');
+    if (u.isAdmin !== true) throw new HttpsError('permission-denied', 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+    if (!v || !proof || proof.ownerId !== v.ownerId || proof.status !== 'pending') fail('طلب إثبات الملكية غير صالح أو لم يعد معلقاً');
+    const ownerUid = (typeof v.ownerUid === 'string' && v.ownerUid.trim()) ? v.ownerUid.trim() : (typeof v.ownerId === 'string' ? v.ownerId.trim() : '');
+    if (!ownerUid) fail('بيانات مالك المكان غير مكتملة');
+    if (u.uid === ownerUid) fail('مراجعة إدارية مستقلة مطلوبة: لا يمكن للمسؤول اعتماد إثبات ملكية مكان يملكه بنفسه');
     const status=r.data.approved===true?'verified':'rejected';
     tx.update(ref,{status,reviewedBy:u.uid,reason:text(r.data.reason,1000),reviewedAt:FieldValue.serverTimestamp()});
     tx.update(venueRef,{verificationStatus:status});
@@ -335,7 +368,11 @@ exports.reviewBookingOwnershipProof = onCall(async r=>{
 });
 
 exports.approveBookingVenue = onCall(async r => {
-  const venueId = id(r.data.venueId);
+  const preActor = await actor(r);
+  if (preActor.isAdmin !== true) {
+    throw new HttpsError('permission-denied', 'صلاحية الإدارة مطلوبة لتنفيذ هذا القرار');
+  }
+  const venueId = id(r.data?.venueId);
   const shouldPublish = r.data.publish !== false;
   const overrideReason = r.data.overrideReason ? text(r.data.overrideReason, 1000) : null;
   const reason = r.data.reason
@@ -372,6 +409,15 @@ exports.approveBookingVenue = onCall(async r => {
     const vSnap = await tx.get(venueRef);
     if (!vSnap.exists) fail('المكان غير موجود');
     const v = vSnap.data();
+    const venueOwnerUid = (typeof v.ownerUid === 'string' && v.ownerUid.trim())
+      ? v.ownerUid.trim()
+      : (typeof v.ownerId === 'string' ? v.ownerId.trim() : '');
+    if (!venueOwnerUid) {
+      fail('بيانات مالك المكان غير مكتملة');
+    }
+    if (u.uid === venueOwnerUid) {
+      fail('مراجعة إدارية مستقلة مطلوبة: لا يمكن للمسؤول اعتماد مكان أو وسائط يملكها بنفسه');
+    }
 
     if (v.verificationStatus === 'verified' && v.active === shouldPublish && !overrideReason) {
       fail('المكان في نفس الحالة المطلوبة مسبقاً؛ يلزم ذكر سبب إعادة الاعتماد (overrideReason)');

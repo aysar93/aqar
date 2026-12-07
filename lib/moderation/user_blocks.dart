@@ -156,11 +156,14 @@ class _VisibleSnapshot<T extends Object?> implements QuerySnapshot<T> {
   _VisibleSnapshot(this.source);
   final QuerySnapshot<T> source;
   @override
-  List<QueryDocumentSnapshot<T>> get docs => source.docs.where((doc) {
-        final data = doc.data();
-        return data is! Map ||
-            !UserBlocks.instance.hides(Map<String, dynamic>.from(data));
-      }).toList();
+  late final List<QueryDocumentSnapshot<T>> docs = source.docs.where((doc) {
+    final data = doc.data();
+    if (data is! Map) return true;
+    final map = data is Map<String, dynamic>
+        ? data
+        : Map<String, dynamic>.from(data);
+    return !UserBlocks.instance.hides(map);
+  }).toList(growable: false);
   @override
   int get size => docs.length;
   @override
@@ -196,9 +199,13 @@ bool isBlockedContent(
       .any((key) => users.contains(data[key]))) return true;
   if (offices.contains(data['officeId'])) return true;
   for (final key in ['propertySnapshot', 'officeSnapshot']) {
-    if (data[key] is Map &&
-        isBlockedContent(Map<String, dynamic>.from(data[key]), users, offices))
-      return true;
+    final nested = data[key];
+    if (nested is Map) {
+      final nestedMap = nested is Map<String, dynamic>
+          ? nested
+          : Map<String, dynamic>.from(nested);
+      if (isBlockedContent(nestedMap, users, offices)) return true;
+    }
   }
   return false;
 }
