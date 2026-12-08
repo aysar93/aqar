@@ -126,9 +126,53 @@ workflows:
             --dart-define-from-file=config/media.production.json \
             --export-options-plist="$HOME/export_options.plist"
 
+      - name: Upload iOS dSYMs to Firebase Crashlytics
+        script: |
+          set -euo pipefail
+          GSP_FILE="ios/Runner/GoogleService-Info.plist"
+          ARCHIVE_DSYMS="build/ios/archive/Runner.xcarchive/dSYMs"
+
+          if [ ! -f "$GSP_FILE" ]; then
+            echo "ERROR: Missing Firebase config file at $GSP_FILE."
+            exit 1
+          fi
+          if ! plutil -lint "$GSP_FILE" >/dev/null 2>&1; then
+            echo "ERROR: Invalid plist format for $GSP_FILE."
+            exit 1
+          fi
+          if [ ! -d "$ARCHIVE_DSYMS" ]; then
+            echo "ERROR: Current build archive dSYMs directory not found at $ARCHIVE_DSYMS."
+            exit 1
+          fi
+
+          DSYM_COUNT=$(find "$ARCHIVE_DSYMS" -maxdepth 1 -name "*.dSYM" -type d | wc -l | tr -d ' ')
+          if [ "$DSYM_COUNT" -eq 0 ]; then
+            echo "ERROR: No .dSYM bundles generated in $ARCHIVE_DSYMS."
+            exit 1
+          fi
+          echo "Found $DSYM_COUNT .dSYM bundle(s) in current build archive. Verifying UUIDs..."
+          dwarfdump --uuid "$ARCHIVE_DSYMS"/*.dSYM
+
+          UPLOAD_SYMBOLS=$(find \
+            "$HOME/Library/Developer/Xcode/DerivedData" \
+            "$CM_BUILD_DIR/build" \
+            "$CM_BUILD_DIR/ios" \
+            -path "*/firebase-ios-sdk/Crashlytics/upload-symbols" \
+            -type f 2>/dev/null | head -n 1 || true)
+
+          if [ -z "$UPLOAD_SYMBOLS" ]; then
+            echo "ERROR: Firebase Crashlytics upload-symbols tool not found in SPM checkout."
+            exit 1
+          fi
+          chmod +x "$UPLOAD_SYMBOLS"
+          echo "Uploading dSYMs to Firebase Crashlytics using SPM upload-symbols..."
+          "$UPLOAD_SYMBOLS" -gsp "$GSP_FILE" -p ios "$ARCHIVE_DSYMS"
+          echo "Firebase Crashlytics dSYM upload completed successfully."
+
     artifacts:
       - build/ios/ipa/*.ipa
       - build/ios/archive/*.xcarchive
+      - build/ios/archive/Runner.xcarchive/dSYMs/*.dSYM
       - /tmp/xcodebuild_logs/*.log
       - flutter_drive.log
 
