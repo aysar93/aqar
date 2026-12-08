@@ -131,6 +131,7 @@ workflows:
           set -euo pipefail
           GSP_FILE="ios/Runner/GoogleService-Info.plist"
           ARCHIVE_DSYMS="build/ios/archive/Runner.xcarchive/dSYMs"
+          ARCHIVE_ZIP="build/ios/archive/Runner-dSYMs.zip"
 
           if [ ! -f "$GSP_FILE" ]; then
             echo "ERROR: Missing Firebase config file at $GSP_FILE."
@@ -150,29 +151,72 @@ workflows:
             echo "ERROR: No .dSYM bundles generated in $ARCHIVE_DSYMS."
             exit 1
           fi
+
           echo "Found $DSYM_COUNT .dSYM bundle(s) in current build archive. Verifying UUIDs..."
-          dwarfdump --uuid "$ARCHIVE_DSYMS"/*.dSYM
+          UUID_OUTPUT=$(dwarfdump --uuid "$ARCHIVE_DSYMS"/*.dSYM 2>&1 || true)
+          if ! printf '%s\n' "$UUID_OUTPUT" | grep -Eq 'UUID: [0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}'; then
+            echo "ERROR: No valid dSYM UUIDs extracted from $ARCHIVE_DSYMS."
+            exit 1
+          fi
+          printf '%s\n' "$UUID_OUTPUT"
 
-          UPLOAD_SYMBOLS=$(find \
-            "$HOME/Library/Developer/Xcode/DerivedData" \
-            "$CM_BUILD_DIR/build" \
-            "$CM_BUILD_DIR/ios" \
-            -path "*/firebase-ios-sdk/Crashlytics/upload-symbols" \
-            -type f 2>/dev/null | head -n 1 || true)
+          # Package current archive dSYMs into a verifiable ZIP artifact
+          rm -f "$ARCHIVE_ZIP"
+          ditto -c -k --sequesterRsrc --keepParent "$ARCHIVE_DSYMS" "$ARCHIVE_ZIP"
+          if [ ! -s "$ARCHIVE_ZIP" ]; then
+            echo "ERROR: Failed to create non-empty dSYM ZIP archive at $ARCHIVE_ZIP."
+            exit 1
+          fi
+          ZIP_LISTING=$(unzip -l "$ARCHIVE_ZIP" 2>&1)
+          if ! printf '%s\n' "$ZIP_LISTING" | grep -Eq 'dSYMs/.*\.dSYM/'; then
+            echo "ERROR: dSYM ZIP archive $ARCHIVE_ZIP does not contain expected dSYMs/*.dSYM entries."
+            exit 1
+          fi
+          echo "Verified dSYM ZIP artifact: $ARCHIVE_ZIP"
 
+          # Resolve Firebase Crashlytics upload-symbols strictly from Runner SPM checkout (newest first)
+          UPLOAD_SYMBOLS=""
+          shopt -s nullglob
+          RUNNER_CANDIDATES=("$HOME/Library/Developer/Xcode/DerivedData"/Runner-*/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols)
+          shopt -u nullglob
+          if [ "${#RUNNER_CANDIDATES[@]}" -gt 0 ]; then
+            UPLOAD_SYMBOLS=$(ls -1t "${RUNNER_CANDIDATES[@]}" 2>/dev/null | head -n 1 || true)
+          fi
+
+          # Explicit fallback strictly inside current build workspace (never unrelated DerivedData apps)
           if [ -z "$UPLOAD_SYMBOLS" ]; then
-            echo "ERROR: Firebase Crashlytics upload-symbols tool not found in SPM checkout."
+            BUILD_ROOT="${CM_BUILD_DIR:-$(pwd)}"
+            WORKSPACE_CANDIDATES=()
+            for search_dir in "$BUILD_ROOT/build" "$BUILD_ROOT/ios"; do
+              if [ -d "$search_dir" ]; then
+                while IFS= read -r match; do
+                  [ -n "$match" ] && WORKSPACE_CANDIDATES+=("$match")
+                done < <(find "$search_dir" -path "*/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols" -type f 2>/dev/null || true)
+              fi
+            done
+            if [ "${#WORKSPACE_CANDIDATES[@]}" -gt 0 ]; then
+              UPLOAD_SYMBOLS=$(ls -1t "${WORKSPACE_CANDIDATES[@]}" 2>/dev/null | head -n 1 || true)
+            fi
+          fi
+
+          if [ -z "$UPLOAD_SYMBOLS" ] || [ ! -f "$UPLOAD_SYMBOLS" ]; then
+            echo "ERROR: Firebase Crashlytics upload-symbols tool not found in Runner SPM checkout."
             exit 1
           fi
           chmod +x "$UPLOAD_SYMBOLS"
-          echo "Uploading dSYMs to Firebase Crashlytics using SPM upload-symbols..."
+          if [ ! -x "$UPLOAD_SYMBOLS" ]; then
+            echo "ERROR: Firebase Crashlytics upload-symbols tool is not executable: $UPLOAD_SYMBOLS"
+            exit 1
+          fi
+
+          echo "Uploading dSYMs to Firebase Crashlytics using Runner SPM upload-symbols..."
           "$UPLOAD_SYMBOLS" -gsp "$GSP_FILE" -p ios "$ARCHIVE_DSYMS"
           echo "Firebase Crashlytics dSYM upload completed successfully."
 
     artifacts:
       - build/ios/ipa/*.ipa
       - build/ios/archive/*.xcarchive
-      - build/ios/archive/Runner.xcarchive/dSYMs/*.dSYM
+      - build/ios/archive/Runner-dSYMs.zip
       - /tmp/xcodebuild_logs/*.log
       - flutter_drive.log
 
