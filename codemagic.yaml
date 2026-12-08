@@ -76,7 +76,7 @@ workflows:
         APPLE_TEAM_ID: "H96JUT8PUM"
         APP_BUNDLE_ID: "com.andalus.aqar"
         APP_BUILD_NAME: "1.0.8"
-        APP_BUILD_NUMBER: "27"
+        APP_BUILD_NUMBER: "28"
       flutter: 3.44.8
       xcode: latest
 
