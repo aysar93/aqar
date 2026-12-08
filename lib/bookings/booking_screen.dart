@@ -2370,6 +2370,7 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
                                   if (step == 0) ...[
                                     BookingVenueDetails(
                                         key: _venueDetailsKey,
+                                        venueId: widget.venueId,
                                         showTabBar: false,
                                         selectedNotifier:
                                             _venueSelectedNotifier,

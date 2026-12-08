@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../services/share_origin.dart';
+import 'booking_favorites_service.dart';
 import 'booking_widgets.dart';
 import 'booking_filters.dart';
 import 'booking_location.dart';
@@ -152,15 +153,21 @@ class BookingVenuePrices extends StatelessWidget {
 class BookingVenueDetails extends StatefulWidget {
   const BookingVenueDetails({
     super.key,
+    this.venueId,
     required this.venue,
     this.showTabBar = true,
     this.selectedNotifier,
     this.scrollController,
+    this.favoritesStore,
+    this.currentUid,
   });
+  final String? venueId;
   final Map<String, dynamic> venue;
   final bool showTabBar;
   final ValueNotifier<int>? selectedNotifier;
   final ScrollController? scrollController;
+  final BookingFavoritesStore? favoritesStore;
+  final String? currentUid;
   static const labels = [
     'التفاصيل',
     'الأسعار',
@@ -544,9 +551,16 @@ class BookingVenueDetailsState extends State<BookingVenueDetails> {
       'youth': 'شباب فقط',
       'both': 'عوائل وشباب'
     }[v['guestType']];
+    final explicitId = widget.venueId?.trim() ?? '';
+    final effectiveVenueId =
+        explicitId.isNotEmpty ? explicitId : (v['id'] ?? '').toString().trim();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       BookingMediaGallery(
           paths: media,
+          venueId: effectiveVenueId,
+          venue: v,
+          favoritesStore: widget.favoritesStore,
+          currentUid: widget.currentUid,
           overlay: Builder(
               builder: (shareCtx) => IconButton.filled(
                   tooltip: 'مشاركة المكان',

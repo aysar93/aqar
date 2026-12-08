@@ -271,6 +271,13 @@ const {
   verifyPendingVenueMediaInStorage,
   selectApprovableVenueMedia,
 } = require('./booking_media_approval_guard');
+const {
+  isBookingVideoPath,
+  isPubliclyEligibleBookingVenue,
+  buildBookingVenueReelId,
+  extractVenueVideoPaths,
+  writeBookingVenueReelsInTx,
+} = require('./booking_venue_reels_sync');
 
 exports.reviewBookingMedia = onCall(async r=>{
   const preActor = await actor(r);
@@ -318,6 +325,15 @@ exports.reviewBookingMedia = onCall(async r=>{
     const owner=(await tx.get(db.doc(`users/${mediaOwnerUid}`))).data();
     if (approved && (!owner || owner.isBlocked)) fail('المالك غير متاح');
     if(!v || v.ownerId!==mediaOwnerUid || ((v.mediaPaths || []).length>=20 && approved)) fail('تغير المالك أو تجاوز حد 20 ملفًا');
+    const shouldAutoCreateReel =
+      approved &&
+      isBookingVideoPath(m.path) &&
+      isPubliclyEligibleBookingVenue(v);
+    const existingReelSnaps = new Map();
+    if (shouldAutoCreateReel) {
+      const reelId = buildBookingVenueReelId(m.venueId, m.path);
+      existingReelSnaps.set(reelId, await tx.get(db.doc(`booking_reels/${reelId}`)));
+    }
     tx.update(ref,{
       status:approved?'approved':'rejected',
       reviewDecision:approved?'approved':'rejected',
@@ -326,6 +342,22 @@ exports.reviewBookingMedia = onCall(async r=>{
       reviewedAt:FieldValue.serverTimestamp(),
     });
     if(approved) tx.update(venueRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
+    if (shouldAutoCreateReel) {
+      const nextMediaPaths = Array.isArray(v.mediaPaths)
+        ? [...v.mediaPaths, m.path]
+        : [m.path];
+      writeBookingVenueReelsInTx({
+        tx,
+        db,
+        venueId: m.venueId,
+        venueData: v,
+        videoPaths: [m.path],
+        allMediaPaths: nextMediaPaths,
+        existingSnapsByReelId: existingReelSnaps,
+        mediaIdByPath: { [m.path]: ref.id },
+        FieldValueImpl: FieldValue,
+      });
+    }
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewMedia',after:{path:m.path,approved,reason:rawReason || null},createdAt:FieldValue.serverTimestamp()});
     if(mediaOwnerUid) {
       const venueTitle = v?.name ? ` (${v.name})` : '';
@@ -424,18 +456,8 @@ exports.approveBookingVenue = onCall(async r => {
     }
 
     const proofSnap = await tx.get(proofRef);
-    if (proofSnap.exists) {
-      const proof = proofSnap.data();
-      if (proof.status === 'pending') {
-        tx.update(proofRef, {
-          status: 'verified',
-          reviewedBy: u.uid,
-          reason,
-          reviewedAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
-    }
+    const shouldVerifyPendingProof =
+      proofSnap.exists && proofSnap.data()?.status === 'pending';
 
     const previousStatus = {
       verificationStatus: v.verificationStatus || null,
@@ -457,6 +479,36 @@ exports.approveBookingVenue = onCall(async r => {
           maxFiles: 20,
         })
       : { approvedDocIds: [], approvedMediaPaths: [] };
+
+    const combinedMediaPaths = [
+      ...(Array.isArray(v.mediaPaths) ? v.mediaPaths : []),
+      ...approvedMediaPaths,
+    ];
+    const approvedVideoPaths = shouldPublish
+      ? extractVenueVideoPaths(combinedMediaPaths)
+      : [];
+    const existingReelSnaps = new Map();
+    if (approvedVideoPaths.length > 0) {
+      for (const videoPath of approvedVideoPaths) {
+        const reelId = buildBookingVenueReelId(venueId, videoPath);
+        existingReelSnaps.set(
+          reelId,
+          await tx.get(db.doc(`booking_reels/${reelId}`))
+        );
+      }
+    }
+
+    // All Firestore transaction reads are complete; execute writes below.
+    if (shouldVerifyPendingProof) {
+      tx.update(proofRef, {
+        status: 'verified',
+        reviewedBy: u.uid,
+        reason,
+        reviewedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
     if (pendingMediaSnap && approvedDocIds.length > 0) {
       const approvedSet = new Set(approvedDocIds);
       for (const mDoc of pendingMediaSnap.docs) {
@@ -484,6 +536,25 @@ exports.approveBookingVenue = onCall(async r => {
       venueUpdate.mediaPaths = FieldValue.arrayUnion(...approvedMediaPaths);
     }
     tx.update(venueRef, venueUpdate);
+
+    if (approvedVideoPaths.length > 0) {
+      const nextVenueData = {
+        ...v,
+        verificationStatus: 'verified',
+        active: shouldPublish,
+        mediaPaths: combinedMediaPaths,
+      };
+      writeBookingVenueReelsInTx({
+        tx,
+        db,
+        venueId,
+        venueData: nextVenueData,
+        videoPaths: approvedVideoPaths,
+        allMediaPaths: combinedMediaPaths,
+        existingSnapsByReelId: existingReelSnaps,
+        FieldValueImpl: FieldValue,
+      });
+    }
 
     if (v.ownerId) {
       const venueTitle = v.name ? ` (${v.name})` : '';

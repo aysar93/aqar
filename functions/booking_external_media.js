@@ -3,6 +3,13 @@ const {onCall, HttpsError} = require('firebase-functions/v2/https');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
 
 const {getFirestore, FieldValue} = require('firebase-admin/firestore');
+const {
+  isBookingVideoPath,
+  isPubliclyEligibleBookingVenue,
+  isAutoManagedBookingReel,
+  buildBookingVenueReelId,
+  writeBookingVenueReelsInTx,
+} = require('./booking_venue_reels_sync');
 const {bookingStorageBucket} = require('./booking_storage_bucket');
 const {randomUUID} = require('node:crypto');
 const sharp = require('sharp');
@@ -161,6 +168,16 @@ exports.reviewBookingExternalMedia = onCall(async r=>{
     const owner=(await tx.get(db.doc(`users/${mediaOwnerUid}`))).data();
     if(r.data.approved && (!owner || owner.isBlocked)) error('المالك غير متاح');
     if(m.kind==='venue' && (!v || v.ownerId!==mediaOwnerUid || (v.mediaPaths||[]).length>=20 && r.data.approved)) error('تغير المالك أو تجاوز حد الملفات');
+    const shouldAutoCreateReel =
+      m.kind === 'venue' &&
+      r.data.approved &&
+      isBookingVideoPath(m.path) &&
+      isPubliclyEligibleBookingVenue(v);
+    const existingReelSnaps = new Map();
+    if (shouldAutoCreateReel) {
+      const reelId = buildBookingVenueReelId(m.venueId, m.path);
+      existingReelSnaps.set(reelId, await tx.get(db.doc(`booking_reels/${reelId}`)));
+    }
     tx.update(mRef,{
       status:r.data.approved?'approved':'delete_pending',
       reviewDecision:r.data.approved?'approved':'rejected',
@@ -169,6 +186,22 @@ exports.reviewBookingExternalMedia = onCall(async r=>{
       reviewedAt:FieldValue.serverTimestamp(),
     });
     if(m.kind==='venue' && r.data.approved) tx.update(vRef,{mediaPaths:FieldValue.arrayUnion(m.path)});
+    if (shouldAutoCreateReel) {
+      const nextMediaPaths = Array.isArray(v.mediaPaths)
+        ? [...v.mediaPaths, m.path]
+        : [m.path];
+      writeBookingVenueReelsInTx({
+        tx,
+        db,
+        venueId: m.venueId,
+        venueData: v,
+        videoPaths: [m.path],
+        allMediaPaths: nextMediaPaths,
+        existingSnapsByReelId: existingReelSnaps,
+        mediaIdByPath: { [m.path]: mRef.id },
+        FieldValueImpl: FieldValue,
+      });
+    }
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'reviewExternalMedia',mediaId:mRef.id,approved:r.data.approved,reason:rawReason || null,createdAt:FieldValue.serverTimestamp()});
     if(mediaOwnerUid) {
       const venueTitle = v?.name ? ` (${v.name})` : '';
@@ -202,21 +235,35 @@ exports.removeBookingExternalMedia = onCall(async r=>{
     if(![2,3].includes(m.schemaVersion) || m.kind!=='venue' || m.venueId!==r.data.venueId || !v || v.ownerId!==u.uid && u.isAdmin!==true) error('للمالك أو الإدارة فقط');
     // Repeated removals must preserve the abandoned-upload delay and retries.
     if(['deleted','delete_pending'].includes(m.status)) return;
+    const reelRef = isBookingVideoPath(m.path)
+      ? db.doc(`booking_reels/${buildBookingVenueReelId(m.venueId, m.path)}`)
+      : null;
+    const reelSnap = reelRef ? await tx.get(reelRef) : null;
     tx.update(vRef,{mediaPaths:FieldValue.arrayRemove(m.path)});
     tx.update(doc.ref,{status:'delete_pending',nextAttemptAt:m.status==='uploading'?m.expiresAt:0,removedBy:u.uid,removedAt:FieldValue.serverTimestamp()});
+    if (reelSnap && reelSnap.exists && isAutoManagedBookingReel(reelSnap.data())) {
+      tx.set(reelRef, {
+        active: false,
+        deactivatedReason: 'media_removed',
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
     tx.create(db.collection('booking_venue_audit').doc(),{venueId:m.venueId,actorUid:u.uid,action:'removeExternalMedia',mediaId:doc.id,createdAt:FieldValue.serverTimestamp()});
   }); return {ok:true,deletionQueued:true};
 });
 async function referenced(m) {
-  const [venues,banners,reels,other,home,properties,propertyImages]=await Promise.all([
+  const [venues,banners,reels,bookingReels,other,home,properties,propertyImages]=await Promise.all([
     db.collection('booking_venues').where('mediaPaths','array-contains',m.path).get(),
     db.collection('booking_banners').where('imageUrl','==',m.path).get(),
-    db.collection('reels').get(),db.collection('booking_media_reviews').where('path','==',m.path).get(),
+    db.collection('reels').get(),
+    db.collection('booking_reels').where('mediaPath','==',m.path).get(),
+    db.collection('booking_media_reviews').where('path','==',m.path).get(),
     db.collection('banners').where('imageUrl','==',m.path).get(),
     db.collection('properties').where('imageUrl','==',m.path).get(),
     db.collection('properties').where('images','array-contains',m.path).get()
   ]);
-  return !venues.empty || !banners.empty || !home.empty || !properties.empty || !propertyImages.empty || reels.docs.some(d=>JSON.stringify(d.data()).includes(m.path) || m.key && JSON.stringify(d.data()).includes(m.key)) || other.docs.some(d=>!['delete_pending','deleted','removed'].includes(d.data().status));
+  const activeBookingReelRef = bookingReels.docs.some(d=>d.data()?.active === true);
+  return !venues.empty || !banners.empty || !home.empty || !properties.empty || !propertyImages.empty || activeBookingReelRef || reels.docs.some(d=>JSON.stringify(d.data()).includes(m.path) || m.key && JSON.stringify(d.data()).includes(m.key)) || other.docs.some(d=>!['delete_pending','deleted','removed'].includes(d.data().status));
 }
 async function clean(doc) {
   const m=doc.data();

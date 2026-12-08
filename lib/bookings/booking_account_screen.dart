@@ -8,7 +8,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:provider/provider.dart';
 import '../providers/user_provider.dart';
+import 'booking_favorites_service.dart';
 import 'booking_filters.dart';
+import 'booking_media_image.dart';
+import 'booking_reels_screen.dart';
 import 'booking_widgets.dart';
 import 'booking_extras.dart';
 import 'booking_management.dart';
@@ -65,29 +68,57 @@ class _BookingAccountScreenState extends State<BookingAccountScreen> {
     } catch (_) {}
   }
 
-  void _showVenueUnavailableDialog(BuildContext context) {
+  void _showUnavailableFavoriteDialog(
+    BuildContext context, {
+    required String title,
+    required String message,
+    Future<void> Function()? onRemove,
+  }) {
     showDialog(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Row(
+          title: Row(
             children: [
-              Icon(Icons.info_outline, color: bookingGold),
-              SizedBox(width: 8),
-              Text('المكان غير متاح حالياً',
-                  style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold, fontSize: 16)),
+              const Icon(Icons.info_outline, color: bookingGold),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                      fontFamily: 'Cairo',
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16),
+                ),
+              ),
             ],
           ),
-          content: const Text(
-            'عذراً، هذا المكان لم يعد متوفراً في النظام أو تم حذفه من قِبل المالك.',
-            style: TextStyle(fontFamily: 'Cairo', fontSize: 13, height: 1.6),
+          content: Text(
+            message,
+            style: const TextStyle(fontFamily: 'Cairo', fontSize: 13, height: 1.6),
           ),
           actions: [
+            if (onRemove != null)
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await onRemove();
+                },
+                child: const Text(
+                  'إزالة من المفضلة',
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFEF4444)),
+                ),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً', style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),
+              child: const Text('حسناً',
+                  style: TextStyle(
+                      fontFamily: 'Cairo', fontWeight: FontWeight.bold)),
             ),
           ],
         ),
@@ -1061,6 +1092,115 @@ class _BookingAccountScreenState extends State<BookingAccountScreen> {
     );
   }
 
+  Widget _buildFavoriteThumbnail(String? thumbUrl, IconData fallbackIcon) {
+    final clean = (thumbUrl ?? '').trim();
+    if (clean.isEmpty) {
+      return Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(
+          color: bookingGold.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(fallbackIcon, color: bookingGold),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 52,
+        height: 52,
+        child: BookingMediaImage(
+          url: clean,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSavedVenue(
+    BuildContext sheetCtx,
+    BuildContext parentCtx,
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final result = await BookingFavoritesService.resolveSavedVenue(
+      firestore: FirebaseFirestore.instance,
+      docId: doc.id,
+      savedData: doc.data(),
+    );
+    if (!parentCtx.mounted) return;
+    switch (result.status) {
+      case BookingFavoriteResolveStatus.available:
+        Navigator.pop(sheetCtx);
+        Navigator.push(
+          parentCtx,
+          MaterialPageRoute(
+            builder: (_) => BookingRequestScreen(
+              venueId: result.venueId,
+              venue: result.venueData!,
+            ),
+          ),
+        );
+        break;
+      case BookingFavoriteResolveStatus.error:
+        ScaffoldMessenger.of(parentCtx).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر الاتصال أو تحميل بيانات المكان، يرجى المحاولة لاحقاً'),
+          ),
+        );
+        break;
+      case BookingFavoriteResolveStatus.unavailable:
+        _showUnavailableFavoriteDialog(
+          parentCtx,
+          title: 'المكان غير متاح حالياً',
+          message: 'عذراً، هذا المكان لم يعد متوفراً في النظام أو تم إيقافه مؤقتاً.',
+          onRemove: () => doc.reference.delete(),
+        );
+        break;
+    }
+  }
+
+  Future<void> _openSavedReel(
+    BuildContext sheetCtx,
+    BuildContext parentCtx,
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final result = await BookingFavoritesService.resolveSavedReel(
+      firestore: FirebaseFirestore.instance,
+      docId: doc.id,
+      savedData: doc.data(),
+    );
+    if (!parentCtx.mounted) return;
+    switch (result.status) {
+      case BookingFavoriteResolveStatus.available:
+        Navigator.pop(sheetCtx);
+        Navigator.push(
+          parentCtx,
+          MaterialPageRoute(
+            builder: (_) => BookingReelsScreen(
+              initialReels: [result.reel!],
+              admin: widget.admin,
+            ),
+          ),
+        );
+        break;
+      case BookingFavoriteResolveStatus.error:
+        ScaffoldMessenger.of(parentCtx).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر الاتصال أو تحميل الريل، يرجى المحاولة لاحقاً'),
+          ),
+        );
+        break;
+      case BookingFavoriteResolveStatus.unavailable:
+        _showUnavailableFavoriteDialog(
+          parentCtx,
+          title: 'الريل غير متاح حالياً',
+          message: 'عذراً، هذا المقطع لم يعد متوفراً أو تم تعطيله.',
+          onRemove: () => doc.reference.delete(),
+        );
+        break;
+    }
+  }
+
   void _showSavedReelsSheet(BuildContext context) {
     final uid = _currentUser?.uid;
     showModalBottomSheet(
@@ -1071,130 +1211,253 @@ class _BookingAccountScreenState extends State<BookingAccountScreen> {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return Directionality(
           textDirection: TextDirection.rtl,
-          child: Container(
-            height: MediaQuery.of(ctx).size.height * 0.7,
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1E293B) : Colors.white,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 8, bottom: 8),
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(2),
+          child: DefaultTabController(
+            length: 2,
+            child: Container(
+              height: MediaQuery.of(ctx).size.height * 0.74,
+              decoration: BoxDecoration(
+                color: isDark ? const Color(0xFF1E293B) : Colors.white,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 8, bottom: 8),
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'المحفوظات',
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'مفضلة الحجوزات',
+                          style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const TabBar(
+                    labelColor: bookingGold,
+                    indicatorColor: bookingGold,
+                    labelStyle: TextStyle(
+                        fontFamily: 'Cairo', fontWeight: FontWeight.bold),
+                    tabs: [
+                      Tab(text: 'الأماكن المحفوظة'),
+                      Tab(text: 'ريلز الحجوزات'),
                     ],
                   ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: uid == null
-                      ? const Center(
-                          child: Text('سجل الدخول لعرض المحفوظات', style: TextStyle(fontFamily: 'Cairo')),
-                        )
-                      : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                          stream: FirebaseFirestore.instance
-                              .collection('users/$uid/saved_booking_reels')
-                              .orderBy('savedAt', descending: true)
-                              .snapshots(),
-                          builder: (context, snapshot) {
-                            if (snapshot.connectionState == ConnectionState.waiting) {
-                              return const Center(child: CircularProgressIndicator(color: bookingGold));
-                            }
-                            final docs = snapshot.data?.docs ?? [];
-                            if (docs.isEmpty) {
-                              return const Center(
-                                child: Text(
-                                  'لا توجد مقاطع محفوظة بعد\nيمكنك حفظ أي ريلز بالضغط على أيقونة الإشارة المرجعية',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(fontFamily: 'Cairo', color: Colors.grey),
-                                ),
-                              );
-                            }
-                            return ListView.separated(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: docs.length,
-                              separatorBuilder: (_, __) => const Divider(),
-                              itemBuilder: (context, idx) {
-                                final data = docs[idx].data();
-                                return ListTile(
-                                  onTap: () async {
-                                    final venueId = data['venueId']?.toString();
-                                    if (venueId == null || venueId.isEmpty) {
-                                      _showVenueUnavailableDialog(context);
-                                      return;
-                                    }
-                                    try {
-                                      final doc = await FirebaseFirestore.instance
-                                          .collection('booking_venues')
-                                          .doc(venueId)
-                                          .get();
-                                      final venueData = doc.data();
-                                      if (!doc.exists ||
-                                          venueData == null ||
-                                          !isPubliclyEligibleBookingVenue(
-                                              venueData)) {
-                                        if (context.mounted) _showVenueUnavailableDialog(context);
-                                        return;
-                                      }
-                                      if (context.mounted) {
-                                        Navigator.pop(ctx);
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (_) => BookingRequestScreen(
-                                              venueId: venueId,
-                                              venue: {'id': venueId, ...doc.data()!},
-                                            ),
-                                          ),
-                                        );
-                                      }
-                                    } catch (_) {
-                                      if (context.mounted) _showVenueUnavailableDialog(context);
-                                    }
-                                  },
-                                  leading: const Icon(Icons.video_library_rounded, color: bookingGold),
-                                  title: Text(
-                                    data['venueName'] ?? 'مكان ترفيهي',
-                                    style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold),
-                                  ),
-                                  subtitle: Text(
-                                    data['location'] ?? 'الأنبار',
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 20),
-                                    onPressed: () => docs[idx].reference.delete(),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: uid == null
+                        ? const Center(
+                            child: Text('سجل الدخول لعرض المفضلة',
+                                style: TextStyle(fontFamily: 'Cairo')),
+                          )
+                        : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                            stream: FirebaseFirestore.instance
+                                .collection('users/$uid/saved_booking_reels')
+                                .orderBy('savedAt', descending: true)
+                                .snapshots(),
+                            builder: (streamCtx, snapshot) {
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return const Center(
+                                    child: CircularProgressIndicator(
+                                        color: bookingGold));
+                              }
+                              if (snapshot.hasError) {
+                                return const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Text(
+                                      'تعذر تحميل المفضلة، يرجى المحاولة لاحقاً',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                          fontFamily: 'Cairo',
+                                          color: Colors.grey),
+                                    ),
                                   ),
                                 );
-                              },
-                            );
-                          },
-                        ),
-                ),
-              ],
+                              }
+                              final allDocs = snapshot.data?.docs ?? [];
+                              final savedVenues = allDocs
+                                  .where((d) =>
+                                      BookingFavoritesService.isSavedVenueRecord(
+                                          d.id, d.data()))
+                                  .toList();
+                              final savedReels = allDocs
+                                  .where((d) =>
+                                      BookingFavoritesService.isSavedReelRecord(
+                                          d.id, d.data()))
+                                  .toList();
+
+                              return TabBarView(
+                                children: [
+                                  // Tab 1: Saved Venues
+                                  savedVenues.isEmpty
+                                      ? const Center(
+                                          child: Padding(
+                                            padding: EdgeInsets.all(24),
+                                            child: Text(
+                                              'لا توجد أماكن محفوظة بعد\nاضغط على أيقونة القلب داخل صفحة المكان لحفظه هنا',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  fontFamily: 'Cairo',
+                                                  color: Colors.grey),
+                                            ),
+                                          ),
+                                        )
+                                      : ListView.separated(
+                                          padding: const EdgeInsets.all(16),
+                                          itemCount: savedVenues.length,
+                                          separatorBuilder: (_, __) =>
+                                              const Divider(),
+                                          itemBuilder: (_, idx) {
+                                            final doc = savedVenues[idx];
+                                            final data = doc.data();
+                                            final name =
+                                                (data['venueName'] ?? '')
+                                                        .toString()
+                                                        .trim()
+                                                        .isNotEmpty
+                                                    ? data['venueName']
+                                                        .toString()
+                                                        .trim()
+                                                    : 'مكان ترفيهي';
+                                            final loc =
+                                                (data['location'] ?? 'الأنبار')
+                                                    .toString()
+                                                    .trim();
+                                            return ListTile(
+                                              contentPadding: EdgeInsets.zero,
+                                              onTap: () => _openSavedVenue(
+                                                  ctx, context, doc),
+                                              leading: _buildFavoriteThumbnail(
+                                                data['thumbnailUrl']
+                                                    ?.toString(),
+                                                Icons.holiday_village_outlined,
+                                              ),
+                                              title: Text(
+                                                name,
+                                                style: const TextStyle(
+                                                    fontFamily: 'Cairo',
+                                                    fontWeight:
+                                                        FontWeight.bold),
+                                              ),
+                                              subtitle: Text(
+                                                loc.isEmpty ? 'الأنبار' : loc,
+                                                style: const TextStyle(
+                                                    fontSize: 12),
+                                              ),
+                                              trailing: IconButton(
+                                                tooltip: 'إزالة من المفضلة',
+                                                icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 20),
+                                                onPressed: () =>
+                                                    doc.reference.delete(),
+                                              ),
+                                            );
+                                          },
+                                        ),
+
+                                  // Tab 2: Saved Reels
+                                  savedReels.isEmpty
+                                      ? const Center(
+                                          child: Padding(
+                                            padding: EdgeInsets.all(24),
+                                            child: Text(
+                                              'لا توجد مقاطع ريلز محفوظة بعد\nاضغط على أيقونة الحفظ أثناء مشاهدة الريلز لحفظها هنا',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                  fontFamily: 'Cairo',
+                                                  color: Colors.grey),
+                                            ),
+                                          ),
+                                        )
+                                      : ListView.separated(
+                                          padding: const EdgeInsets.all(16),
+                                          itemCount: savedReels.length,
+                                          separatorBuilder: (_, __) =>
+                                              const Divider(),
+                                          itemBuilder: (_, idx) {
+                                            final doc = savedReels[idx];
+                                            final data = doc.data();
+                                            final title =
+                                                (data['title'] ?? '')
+                                                        .toString()
+                                                        .trim()
+                                                        .isNotEmpty
+                                                    ? data['title']
+                                                        .toString()
+                                                        .trim()
+                                                    : ((data['venueName'] ?? '')
+                                                            .toString()
+                                                            .trim()
+                                                            .isNotEmpty
+                                                        ? data['venueName']
+                                                            .toString()
+                                                            .trim()
+                                                        : 'مقطع ريلز');
+                                            final loc =
+                                                (data['location'] ?? 'الأنبار')
+                                                    .toString()
+                                                    .trim();
+                                            return ListTile(
+                                              contentPadding: EdgeInsets.zero,
+                                              onTap: () => _openSavedReel(
+                                                  ctx, context, doc),
+                                              leading: _buildFavoriteThumbnail(
+                                                data['thumbnailUrl']
+                                                    ?.toString(),
+                                                Icons.video_library_rounded,
+                                              ),
+                                              title: Text(
+                                                title,
+                                                style: const TextStyle(
+                                                    fontFamily: 'Cairo',
+                                                    fontWeight:
+                                                        FontWeight.bold),
+                                              ),
+                                              subtitle: Text(
+                                                loc.isEmpty ? 'الأنبار' : loc,
+                                                style: const TextStyle(
+                                                    fontSize: 12),
+                                              ),
+                                              trailing: IconButton(
+                                                tooltip: 'إزالة من المفضلة',
+                                                icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 20),
+                                                onPressed: () =>
+                                                    doc.reference.delete(),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                ],
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         );

@@ -16,6 +16,10 @@ import 'booking_filters.dart';
 import 'booking_pricing_draft.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'booking_favorites_service.dart';
 import 'booking_storage_resolver.dart';
 import 'booking_video_resolver.dart';
 
@@ -28,11 +32,23 @@ bool isBookingVideoPath(String path) {
 }
 
 class BookingMediaGallery extends StatefulWidget {
-  const BookingMediaGallery(
-      {super.key, required this.paths, this.overlay, this.venueId});
+  const BookingMediaGallery({
+    super.key,
+    required this.paths,
+    this.overlay,
+    this.venueId,
+    this.venue,
+    this.firestore,
+    this.favoritesStore,
+    this.currentUid,
+  });
   final List<String> paths;
   final Widget? overlay;
   final String? venueId;
+  final Map<String, dynamic>? venue;
+  final FirebaseFirestore? firestore;
+  final BookingFavoritesStore? favoritesStore;
+  final String? currentUid;
   @override
   State<BookingMediaGallery> createState() => _BookingMediaGalleryState();
 }
@@ -43,11 +59,112 @@ class _BookingMediaGalleryState extends State<BookingMediaGallery> {
   Timer? _autoTimer;
   bool _userInteracted = false;
   bool _isFavorite = false;
+  bool _isFavoriteSaving = false;
+
+  String get _effectiveVenueId => (widget.venueId ?? widget.venue?['id'] ?? '').toString().trim();
+
+  String? get _effectiveUid {
+    if (widget.currentUid != null) return widget.currentUid;
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseAuth.instance.currentUser?.uid;
+  }
+
+  FirebaseFirestore? get _effectiveFirestore {
+    if (widget.firestore != null) return widget.firestore;
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseFirestore.instance;
+  }
 
   @override
   void initState() {
     super.initState();
     _startAutoAdvance();
+    _loadFavoriteState();
+  }
+
+  @override
+  void didUpdateWidget(covariant BookingMediaGallery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldVid = (oldWidget.venueId ?? oldWidget.venue?['id'] ?? '').toString().trim();
+    if (oldVid != _effectiveVenueId || oldWidget.currentUid != widget.currentUid) {
+      _loadFavoriteState();
+    }
+  }
+
+  Future<void> _loadFavoriteState() async {
+    final vid = _effectiveVenueId;
+    final uid = _effectiveUid;
+    final fs = _effectiveFirestore;
+    final store = widget.favoritesStore;
+    if (vid.isEmpty || uid == null || uid.isEmpty || (fs == null && store == null)) return;
+    try {
+      final saved = await BookingFavoritesService.isVenueSaved(
+        firestore: fs,
+        store: store,
+        uid: uid,
+        venueId: vid,
+      );
+      if (mounted) {
+        setState(() => _isFavorite = saved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleVenueFavorite() async {
+    if (_isFavoriteSaving) return;
+    final vid = _effectiveVenueId;
+    final uid = _effectiveUid;
+    final fs = _effectiveFirestore;
+    final store = widget.favoritesStore;
+    if (vid.isEmpty) return;
+    if (uid == null || uid.isEmpty || (fs == null && store == null)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يرجى تسجيل الدخول لحفظ المكان في المفضلة')),
+      );
+      return;
+    }
+    _isFavoriteSaving = true;
+    final nextFavorite = !_isFavorite;
+    setState(() => _isFavorite = nextFavorite);
+    try {
+      if (nextFavorite) {
+        await BookingFavoritesService.saveVenue(
+          firestore: fs,
+          store: store,
+          uid: uid,
+          venueId: vid,
+          venue: widget.venue,
+        );
+      } else {
+        await BookingFavoritesService.removeVenue(
+          firestore: fs,
+          store: store,
+          uid: uid,
+          venueId: vid,
+        );
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 1),
+            content: Text(nextFavorite
+                ? 'تمت إضافة المكان إلى المفضلة'
+                : 'تمت إزالة المكان من المفضلة'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isFavorite = !nextFavorite);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر تحديث المفضلة، يرجى المحاولة لاحقاً'),
+          ),
+        );
+      }
+    } finally {
+      _isFavoriteSaving = false;
+    }
   }
 
   void _startAutoAdvance() {
@@ -201,42 +318,33 @@ class _BookingMediaGalleryState extends State<BookingMediaGallery> {
                                         ),
                                 );
                               }),
-                          // Favorite button
-                          PositionedDirectional(
-                            top: 12,
-                            end: 12,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: bookingNavy.withValues(alpha: .75),
-                                shape: BoxShape.circle,
-                              ),
-                              child: IconButton(
-                                tooltip: _isFavorite
-                                    ? 'إزالة من المفضلة'
-                                    : 'إضافة إلى المفضلة',
-                                onPressed: () {
-                                  setState(() => _isFavorite = !_isFavorite);
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      duration: const Duration(seconds: 1),
-                                      content: Text(_isFavorite
-                                          ? 'تمت إضافة المكان إلى المفضلة'
-                                          : 'تمت الإزالة من المفضلة'),
-                                    ),
-                                  );
-                                },
-                                icon: Icon(
-                                  _isFavorite
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  color: _isFavorite
-                                      ? const Color(0xFFEF4444)
-                                      : Colors.white,
-                                  size: 22,
+                          // Favorite button (shown only for actual venues with a valid venueId)
+                          if (_effectiveVenueId.isNotEmpty)
+                            PositionedDirectional(
+                              top: 12,
+                              end: 12,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: bookingNavy.withValues(alpha: .75),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: IconButton(
+                                  tooltip: _isFavorite
+                                      ? 'إزالة من المفضلة'
+                                      : 'إضافة إلى المفضلة',
+                                  onPressed: _toggleVenueFavorite,
+                                  icon: Icon(
+                                    _isFavorite
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    color: _isFavorite
+                                        ? const Color(0xFFEF4444)
+                                        : Colors.white,
+                                    size: 22,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
                           if (widget.overlay != null)
                             PositionedDirectional(
                                 top: 12, start: 12, child: widget.overlay!),

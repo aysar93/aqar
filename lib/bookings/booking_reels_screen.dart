@@ -890,11 +890,15 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
     try {
       if (newSaved) {
         await saveRef.set({
+          'itemType': 'reel',
           'savedAt': FieldValue.serverTimestamp(),
           'reelId': widget.reel.id,
           'venueId': widget.reel.venueId,
+          'title': widget.reel.title,
           'venueName': widget.reel.venueName,
+          'location': widget.reel.location,
           'videoUrl': widget.reel.videoUrl,
+          'thumbnailUrl': widget.reel.thumbnailUrl,
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
