@@ -13,6 +13,7 @@ Object.assign(exports, require('./booking_external_media'));
 const db = getFirestore();
 Object.assign(exports, require('./chat_functions'));
 Object.assign(exports, require('./analytics_presence_access'));
+Object.assign(exports, require('./representative_functions'));
 
 function normalizeIraqiPhone(input) {
   const localizedDigits = {

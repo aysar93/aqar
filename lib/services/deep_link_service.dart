@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../services/notification_navigation_service.dart';
+import '../representatives/services/referral_context_service.dart';
 
 enum DeepLinkType {
   property,
   office,
   booking,
   venue,
+  referral,
 }
 
 class DeepLinkTarget {
@@ -31,6 +33,8 @@ class DeepLinkTarget {
         return {'type': 'booking', 'bookingId': id};
       case DeepLinkType.venue:
         return {'type': 'booking_venue', 'venueId': id};
+      case DeepLinkType.referral:
+        return {'type': 'referral', 'referralCode': id};
     }
   }
 }
@@ -109,6 +113,10 @@ class DeepLinkService {
           return DeepLinkTarget(type: DeepLinkType.booking, id: id);
         case 'venue':
           return DeepLinkTarget(type: DeepLinkType.venue, id: id);
+        case 'ref':
+        case 'referral':
+          final code = cleanId(uri.queryParameters['code']) ?? id;
+          return DeepLinkTarget(type: DeepLinkType.referral, id: code.toUpperCase());
         default:
           return null;
       }
@@ -131,6 +139,14 @@ class DeepLinkService {
         return id == null
             ? null
             : DeepLinkTarget(type: DeepLinkType.office, id: id);
+      }
+      if (rest[0] == 'ref' || rest[0] == 'referral') {
+        final code = cleanId(uri.queryParameters['code']) ??
+            queryId ??
+            (rest.length >= 2 ? cleanId(rest[1]) : null);
+        return code == null
+            ? null
+            : DeepLinkTarget(type: DeepLinkType.referral, id: code.toUpperCase());
       }
       if (rest[0] == 'booking') {
         if (rest.length >= 2 && rest[1] == 'venue') {
@@ -172,6 +188,16 @@ class DeepLinkService {
     final target = _pendingTarget;
     if (target == null) return;
     _pendingTarget = null;
+    if (target.type == DeepLinkType.referral) {
+      unawaited(
+        ReferralContextService.captureReferralCode(
+          target.id,
+          source: 'deep_link',
+          trackClick: true,
+        ),
+      );
+      return;
+    }
     unawaited(
       NotificationNavigationService.routes.open((context) async {
         if (!context.mounted) return;

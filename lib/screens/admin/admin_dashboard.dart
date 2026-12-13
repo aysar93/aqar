@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'admin_chat_list_screen.dart';
 import 'property_management_screen.dart';
 import 'users_management_screen.dart';
+import '../../representatives/admin/admin_representatives_dashboard.dart';
 import 'comments_management_screen.dart';
 import 'notifications_management_screen.dart';
 import 'settings_screen.dart';
@@ -244,6 +245,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
               subtitle: "المستخدمون والأدمن",
               color: Colors.blue,
               page: const UsersManagementScreen(),
+            ),
+            adminButton(
+              context,
+              icon: Icons.badge_rounded,
+              title: "إدارة المندوبين",
+              subtitle: "المندوبون، الفرص، الإحالات، العمولات والتقارير",
+              color: const Color(0xffC5A16B),
+              page: const AdminRepresentativesDashboard(),
             ),
             adminButton(
               context,

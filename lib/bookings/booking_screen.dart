@@ -43,6 +43,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'booking_detail_access.dart';
 import 'booking_finance_query.dart';
+import '../representatives/services/referral_context_service.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -349,8 +350,9 @@ class _BookingScreenState extends State<BookingScreen> {
     if (uid != null) {
       FirebaseFirestore.instance.doc('users/$uid').get().then((s) {
         if (mounted) {
-          setState(
-              () => finance = s.data()?['canReviewBookingPayments'] == true);
+          final data = s.data();
+          setState(() => finance = data?['isAdmin'] == true ||
+              data?['canReviewBookingPayments'] == true);
         }
       });
     }
@@ -3343,7 +3345,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         setState(() {
           privilegedUid = uid;
           admin = data['isAdmin'] == true;
-          finance = data['canReviewBookingPayments'] == true;
+          finance = admin || data['canReviewBookingPayments'] == true;
         });
       }, onError: (_) {
         if (!mounted || currentUid() != uid) return;
@@ -5642,6 +5644,13 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 if (savedId != null && savedId.isNotEmpty && mounted) {
                   setState(() => _venueId = savedId);
                 }
+                if (wasNew && _venueId != null && ['chalet', 'farm', 'hall'].contains(category)) {
+                  await ReferralContextService.attachPendingReferralToActivity(
+                    activityType: category,
+                    activityId: _venueId!,
+                    applicationId: _venueId!,
+                  );
+                }
                 if (_venueId != null && _queuedMedia.isNotEmpty) {
                   await _uploadQueuedMediaForVenue(_venueId!);
                 }
@@ -5709,6 +5718,8 @@ class _BookingVenueEditorState extends State<BookingVenueEditor> {
                 detail: 'عرّف ضيوفك بالمكان والوحدة والقدرة الاستيعابية.',
                 icon: Icons.home_work_outlined,
                 children: [
+                  if (widget.ownerMode && _venueId == null)
+                    const ReferralAttributionBanner(),
                   if (!widget.ownerMode)
                     FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
                       future:

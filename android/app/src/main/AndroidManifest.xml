@@ -87,6 +87,14 @@
                     android:scheme="https"
                     android:host="aysar93.github.io"
                     android:pathPrefix="/aqar-pages/booking/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/ref"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/referral"/>
             </intent-filter>
 
             <intent-filter>
@@ -97,6 +105,8 @@
                 <data android:scheme="aqar" android:host="office"/>
                 <data android:scheme="aqar" android:host="booking"/>
                 <data android:scheme="aqar" android:host="venue"/>
+                <data android:scheme="aqar" android:host="ref"/>
+                <data android:scheme="aqar" android:host="referral"/>
             </intent-filter>
 
         </activity>

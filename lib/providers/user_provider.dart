@@ -11,6 +11,9 @@ class UserProvider extends ChangeNotifier {
   String phone = "";
   String photoUrl = "";
   bool isAdmin = false;
+  bool isRepresentative = false;
+  String representativeCode = "";
+  String representativeStatus = "";
   int _loadGen = 0;
   StreamSubscription<User?>? _authSubscription;
 
@@ -33,11 +36,17 @@ class UserProvider extends ChangeNotifier {
       phone = (data["phone"] ?? "").toString();
       photoUrl = (data["photoUrl"] ?? data["photo"] ?? "").toString();
       isAdmin = data["isAdmin"] == true;
+      isRepresentative = data["isRepresentative"] == true;
+      representativeCode = (data["representativeCode"] ?? "").toString();
+      representativeStatus = (data["representativeStatus"] ?? "").toString();
     } else {
       name = "";
       phone = "";
       photoUrl = "";
       isAdmin = false;
+      isRepresentative = false;
+      representativeCode = "";
+      representativeStatus = "";
     }
     notifyListeners();
   }
@@ -96,6 +105,9 @@ class UserProvider extends ChangeNotifier {
     phone = "";
     photoUrl = "";
     isAdmin = false;
+    isRepresentative = false;
+    representativeCode = "";
+    representativeStatus = "";
 
     if (notify) {
       notifyListeners();

@@ -11,6 +11,7 @@ import 'step3_location.dart';
 import 'step4_description.dart';
 import 'step5_review.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../../representatives/services/referral_context_service.dart';
 
 class JoinOfficeScreen extends StatefulWidget {
   const JoinOfficeScreen({super.key});
@@ -241,6 +242,13 @@ class _JoinOfficeScreenState extends State<JoinOfficeScreen> {
       // إرسال الطلب إلى Firestore
       await requestRef.set(data);
 
+      // ربط كود إحالة المندوب تلقائياً (إن وُجد في سياق التطبيق)
+      await ReferralContextService.attachPendingReferralToActivity(
+        activityType: 'office',
+        activityId: requestRef.id,
+        applicationId: requestRef.id,
+      );
+
       if (!mounted) return;
 
       _showMessage(
@@ -314,6 +322,10 @@ class _JoinOfficeScreenState extends State<JoinOfficeScreen> {
           child: Column(
             children: [
               _buildProgress(context),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: ReferralAttributionBanner(),
+              ),
               Expanded(
                 child: PageView(
                   controller: _pageController,
