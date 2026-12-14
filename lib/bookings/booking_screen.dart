@@ -349,8 +349,9 @@ class _BookingScreenState extends State<BookingScreen> {
     if (uid != null) {
       FirebaseFirestore.instance.doc('users/$uid').get().then((s) {
         if (mounted) {
-          setState(
-              () => finance = s.data()?['canReviewBookingPayments'] == true);
+          final data = s.data();
+          setState(() => finance = data?['isAdmin'] == true ||
+              data?['canReviewBookingPayments'] == true);
         }
       });
     }
@@ -3343,7 +3344,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
         setState(() {
           privilegedUid = uid;
           admin = data['isAdmin'] == true;
-          finance = data['canReviewBookingPayments'] == true;
+          finance = admin || data['canReviewBookingPayments'] == true;
         });
       }, onError: (_) {
         if (!mounted || currentUid() != uid) return;

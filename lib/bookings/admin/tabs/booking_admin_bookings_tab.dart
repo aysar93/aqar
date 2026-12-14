@@ -1,6 +1,7 @@
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import '../../booking_detail_access.dart' show bookingCanDisplayDetails;
 import '../../booking_storage_resolver.dart';
 import '../../booking_widgets.dart' show bookingMoney;
 import '../../booking_screen.dart' show bookingCall;
+import '../../booking_error_messages.dart';
 
 class BookingAdminBookingsTab extends StatefulWidget {
   final Stream<QuerySnapshot<Map<String, dynamic>>>? bookingsStream;
@@ -677,12 +679,22 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
   bool _busy = false;
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _docStream;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _auditStream;
+  String? _uid;
 
   @override
   void initState() {
     super.initState();
     _docStream = widget.bookingDocStream ?? _safeBookingDocStream();
     _auditStream = widget.auditStream ?? _safeAuditStream();
+    _uid = widget.currentUid ?? _safeAuthUid();
+  }
+
+  String? _safeAuthUid() {
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
   }
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> _safeBookingDocStream() {
@@ -1062,8 +1074,8 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
   Widget _buildAdminActions(String status, Map<String, dynamic> data) {
     final canReviewDeposit = status == 'payment_review' ||
         (status == 'cancel_requested' && data['depositVerified'] != true && data['receiptPath'] != null);
-    final isPartyToBooking = widget.currentUid != null &&
-        (widget.currentUid == data['ownerId']?.toString() || widget.currentUid == data['customerId']?.toString());
+    final isPartyToBooking = _uid != null &&
+        (_uid == data['ownerId']?.toString() || _uid == data['customerId']?.toString());
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1096,34 +1108,11 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
           if (_busy)
             const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(color: BookingAdminTheme.gold)))
           else ...[
-            // 1. إجراءات مراجعة العربون (تتطلب مراجعاً مالياً مستقلاً عن طرفي الحجز)
+            // 1. إجراءات مراجعة العربون (للإدارة والمراجع المالي، مع منع طرفي الحجز)
             if (canReviewDeposit) ...[
               if (isPartyToBooking)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: BookingAdminTheme.surfaceSecondary(context),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: BookingAdminTheme.border(context)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline_rounded, size: 18, color: BookingAdminTheme.gold),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'يتطلب اعتماد أو رفض العربون مراجعاً مالياً مستقلاً عن طرفي الحجز.',
-                          style: TextStyle(
-                            color: BookingAdminTheme.textSub(context),
-                            fontSize: 12,
-                            fontFamily: 'Cairo',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else ...[
+                _financeNotice('يتطلب اعتماد أو رفض العربون مراجعاً مالياً مستقلاً عن طرفي الحجز.')
+              else if (widget.isAdminOrFinance) ...[
                 BookingAdminButton(
                   isFullWidth: true,
                   isPrimary: true,
@@ -1726,14 +1715,42 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
         );
       }
     } catch (e) {
+      debugPrint('admin booking action $action failed: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل الإجراء: $e', style: const TextStyle(fontFamily: 'Cairo'))),
+          SnackBar(content: Text(bookingActionErrorMessage(e), style: const TextStyle(fontFamily: 'Cairo'))),
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Widget _financeNotice(String message) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: BookingAdminTheme.surfaceSecondary(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: BookingAdminTheme.border(context)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline_rounded, size: 18, color: BookingAdminTheme.gold),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: BookingAdminTheme.textSub(context),
+                fontSize: 12,
+                fontFamily: 'Cairo',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _promptReasonAndExecute(String action, String title, {int? version}) async {

@@ -27,9 +27,9 @@ test('late customer cancellation uses stored policy despite venue changes and re
  await db.doc('booking_venues/cg_venue').update({price:900000,deposit:100000,cancellationPolicy:{freeCancellationHours:0,lateRefundPercent:100}});
  await call('actOnBooking','cg_customer',{bookingId:id,action:'cancel',reason:'synthetic'});
  let b=(await db.doc('bookings/'+id).get()).data();assert.equal(b.cancellationByVenue,false);assert.equal(b.refundDue,3000);assert.equal(b.total,100000);assert.equal(b.deposit,20000);assert.deepEqual(b.cancellationPolicy,cp);
- for(const uid of ['cg_customer','cg_owner','cg_staff','cg_admin','cg_other'])await assert.rejects(call('actOnBooking',uid,{bookingId:id,action:'settleRefund',refundReference:'synthetic'}));
- await call('actOnBooking','cg_finance',{bookingId:id,action:'settleRefund',refundReference:'NO-REAL-TRANSFER'});
- b=(await db.doc('bookings/'+id).get()).data();assert.equal(b.refunded,3000);assert.equal(b.refundSettledBy,'cg_finance');assert.equal((await db.collection('booking_ledger').where('bookingId','==',id).get()).size,1);
+ for(const uid of ['cg_customer','cg_owner','cg_staff','cg_other'])await assert.rejects(call('actOnBooking',uid,{bookingId:id,action:'settleRefund',refundReference:'synthetic'}));
+ await call('actOnBooking','cg_admin',{bookingId:id,action:'settleRefund',refundReference:'NO-REAL-TRANSFER'});
+ b=(await db.doc('bookings/'+id).get()).data();assert.equal(b.refunded,3000);assert.equal(b.refundSettledBy,'cg_admin');assert.equal((await db.collection('booking_ledger').where('bookingId','==',id).get()).size,1);
 });
 test('request retry after committed server success returns same booking and one request audit',async()=>{
  await fixture('cg_setup');const start=Date.now()+7*86400000;

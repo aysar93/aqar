@@ -32,7 +32,29 @@ exports.discardInvalidBookingReceipt = onCall({memory:'512MiB',timeoutSeconds:12
   return {ok:true};
 });
 function policy(fn) { try { return fn(); } catch(e) { fail(e.message); } }
-function finance(u) { return u.canReviewBookingPayments === true; }
+function canAdminOrFinance(u) { return u.isAdmin === true || u.canReviewBookingPayments === true; }
+// Authoritative backend guard for booking financial actions (confirmPayment,
+// rejectPayment, settleRefund, settleOwner, getBookingFinancePreview):
+// allows an approved Admin (users/{uid}.isAdmin === true) or an authorized
+// finance reviewer, while blocking any party to the booking (owner, customer,
+// or active venue staff) from self-approving or self-settling.
+const BOOKING_FINANCE_BLOCKS = {
+  admin_or_finance_required: 'هذا الإجراء متاح لحساب الإدارة أو المراجع المالي المعتمد فقط.',
+  reviewer_is_venue_staff: 'لا يمكن لموظف لدى صاحب المكان اعتماد أو تسوية حجز يعمل فيه بنفسه.',
+  reviewer_is_owner: 'لا يمكن لصاحب المكان اعتماد عربون أو تسوية حجزه بنفسه.',
+  reviewer_is_customer: 'لا يمكن للزبون اعتماد عربون أو تسوية حجزه بنفسه.',
+};
+function bookingFinanceBlock(u, b, staffActive) {
+  if (!canAdminOrFinance(u)) return 'admin_or_finance_required';
+  if (u.uid === b.ownerId) return 'reviewer_is_owner';
+  if (u.uid === b.customerId) return 'reviewer_is_customer';
+  if (staffActive) return 'reviewer_is_venue_staff';
+  return null;
+}
+function requireBookingFinanceAuthority(u, b, staffActive) {
+  const reason = bookingFinanceBlock(u, b, staffActive);
+  if (reason) throw new HttpsError('failed-precondition', BOOKING_FINANCE_BLOCKS[reason], {reason});
+}
 function nextVersion(b) { return Number.isSafeInteger(b.version) && b.version >= 0 ? b.version + 1 : 1; }
 exports.getBookingPaymentAccounts = onCall(async r => { await actor(r); return available((await db.doc(CONFIG).get()).data()); });
 // Read-only projection. Uses the same authorization, state guards and money
@@ -46,7 +68,7 @@ exports.getBookingFinancePreview = onCall(async r => {
     const venue=(await tx.get(db.doc(`booking_venues/${b.venueId}`))).data();
     const staff=(await tx.get(db.doc(`booking_venue_staff/${b.venueId}_${u.uid}`))).data();
     const staffActive=staff?.ownerId===venue?.ownerId && staff?.scopes?.length>0;
-    if(!finance(u) || staffActive || [b.ownerId,b.customerId].includes(u.uid)) fail('مراجع مالي مستقل مطلوب');
+    requireBookingFinanceAuthority(u, b, staffActive);
     let amount, beneficiaryId, reason;
     if(action==='settleOwner'){
       if(b.status!=='completed' || b.ownerSettlementStatus==='settled' || b.refundStatus==='pending') fail('تسوية مستقلة لحجز مكتمل فقط');
@@ -1208,8 +1230,8 @@ exports.actOnBooking = onCall({memory:'512MiB',timeoutSeconds:120},async r => {
     const currentOwner=venue?(await tx.get(db.doc(`users/${venue.ownerId}`))).data():null;
     const ownerActive=!!currentOwner && !currentOwner.isBlocked;
     const staffActive=staff?.ownerId===venue?.ownerId && staff?.scopes?.length>0;
-    const operates=ownerActive && (u.uid===b.ownerId || staffActive && staff.scopes.includes('bookings'));
-    const checksIn=ownerActive && (u.uid===b.ownerId || staffActive && staff.scopes.includes('checkin'));
+    const operates=ownerActive && (u.uid===b.ownerId || (staffActive && staff.scopes.includes('bookings')) || (u.isAdmin===true && u.uid!==b.customerId));
+    const checksIn=ownerActive && (u.uid===b.ownerId || (staffActive && staff.scopes.includes('checkin')) || (u.isAdmin===true && u.uid!==b.customerId));
     const config = (await tx.get(db.doc('settings/bookings'))).data() || {};
     const paymentConfig = d.action === 'submitPayment' ? (await tx.get(db.doc(CONFIG))).data() : null;
     const now = Date.now(), patch = {};
@@ -1242,7 +1264,13 @@ exports.actOnBooking = onCall({memory:'512MiB',timeoutSeconds:120},async r => {
       tx.create(transferRef,{bookingId:ref.id,customerId:u.uid,createdAt:FieldValue.serverTimestamp()});
       Object.assign(patch,{status:'payment_review',receiptPath:receipt,paymentMethod:d.method,transactionNumber:text(d.transactionNumber,200),paymentAccount:snapshot.number,paymentAccountSnapshot:snapshot,submittedAt:FieldValue.serverTimestamp()});
     } else if (d.action === 'confirmPayment' || d.action === 'rejectPayment') {
-      if (!finance(u) || staffActive || [b.ownerId,b.customerId].includes(u.uid) || !['payment_review','cancel_requested'].includes(b.status)) fail('مراجع مالي مستقل مطلوب');
+      requireBookingFinanceAuthority(u, b, staffActive);
+      if (!['payment_review','cancel_requested'].includes(b.status)) {
+        const alreadyReviewed = ['confirmed','payment_rejected','cancelled','arrived','completed'].includes(b.status) && !!b.reviewedBy;
+        throw new HttpsError('failed-precondition',
+          alreadyReviewed ? 'تمت مراجعة عربون هذا الحجز مسبقاً؛ حدّث الصفحة لعرض حالته الحالية.' : 'الحجز ليس بانتظار مراجعة العربون حالياً؛ يجب أن يرفع الزبون إيصال الدفع أولاً.',
+          {reason: alreadyReviewed ? 'already_reviewed' : 'not_awaiting_payment_review', status: String(b.status || '')});
+      }
       if (d.action==='confirmPayment' && !money(b.total,b.deposit)) fail('الحجز القديم يحتاج مبالغ معتمدة قبل اعتماد العربون');
       const confirmedOwnerPhone = d.action==='confirmPayment' && b.status==='payment_review' ? (currentOwner?.phone || currentOwner?.phoneNumber || b.ownerPhone || null) : null;
       Object.assign(patch,d.action==='confirmPayment' ? {status:'confirmed',paid:b.deposit,remaining:b.total-b.deposit,...(confirmedOwnerPhone ? {ownerPhone:confirmedOwnerPhone} : {})} : {status:'payment_rejected',reason:text(d.reason)});
@@ -1258,11 +1286,13 @@ exports.actOnBooking = onCall({memory:'512MiB',timeoutSeconds:120},async r => {
       const refundDue = b.status === 'confirmed' ? policy(()=>refund(b,now,cancelledByVenue)) : 0;
       Object.assign(patch,{status:b.status==='payment_review'?'cancel_requested':'cancelled',remaining:b.status==='payment_review'?b.remaining:0,contractRemaining:b.remaining,cancellationByVenue:cancelledByVenue,reason:text(d.reason),cancellationReason:text(d.reason),cancelledBy:u.uid,cancelledAt:now,refundDue,refundStatus:refundDue>0?'pending':'none',refunded:0});
     } else if (d.action === 'settleRefund') {
-      if (!finance(u) || staffActive || [b.ownerId,b.customerId].includes(u.uid) || b.status !== 'cancelled' || b.refundStatus !== 'pending') fail('تسوية مالية مستقلة مطلوبة');
+      requireBookingFinanceAuthority(u, b, staffActive);
+      if (b.status !== 'cancelled' || b.refundStatus !== 'pending') fail('تسوية مالية مستقلة مطلوبة');
       const refunded=policy(()=>refundSettlement(b));
       Object.assign(patch,{refundStatus:'settled',refunded,refundReference:text(d.refundReference,200),refundSettledBy:u.uid,refundSettledAt:now});
     } else if (d.action === 'settleOwner') {
-      if (!finance(u) || staffActive || [b.ownerId,b.customerId].includes(u.uid) || b.status!=='completed' || b.ownerSettlementStatus==='settled' || b.refundStatus==='pending') fail('تسوية مستقلة لحجز مكتمل فقط');
+      requireBookingFinanceAuthority(u, b, staffActive);
+      if (b.status!=='completed' || b.ownerSettlementStatus==='settled' || b.refundStatus==='pending') fail('تسوية مستقلة لحجز مكتمل فقط');
       const amounts=policy(()=>ownerSettlement(b));
       Object.assign(patch,{ownerSettlementStatus:'settled',...amounts,ownerSettlementReference:text(d.settlementReference,200),ownerSettledBy:u.uid,ownerSettledAt:now});
     } else if (d.action === 'arrive') {

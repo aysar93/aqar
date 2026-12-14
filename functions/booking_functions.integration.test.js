@@ -164,7 +164,7 @@ test('booking lifecycle serializes overlapping approvals, enforces identities an
   await db.doc('payment_configuration/shared').update({'methods.qicard.enabled':false});
 
   await assert.rejects(call('actOnBooking','owner',{bookingId:chosen.id,action:'confirmPayment'}));
-  await assert.rejects(call('actOnBooking','admin',{bookingId:chosen.id,action:'confirmPayment'}));
+  await assert.rejects(call('actOnBooking','stranger',{bookingId:chosen.id,action:'confirmPayment'}));
   const concurrentReviews=await Promise.allSettled([1,2].map(()=>call('actOnBooking','reviewer',{bookingId:chosen.id,action:'confirmPayment'})));
   assert.equal(concurrentReviews.filter(r=>r.status==='fulfilled').length,1);
   const paid=(await db.doc(`bookings/${chosen.id}`).get()).data();assert.equal(paid.paid,25000);assert.equal(paid.remaining,75000);
@@ -185,7 +185,8 @@ test('booking lifecycle serializes overlapping approvals, enforces identities an
   await call('actOnBooking',uid,{bookingId:chosen.id,action:'cancel',reason:'cancel'});
   const cancelled=(await db.doc(`bookings/${chosen.id}`).get()).data();
   assert.equal(cancelled.refundDue,5000);
-  await assert.rejects(call('actOnBooking','admin',{bookingId:chosen.id,action:'settleRefund',refundReference:'r1'}));
+  await assert.rejects(call('actOnBooking','owner',{bookingId:chosen.id,action:'settleRefund',refundReference:'r1'}));
+  await assert.rejects(call('actOnBooking','stranger',{bookingId:chosen.id,action:'settleRefund',refundReference:'r1'}));
   const concurrentRefunds=await Promise.allSettled([1,2].map(()=>call('actOnBooking','reviewer',{bookingId:chosen.id,action:'settleRefund',refundReference:'r1'})));
   assert.equal(concurrentRefunds.filter(r=>r.status==='fulfilled').length,1);
   await assert.rejects(call('actOnBooking','reviewer',{bookingId:chosen.id,action:'settleRefund',refundReference:'r1'}));
@@ -231,8 +232,9 @@ test('phase two pricing, independent review, cancellation during receipt review 
   assert.equal((await db.doc(`bookings/${booking.id}`).get()).data().status,'cancel_requested');
   await assert.rejects(call('requestBooking','p2reviewer',{...data,requestId:'blocked-slot'}));
   await assert.rejects(call('actOnBooking','p2owner',{bookingId:booking.id,action:'confirmPayment'}));
-  await assert.rejects(call('actOnBooking','p2admin',{bookingId:booking.id,action:'confirmPayment'}));
-  await call('actOnBooking','p2reviewer',{bookingId:booking.id,action:'confirmPayment'});
+  await assert.rejects(call('actOnBooking','p2customer',{bookingId:booking.id,action:'confirmPayment'}));
+  await call('actOnBooking','p2admin',{bookingId:booking.id,action:'confirmPayment'});
+  assert.equal((await db.doc(`bookings/${booking.id}`).get()).data().reviewedBy,'p2admin');
   const cancelled=(await db.doc(`bookings/${booking.id}`).get()).data();
   assert.equal(cancelled.status,'cancelled');assert.equal(cancelled.refundDue,20000);assert.equal(cancelled.remaining,0);assert.equal(cancelled.contractRemaining,180000);
   await call('actOnBooking','p2reviewer',{bookingId:booking.id,action:'settleRefund',refundReference:'refund-222'});

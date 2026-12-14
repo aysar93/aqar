@@ -28,11 +28,13 @@ test('legacy unknown money and invalid state fail closed without writes',async()
  const id='preview_bad_'+n++,b=await fixture(id,patch);await assert.rejects(call(id));await unchanged(id,b);
  }
 });
-test('current finance permission, independence and active staff are checked on every read',async()=>{
+test('current admin or finance permission, independence and active staff are checked on every read',async()=>{
  const id='preview_permissions',b=await fixture(id);
- for(const patch of [{canReviewBookingPayments:false,isAdmin:true},{canReviewBookingPayments:true,isBlocked:true}]){
+ for(const patch of [{canReviewBookingPayments:false,isAdmin:false},{canReviewBookingPayments:true,isBlocked:true},{canReviewBookingPayments:false,isAdmin:true,isBlocked:true}]){
  await db.doc('users/preview_reviewer').set(patch);await assert.rejects(call(id));
  }
- await fixture(id);await db.doc('users/preview_owner').set({canReviewBookingPayments:true,isBlocked:false});await assert.rejects(call(id,'settleOwner','preview_owner'));
+ await db.doc('users/preview_reviewer').set({canReviewBookingPayments:false,isAdmin:true,isBlocked:false});
+ assert.equal((await call(id)).amount,968);
+ await fixture(id);await db.doc('users/preview_owner').set({canReviewBookingPayments:true,isAdmin:true,isBlocked:false});await assert.rejects(call(id,'settleOwner','preview_owner'));
  await db.doc('booking_venue_staff/preview_venue_preview_reviewer').set({ownerId:'preview_owner',scopes:['bookings']});await assert.rejects(call(id));await db.doc('booking_venue_staff/preview_venue_preview_reviewer').delete();await unchanged(id,b);
 });
