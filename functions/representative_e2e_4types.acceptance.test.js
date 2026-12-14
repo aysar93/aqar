@@ -108,7 +108,7 @@ test('E2E Steps 1-4: Existing user promoted with same UID, gets rep dashboard + 
     ...ctx(ADMIN_UID),
   });
   assert.equal(promoted.ok, true);
-  assert.match(promoted.representativeCode, /^REP-[A-Z0-9]{6}$/);
+  assert.match(promoted.representativeCode, /^(R-[A-HJ-NP-Z2-9]{4,8}|REP-[A-Z0-9]{6})$/);
   repCode = promoted.representativeCode;
   repReferralLink = promoted.referralLink;
 

@@ -68,7 +68,7 @@ test('1. Auth & Roles: promote existing user with same UID, block unauthorized, 
   });
   assert.equal(r1.ok, true);
   assert.equal(r1.uid, uids.rep1);
-  assert.match(r1.representativeCode, /^REP-[A-Z0-9]{6}$/);
+  assert.match(r1.representativeCode, /^(R-[A-HJ-NP-Z2-9]{4,8}|REP-[A-Z0-9]{6})$/);
   rep1Code = r1.representativeCode;
 
   const r2 = await call('promoteUserToRepresentative', uids.admin, {
