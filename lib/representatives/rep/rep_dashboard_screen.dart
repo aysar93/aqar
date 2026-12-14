@@ -1276,7 +1276,7 @@ class _RepresentativeDashboardScreenState
               ),
               const SizedBox(height: 4),
               LtrTokenText(
-                rep.representativeCode,
+                rep.effectiveShortId,
                 style: const TextStyle(
                   fontFamily: 'Cairo',
                   color: RepBrandColors.goldLight,
@@ -1320,7 +1320,7 @@ class _RepresentativeDashboardScreenState
                     ),
                     onPressed: () {
                       Clipboard.setData(
-                        ClipboardData(text: rep.representativeCode),
+                        ClipboardData(text: rep.effectiveShortId),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -1391,7 +1391,7 @@ class _RepresentativeDashboardScreenState
                       ),
                     ),
                     onPressed: () => Share.share(
-                      'انضم إلى منصة عقارات الانبار عبر رابط الإحالة الرسمي:\n${rep.effectiveReferralLink}\nكود المندوب: ${rep.representativeCode}',
+                      'انضم إلى منصة عقارات الانبار عبر رابط الإحالة الرسمي:\n${rep.effectiveReferralLink}\nكود المندوب: ${rep.effectiveShortId}',
                     ),
                   ),
                 ],

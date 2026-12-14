@@ -264,12 +264,20 @@ class DeepLinkService {
         trackClick: true,
       );
       if (captured != null) {
-        final repName = (captured['representativeName'] ?? 'مندوب عقارات الانبار')
-            .toString();
-        _emitFeedback(
-          'تم حفظ كود الإحالة ${captured['referralCode']} ($repName) بنجاح.',
-          isError: false,
-        );
+        if (captured['verified'] == true) {
+          final repName =
+              (captured['representativeName'] ?? 'مندوب عقارات الانبار')
+                  .toString();
+          _emitFeedback(
+            'تم حفظ كود الإحالة ${captured['referralCode']} ($repName) بنجاح.',
+            isError: false,
+          );
+        } else {
+          _emitFeedback(
+            'بانتظار التحقق من كود الإحالة ${captured['referralCode']} عند توفر الاتصال.',
+            isError: false,
+          );
+        }
         return true;
       } else {
         _emitFeedback(

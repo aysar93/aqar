@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -38,6 +39,22 @@ class ReferralContextService {
   static String? _lastCapturedCode;
   static DateTime? _lastCapturedAt;
   static const Duration _dedupeWindow = Duration(seconds: 5);
+  static Future<Map<String, dynamic>?>? _inFlightReverify;
+  static DateTime? _lastReverifyAttemptAt;
+  static const Duration _reverifyCooldown = Duration(seconds: 15);
+
+  /// Only transient network/timeout failures allow keeping a deep-link code in
+  /// an unverified `pendingVerification` state. Functional rejections
+  /// (`not-found`, `unimplemented`, `permission-denied`, etc.) are NEVER
+  /// converted into pending or verified referrals.
+  static bool _isTransientNetworkError(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is FirebaseFunctionsException) {
+      final code = error.code.toLowerCase();
+      return code == 'unavailable' || code == 'deadline-exceeded';
+    }
+    return false;
+  }
 
   /// Optional test hooks (never set in production).
   @visibleForTesting
@@ -93,26 +110,38 @@ class ReferralContextService {
         .call(payload);
   }
 
-  /// Ensures that switching between two different signed-in accounts never
-  /// leaks a referral code captured for account A into account B, while
-  /// preserving guest referrals (captured before login) through sign-in/signup.
+  /// Ensures that:
+  /// 1. Explicit sign-out (`newUid == null`) clears any referral bound to a
+  ///    signed-in user (`capturedForUid` non-empty) so it never leaks into a
+  ///    subsequent guest session, while preserving guest-captured referrals
+  ///    (`capturedForUid` empty) across login/signup.
+  /// 2. Switching accounts (`owner_A` -> `owner_B`) immediately clears A's
+  ///    referral so it never transfers to B.
   static Future<void> handleAuthUidChanged(String? newUid) async {
     final pending = await _readRawPending();
     if (pending == null) return;
     final capturedForUid = (pending['capturedForUid'] ?? '').toString().trim();
-    if (newUid != null &&
-        newUid.isNotEmpty &&
-        capturedForUid.isNotEmpty &&
-        capturedForUid != newUid) {
+    final hasNewUid = newUid != null && newUid.isNotEmpty;
+
+    if (!hasNewUid && capturedForUid.isNotEmpty) {
+      await clearPendingReferral();
+      return;
+    }
+    if (hasNewUid && capturedForUid.isNotEmpty && capturedForUid != newUid) {
       await clearPendingReferral();
       return;
     }
     // Bind a guest-captured referral to the newly authenticated user so it
-    // stays isolated if a different user signs in later.
-    if (newUid != null && newUid.isNotEmpty && capturedForUid.isEmpty) {
+    // stays isolated if they later sign out or switch accounts.
+    if (hasNewUid && capturedForUid.isEmpty) {
       final updated = Map<String, dynamic>.from(pending)
         ..['capturedForUid'] = newUid;
       await _persist(updated);
+    }
+    // Opportunistically re-verify an offline-pending referral after auth settles
+    // without blocking login or causing request loops.
+    if (pending['verified'] != true) {
+      unawaited(reverifyPendingReferralIfNeeded());
     }
   }
 
@@ -145,11 +174,13 @@ class ReferralContextService {
     if (pending == null) return null;
 
     final currentUid = _resolveCurrentUid();
+    final hasCurrentUid = currentUid != null && currentUid.isNotEmpty;
     final capturedForUid = (pending['capturedForUid'] ?? '').toString().trim();
-    if (currentUid != null &&
-        currentUid.isNotEmpty &&
-        capturedForUid.isNotEmpty &&
-        capturedForUid != currentUid) {
+
+    // If a referral belonged to a signed-in account and no user is signed in
+    // (after logout) or a different user is signed in, clear and never expose it.
+    if (capturedForUid.isNotEmpty &&
+        (!hasCurrentUid || capturedForUid != currentUid)) {
       await clearPendingReferral();
       return null;
     }
@@ -213,24 +244,26 @@ class ReferralContextService {
         'source': source,
         'locked': isLinkSource,
         'verified': true,
+        'pendingVerification': false,
         if (currentUid != null && currentUid.isNotEmpty)
           'capturedForUid': currentUid,
         'capturedAtMs': now.millisecondsSinceEpoch,
       };
       await _persist(contextData);
       return contextData;
-    } catch (_) {
-      // If a deep link/QR arrived while offline or before network settled,
-      // preserve the valid code so onboarding is not lost, then re-verify
-      // on submission. Manual entry still requires live verification.
-      if (!isLinkSource) return null;
+    } catch (error) {
+      // Only preserve an unverified deep-link/QR code on transient network or
+      // timeout failures (`unavailable` / `deadline-exceeded`). Never persist
+      // `not-found`, `unimplemented`, `permission-denied`, or manual entries.
+      if (!isLinkSource || !_isTransientNetworkError(error)) return null;
       final contextData = <String, dynamic>{
         'referralCode': code,
         'inputCode': code,
-        'representativeName': 'مندوب عقارات الانبار',
+        'representativeName': '',
         'source': source,
         'locked': true,
         'verified': false,
+        'pendingVerification': true,
         if (currentUid != null && currentUid.isNotEmpty)
           'capturedForUid': currentUid,
         'capturedAtMs': now.millisecondsSinceEpoch,
@@ -240,15 +273,87 @@ class ReferralContextService {
     }
   }
 
+  /// Safely re-verifies an offline-pending referral against the server without
+  /// creating retry loops (single-flight + cooldown guard).
+  /// - If server confirms `valid: true`, upgrades state to `verified: true`.
+  /// - If server rejects (`valid: false`) or throws a non-transient error
+  ///   (`not-found`, `unimplemented`, `permission-denied`), clears the pending
+  ///   referral so unverified data never lingers.
+  /// - If a transient network error recurs, preserves `pendingVerification`.
+  static Future<Map<String, dynamic>?> reverifyPendingReferralIfNeeded({
+    bool force = false,
+  }) async {
+    final pending = await getPendingReferral();
+    if (pending == null) return null;
+    if (pending['verified'] == true) return pending;
+
+    if (_inFlightReverify != null) return _inFlightReverify!;
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastReverifyAttemptAt != null &&
+        now.difference(_lastReverifyAttemptAt!) < _reverifyCooldown) {
+      return pending;
+    }
+
+    final code = normalizeCode((pending['referralCode'] ?? '').toString());
+    if (!isValidReferralCodeFormat(code)) {
+      await clearPendingReferral();
+      return null;
+    }
+
+    _lastReverifyAttemptAt = now;
+    final completer = Completer<Map<String, dynamic>?>();
+    _inFlightReverify = completer.future;
+
+    try {
+      final resolver = resolverOverride ?? _defaultResolve;
+      // Do not double-count link clicks on background re-verification.
+      final data = await resolver(code, false);
+      if (data == null || data['valid'] != true) {
+        await clearPendingReferral();
+        completer.complete(null);
+        return null;
+      }
+      final canonicalCode = normalizeCode(
+        (data['referralCode'] ?? code).toString(),
+      );
+      final updated = Map<String, dynamic>.from(pending)
+        ..['referralCode'] = canonicalCode
+        ..['representativeName'] =
+            (data['representativeName'] ?? 'مندوب عقارات الانبار').toString()
+        ..['verified'] = true
+        ..['pendingVerification'] = false;
+      await _persist(updated);
+      completer.complete(updated);
+      return updated;
+    } catch (error) {
+      if (!_isTransientNetworkError(error)) {
+        await clearPendingReferral();
+        completer.complete(null);
+        return null;
+      }
+      completer.complete(pending);
+      return pending;
+    } finally {
+      _inFlightReverify = null;
+    }
+  }
+
   /// Records confirmed owner attribution on the server once the owner submits
   /// an Office application or creates a Booking Venue (Chalet / Farm / Hall).
+  /// Never calls `recordReferralAttribution` until server verification succeeds.
   static Future<bool> attachPendingReferralToActivity({
     required String activityType,
     required String activityId,
     String? applicationId,
   }) async {
-    final pending = await getPendingReferral();
+    var pending = await getPendingReferral();
     if (pending == null) return false;
+    if (pending['verified'] != true) {
+      pending = await reverifyPendingReferralIfNeeded(force: true);
+      if (pending == null || pending['verified'] != true) return false;
+    }
     final code = normalizeCode((pending['referralCode'] ?? '').toString());
     if (!isValidReferralCodeFormat(code)) return false;
     try {
@@ -271,6 +376,7 @@ class ReferralContextService {
     _cached = null;
     _lastCapturedCode = null;
     _lastCapturedAt = null;
+    _lastReverifyAttemptAt = null;
     pendingReferralNotifier.value = null;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -283,6 +389,8 @@ class ReferralContextService {
     _cached = null;
     _lastCapturedCode = null;
     _lastCapturedAt = null;
+    _inFlightReverify = null;
+    _lastReverifyAttemptAt = null;
     pendingReferralNotifier.value = null;
     resolverOverride = null;
     attributionOverride = null;
@@ -344,6 +452,15 @@ class _ReferralAttributionBannerState extends State<ReferralAttributionBanner> {
         _loading = false;
       });
     }
+    if (data != null && data['verified'] != true) {
+      final refreshed =
+          await ReferralContextService.reverifyPendingReferralIfNeeded();
+      if (mounted) {
+        setState(() {
+          _referral = refreshed;
+        });
+      }
+    }
   }
 
   Future<void> _applyManualCode() async {
@@ -375,9 +492,74 @@ class _ReferralAttributionBannerState extends State<ReferralAttributionBanner> {
     if (_loading) return const SizedBox.shrink();
 
     if (_referral != null) {
+      final isVerified = _referral!['verified'] == true;
+      final code = (_referral!['referralCode'] ?? '').toString();
+
+      // Unverified offline-pending state: NEVER display a verified badge or
+      // confirmed representative attribution until the server verifies it.
+      if (!isVerified) {
+        final p = RepPalette.of(context);
+        return RepThemeScope(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: RepCard(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.hourglass_top_rounded,
+                    color: p.textSecondary,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'بانتظار التحقق من كود الإحالة عند توفر الاتصال',
+                          style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Text(
+                              'كود الإحالة: ',
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 11.5,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                            LtrTokenText(
+                              code,
+                              style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
       final repName = (_referral!['representativeName'] ?? 'مندوب معتمد')
           .toString();
-      final code = (_referral!['referralCode'] ?? '').toString();
       return RepThemeScope(
         child: Directionality(
           textDirection: TextDirection.rtl,
