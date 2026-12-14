@@ -17,6 +17,8 @@ import 'providers/app_settings_provider.dart';
 import 'providers/user_provider.dart';
 import 'package:provider/provider.dart';
 import 'theme/app_theme.dart';
+import 'services/deep_link_service.dart';
+import 'representatives/services/referral_context_service.dart';
 
 const bookingStagingProject = 'aqar-bookings-test-20261009';
 String _decodeEnv(String raw, String b64) {
@@ -216,6 +218,7 @@ Future<void> runBookingStaging({FirebaseOptions? options}) async {
   _foregroundSub?.cancel();
   _foregroundSub =
       FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
+  DeepLinkService.initialize();
   FirebaseMessaging.instance.getInitialMessage().then((message) {
     if (message != null) {
       if (_stagingSessionReady && FirebaseAuth.instance.currentUser != null) {
@@ -477,6 +480,7 @@ class _LoginState extends State<_StagingLogin> {
   Widget build(BuildContext context) => Scaffold(
       appBar: AppBar(title: const Text('حساب اختبار staging')),
       body: ListView(padding: const EdgeInsets.all(24), children: [
+        const ReferralAttributionBanner(),
         const Text(
             'يتطلب تشغيل خدمات مشروع الاختبار المنفصل وتوفير حساب اختبار من الإدارة. حسابات المحاكيات المحلية لا تعمل هنا.'),
         const SizedBox(height: 12),

@@ -1253,7 +1253,7 @@ class _RepresentativeDashboardScreenState
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: QrImageView(
-                  data: rep.referralLink,
+                  data: rep.effectiveReferralLink,
                   size: 165,
                   eyeStyle: const QrEyeStyle(
                     eyeShape: QrEyeShape.square,
@@ -1287,7 +1287,7 @@ class _RepresentativeDashboardScreenState
               ),
               const SizedBox(height: 6),
               LtrTokenText(
-                rep.referralLink,
+                rep.effectiveReferralLink,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -1355,7 +1355,9 @@ class _RepresentativeDashboardScreenState
                       ),
                     ),
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(text: rep.referralLink));
+                      Clipboard.setData(
+                        ClipboardData(text: rep.effectiveReferralLink),
+                      );
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(
@@ -1389,7 +1391,7 @@ class _RepresentativeDashboardScreenState
                       ),
                     ),
                     onPressed: () => Share.share(
-                      'انضم إلى منصة عقارات الانبار عبر رابط الإحالة الرسمي:\n${rep.referralLink}\nكود المندوب: ${rep.representativeCode}',
+                      'انضم إلى منصة عقارات الانبار عبر رابط الإحالة الرسمي:\n${rep.effectiveReferralLink}\nكود المندوب: ${rep.representativeCode}',
                     ),
                   ),
                 ],

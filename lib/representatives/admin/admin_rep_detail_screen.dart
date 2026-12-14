@@ -382,9 +382,7 @@ class _AdminRepDetailScreenState extends State<AdminRepDetailScreen> {
                   )
                 : widget.rep;
 
-            final effectiveLink = rep.referralLink.isNotEmpty
-                ? rep.referralLink
-                : 'https://aysar93.github.io/aqar-pages/ref/?code=${rep.representativeCode}';
+            final effectiveLink = rep.effectiveReferralLink;
 
             return Scaffold(
               backgroundColor: p.scaffoldBg,

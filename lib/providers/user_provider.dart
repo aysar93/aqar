@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../representatives/services/referral_context_service.dart';
 
 class UserProvider extends ChangeNotifier {
   String? uid;
@@ -19,7 +20,8 @@ class UserProvider extends ChangeNotifier {
 
   UserProvider() {
     if (Firebase.apps.isNotEmpty) {
-      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
+      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+        unawaited(ReferralContextService.handleAuthUidChanged(user?.uid));
         loadUser();
       });
     }

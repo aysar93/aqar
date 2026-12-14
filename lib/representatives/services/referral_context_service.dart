@@ -1,18 +1,122 @@
 import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/representative_models.dart';
 import '../widgets/rep_ui_kit.dart';
+
+typedef ReferralResolverFn = Future<Map<String, dynamic>?> Function(
+  String referralCode,
+  bool trackClick,
+);
+
+typedef ReferralAttributionFn = Future<void> Function(
+  Map<String, dynamic> payload,
+);
 
 /// Persists an incoming referral code across app navigation, login, and restarts
 /// so that an owner opening a referral link or entering a code never loses
 /// attribution during onboarding (Office, Chalet, Farm, or Hall).
 class ReferralContextService {
   static const _prefsKey = 'aqar_pending_referral_context_v1';
-  static Map<String, dynamic>? _cached;
+  static const String officialReferralBaseUrl =
+      'https://aysar93.github.io/aqar-anbar/ref/';
 
-  static Future<Map<String, dynamic>?> getPendingReferral() async {
+  /// New short code format (e.g. R-7K9P2 — excludes ambiguous 0, O, 1, I, L)
+  static final RegExp shortCodePattern = RegExp(r'^R-[A-HJ-NP-Z2-9]{4,8}$');
+
+  /// Legacy referral code format (e.g. REP-AB12CD)
+  static final RegExp legacyCodePattern = RegExp(r'^REP-[A-Z0-9]{4,12}$');
+
+  /// Notifies mounted onboarding banners when a referral is captured or cleared
+  /// (for example on Warm Start deep link arrival).
+  static final ValueNotifier<Map<String, dynamic>?> pendingReferralNotifier =
+      ValueNotifier<Map<String, dynamic>?>(null);
+
+  static Map<String, dynamic>? _cached;
+  static String? _lastCapturedCode;
+  static DateTime? _lastCapturedAt;
+  static const Duration _dedupeWindow = Duration(seconds: 5);
+
+  /// Optional test hooks (never set in production).
+  @visibleForTesting
+  static ReferralResolverFn? resolverOverride;
+
+  @visibleForTesting
+  static ReferralAttributionFn? attributionOverride;
+
+  @visibleForTesting
+  static String? Function()? currentUidOverride;
+
+  static String normalizeCode(String raw) => raw.trim().toUpperCase();
+
+  static bool isValidReferralCodeFormat(String raw) {
+    final code = normalizeCode(raw);
+    return shortCodePattern.hasMatch(code) || legacyCodePattern.hasMatch(code);
+  }
+
+  /// Canonical official referral URL for QR codes and sharing.
+  static String buildOfficialReferralLink(String rawCode) {
+    final code = normalizeCode(rawCode);
+    if (code.isEmpty) return officialReferralBaseUrl;
+    return '$officialReferralBaseUrl?code=${Uri.encodeQueryComponent(code)}';
+  }
+
+  static String? _resolveCurrentUid() {
+    if (currentUidOverride != null) return currentUidOverride!();
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _defaultResolve(
+    String code,
+    bool trackClick,
+  ) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('resolveReferralCode')
+        .call({'referralCode': code, 'trackClick': trackClick});
+    if (res.data is Map) {
+      return Map<String, dynamic>.from(res.data as Map);
+    }
+    return null;
+  }
+
+  static Future<void> _defaultRecordAttribution(
+    Map<String, dynamic> payload,
+  ) async {
+    await FirebaseFunctions.instance
+        .httpsCallable('recordReferralAttribution')
+        .call(payload);
+  }
+
+  /// Ensures that switching between two different signed-in accounts never
+  /// leaks a referral code captured for account A into account B, while
+  /// preserving guest referrals (captured before login) through sign-in/signup.
+  static Future<void> handleAuthUidChanged(String? newUid) async {
+    final pending = await _readRawPending();
+    if (pending == null) return;
+    final capturedForUid = (pending['capturedForUid'] ?? '').toString().trim();
+    if (newUid != null &&
+        newUid.isNotEmpty &&
+        capturedForUid.isNotEmpty &&
+        capturedForUid != newUid) {
+      await clearPendingReferral();
+      return;
+    }
+    // Bind a guest-captured referral to the newly authenticated user so it
+    // stays isolated if a different user signs in later.
+    if (newUid != null && newUid.isNotEmpty && capturedForUid.isEmpty) {
+      final updated = Map<String, dynamic>.from(pending)
+        ..['capturedForUid'] = newUid;
+      await _persist(updated);
+    }
+  }
+
+  static Future<Map<String, dynamic>?> _readRawPending() async {
     if (_cached != null) return Map<String, dynamic>.from(_cached!);
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -22,42 +126,117 @@ class ReferralContextService {
       if (decoded is Map<String, dynamic> &&
           (decoded['referralCode'] ?? '').toString().isNotEmpty) {
         _cached = decoded;
+        pendingReferralNotifier.value = Map<String, dynamic>.from(decoded);
         return Map<String, dynamic>.from(decoded);
       }
     } catch (_) {}
     return null;
   }
 
+  static Future<void> _persist(Map<String, dynamic> contextData) async {
+    _cached = Map<String, dynamic>.from(contextData);
+    pendingReferralNotifier.value = Map<String, dynamic>.from(contextData);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKey, jsonEncode(contextData));
+  }
+
+  static Future<Map<String, dynamic>?> getPendingReferral() async {
+    final pending = await _readRawPending();
+    if (pending == null) return null;
+
+    final currentUid = _resolveCurrentUid();
+    final capturedForUid = (pending['capturedForUid'] ?? '').toString().trim();
+    if (currentUid != null &&
+        currentUid.isNotEmpty &&
+        capturedForUid.isNotEmpty &&
+        capturedForUid != currentUid) {
+      await clearPendingReferral();
+      return null;
+    }
+    return pending;
+  }
+
   /// Captures & validates a referral code via server (`resolveReferralCode`)
   /// and saves it persistently. Once locked via deep link/QR, the owner cannot
   /// silently alter the attributed representative from the UI.
+  ///
+  /// Duplicate arrivals of the same referral code are deduplicated so click
+  /// counters and attribution flows are never triggered twice.
   static Future<Map<String, dynamic>?> captureReferralCode(
     String rawCode, {
     String source = 'deep_link',
     bool trackClick = true,
   }) async {
-    final code = rawCode.trim().toUpperCase();
-    if (!RegExp(r'^REP-[A-Z0-9]{4,12}$').hasMatch(code)) return null;
+    final code = normalizeCode(rawCode);
+    if (!isValidReferralCodeFormat(code)) return null;
+
+    final now = DateTime.now();
+    final existing = await getPendingReferral();
+    final existingCode = normalizeCode(
+      (existing?['referralCode'] ?? '').toString(),
+    );
+    final existingInput = normalizeCode(
+      (existing?['inputCode'] ?? '').toString(),
+    );
+
+    // Deduplicate identical code already stored or received moments ago
+    if (existing != null &&
+        (existingCode == code || existingInput == code)) {
+      _lastCapturedCode = code;
+      _lastCapturedAt = now;
+      return existing;
+    }
+    if (_lastCapturedCode == code &&
+        _lastCapturedAt != null &&
+        now.difference(_lastCapturedAt!) < _dedupeWindow) {
+      return existing;
+    }
+
+    _lastCapturedCode = code;
+    _lastCapturedAt = now;
+
+    final resolver = resolverOverride ?? _defaultResolve;
+    final currentUid = _resolveCurrentUid();
+    final isLinkSource = source == 'deep_link' || source == 'qr_code';
+
     try {
-      final res = await FirebaseFunctions.instance
-          .httpsCallable('resolveReferralCode')
-          .call({'referralCode': code, 'trackClick': trackClick});
-      final data = Map<String, dynamic>.from(res.data as Map);
-      if (data['valid'] != true) return null;
+      final data = await resolver(code, trackClick);
+      if (data == null || data['valid'] != true) return null;
+      final canonicalCode = normalizeCode(
+        (data['referralCode'] ?? code).toString(),
+      );
       final contextData = <String, dynamic>{
-        'referralCode': data['referralCode'].toString(),
+        'referralCode': canonicalCode,
+        'inputCode': code,
         'representativeName':
             (data['representativeName'] ?? 'مندوب عقارات الانبار').toString(),
         'source': source,
-        'locked': source == 'deep_link' || source == 'qr_code',
-        'capturedAtMs': DateTime.now().millisecondsSinceEpoch,
+        'locked': isLinkSource,
+        'verified': true,
+        if (currentUid != null && currentUid.isNotEmpty)
+          'capturedForUid': currentUid,
+        'capturedAtMs': now.millisecondsSinceEpoch,
       };
-      _cached = contextData;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKey, jsonEncode(contextData));
+      await _persist(contextData);
       return contextData;
     } catch (_) {
-      return null;
+      // If a deep link/QR arrived while offline or before network settled,
+      // preserve the valid code so onboarding is not lost, then re-verify
+      // on submission. Manual entry still requires live verification.
+      if (!isLinkSource) return null;
+      final contextData = <String, dynamic>{
+        'referralCode': code,
+        'inputCode': code,
+        'representativeName': 'مندوب عقارات الانبار',
+        'source': source,
+        'locked': true,
+        'verified': false,
+        if (currentUid != null && currentUid.isNotEmpty)
+          'capturedForUid': currentUid,
+        'capturedAtMs': now.millisecondsSinceEpoch,
+      };
+      await _persist(contextData);
+      return contextData;
     }
   }
 
@@ -70,18 +249,17 @@ class ReferralContextService {
   }) async {
     final pending = await getPendingReferral();
     if (pending == null) return false;
-    final code = (pending['referralCode'] ?? '').toString();
-    if (code.isEmpty) return false;
+    final code = normalizeCode((pending['referralCode'] ?? '').toString());
+    if (!isValidReferralCodeFormat(code)) return false;
     try {
-      await FirebaseFunctions.instance
-          .httpsCallable('recordReferralAttribution')
-          .call({
-            'referralCode': code,
-            'activityType': activityType,
-            'activityId': activityId,
-            'applicationId': applicationId ?? activityId,
-            'referralSource': pending['source'] ?? 'manual_code',
-          });
+      final recorder = attributionOverride ?? _defaultRecordAttribution;
+      await recorder({
+        'referralCode': code,
+        'activityType': activityType,
+        'activityId': activityId,
+        'applicationId': applicationId ?? activityId,
+        'referralSource': pending['source'] ?? 'manual_code',
+      });
       await clearPendingReferral();
       return true;
     } catch (_) {
@@ -91,10 +269,24 @@ class ReferralContextService {
 
   static Future<void> clearPendingReferral() async {
     _cached = null;
+    _lastCapturedCode = null;
+    _lastCapturedAt = null;
+    pendingReferralNotifier.value = null;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefsKey);
     } catch (_) {}
+  }
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _cached = null;
+    _lastCapturedCode = null;
+    _lastCapturedAt = null;
+    pendingReferralNotifier.value = null;
+    resolverOverride = null;
+    attributionOverride = null;
+    currentUidOverride = null;
   }
 }
 
@@ -120,11 +312,26 @@ class _ReferralAttributionBannerState extends State<ReferralAttributionBanner> {
   @override
   void initState() {
     super.initState();
+    ReferralContextService.pendingReferralNotifier.addListener(
+      _onPendingChanged,
+    );
     _load();
+  }
+
+  void _onPendingChanged() {
+    if (!mounted) return;
+    final latest = ReferralContextService.pendingReferralNotifier.value;
+    setState(() {
+      _referral = latest == null ? null : Map<String, dynamic>.from(latest);
+      _loading = false;
+    });
   }
 
   @override
   void dispose() {
+    ReferralContextService.pendingReferralNotifier.removeListener(
+      _onPendingChanged,
+    );
     _codeCtrl.dispose();
     super.dispose();
   }
@@ -291,7 +498,7 @@ class _ReferralAttributionBannerState extends State<ReferralAttributionBanner> {
                       textCapitalization: TextCapitalization.characters,
                       decoration: p.inputDecoration(
                         label: 'كود الإحالة',
-                        hint: 'REP-XXXXXX',
+                        hint: 'R-XXXXX أو REP-XXXXXX',
                       ),
                     ),
                   ),
