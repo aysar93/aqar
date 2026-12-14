@@ -31,6 +31,7 @@ import '../office/join_office/join_office_screen.dart';
 import '../office/screens/office_dashboard.dart';
 import '../office/services/office_service.dart';
 import '../office/models/office_model.dart';
+import '../representatives/rep/rep_dashboard_screen.dart';
 
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
@@ -42,6 +43,7 @@ class AppDrawer extends StatefulWidget {
 class _AppDrawerState extends State<AppDrawer> {
   bool loading = true;
   bool isAdmin = false;
+  bool isRepresentative = false;
   bool isOfficeMode = false;
 
   String name = "";
@@ -91,6 +93,8 @@ class _AppDrawerState extends State<AppDrawer> {
           email = data["email"] ?? "";
           photoUrl = data["photoUrl"] ?? data["photo"] ?? "";
           isAdmin = data["isAdmin"] == true;
+          isRepresentative = data["isRepresentative"] == true &&
+              data["representativeStatus"] != "terminated";
           isOfficeMode = data["accountMode"] == "office";
         }
 
@@ -743,6 +747,22 @@ class _AppDrawerState extends State<AppDrawer> {
                           showAboutSheet(context);
                         }),
                       ]),
+                      if (isRepresentative)
+                        compactSection([
+                          drawerItem(
+                            Icons.badge_rounded,
+                            "لوحة المندوب",
+                            () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const RepresentativeDashboardScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ]),
                       if (isAdmin)
                         compactSection([
                           drawerItem(

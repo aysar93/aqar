@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/data/paged_query.dart';
 
 import 'widgets/search_bar_widget.dart';
+import '../../representatives/services/representative_service.dart';
 
 class UsersManagementScreen extends StatefulWidget {
   const UsersManagementScreen({super.key});
@@ -17,6 +18,118 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _completeUsers;
   ({int total, int admins})? _totals;
   final _pageKey = GlobalKey<PagedQueryBuilderState<Map<String, dynamic>>>();
+  Future<void> _promoteToRepresentative(
+    QueryDocumentSnapshot<Map<String, dynamic>> user,
+  ) async {
+    final data = user.data();
+    final name = (data['name'] ?? data['email'] ?? user.id).toString();
+    final targetCtrl = TextEditingController(text: '30');
+    final areasCtrl = TextEditingController(text: 'ramadi');
+    final notesCtrl = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('ترقية إلى مندوب',
+              style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'سيتم ترقية الحساب ($name) بنفس المعرف الأصلي (Firebase UID) دون إنشاء حساب جديد.',
+                  style: const TextStyle(fontFamily: 'Cairo', fontSize: 12.5),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: areasCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'منطقة العمل (مثل: ramadi أو fallujah)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: targetCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'الهدف الشهري (أنشطة منشورة)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظات إدارية (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('تأكيد الترقية'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) {
+      targetCtrl.dispose();
+      areasCtrl.dispose();
+      notesCtrl.dispose();
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final areas = areasCtrl.text
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final res = await RepresentativeService().promoteUserToRepresentative(
+        userId: user.id,
+        assignedAreas: areas.isEmpty ? const ['ramadi'] : areas,
+        monthlyTarget: int.tryParse(targetCtrl.text.trim()) ?? 30,
+        notes: notesCtrl.text.trim(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'تمت الترقية إلى مندوب بنجاح — كود الإحالة: ${res['representativeCode']}',
+              style: const TextStyle(fontFamily: 'Cairo'),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذرت الترقية: $e',
+                style: const TextStyle(fontFamily: 'Cairo')),
+          ),
+        );
+      }
+    } finally {
+      targetCtrl.dispose();
+      areasCtrl.dispose();
+      notesCtrl.dispose();
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -690,11 +803,27 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
                                           _setAdmin(user, true);
                                         } else if (value == 'user') {
                                           _setAdmin(user, false);
+                                        } else if (value == 'promote_rep') {
+                                          _promoteToRepresentative(user);
                                         } else if (value == 'delete') {
                                           _deleteUser(user);
                                         }
                                       },
                                       itemBuilder: (context) => [
+                                        const PopupMenuItem(
+                                          value: 'promote_rep',
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons.badge_outlined,
+                                                color: _gold,
+                                                size: 19,
+                                              ),
+                                              SizedBox(width: 9),
+                                              Text('ترقية إلى مندوب'),
+                                            ],
+                                          ),
+                                        ),
                                         PopupMenuItem(
                                           value: 'admin',
                                           child: Row(

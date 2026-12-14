@@ -70,6 +70,21 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
+            <!-- Android App Links: رابط الإحالة الرسمي الجديد لنظام المندوبين فقط -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:path="/aqar-anbar/ref"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-anbar/ref/"/>
+            </intent-filter>
+
             <!-- Deep Links: فتح العقارات والمكاتب والحجوزات عبر الروابط أو QR -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW"/>
@@ -87,6 +102,14 @@
                     android:scheme="https"
                     android:host="aysar93.github.io"
                     android:pathPrefix="/aqar-pages/booking/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/ref"/>
+                <data
+                    android:scheme="https"
+                    android:host="aysar93.github.io"
+                    android:pathPrefix="/aqar-pages/referral"/>
             </intent-filter>
 
             <intent-filter>
@@ -97,6 +120,8 @@
                 <data android:scheme="aqar" android:host="office"/>
                 <data android:scheme="aqar" android:host="booking"/>
                 <data android:scheme="aqar" android:host="venue"/>
+                <data android:scheme="aqar" android:host="ref"/>
+                <data android:scheme="aqar" android:host="referral"/>
             </intent-filter>
 
         </activity>
