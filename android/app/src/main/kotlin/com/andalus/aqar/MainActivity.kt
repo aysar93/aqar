@@ -68,9 +68,12 @@ class MainActivity : FlutterActivity() {
         if (scheme == "aqar") {
             return uri.toString()
         }
+        val path = uri.path ?: ""
         if (scheme == "https" &&
             uri.host?.lowercase() == "aysar93.github.io" &&
-            (uri.path ?: "").startsWith("/aqar-pages/")
+            (path == "/aqar-anbar/ref" ||
+                path.startsWith("/aqar-anbar/ref/") ||
+                path.startsWith("/aqar-pages/"))
         ) {
             return uri.toString()
         }

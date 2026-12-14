@@ -23,7 +23,9 @@ import UserNotifications
     }
     if scheme == "https",
        url.host?.lowercased() == "aysar93.github.io",
-       url.path.hasPrefix("/aqar-pages/") {
+       (url.path == "/aqar-anbar/ref" ||
+         url.path.hasPrefix("/aqar-anbar/ref/") ||
+         url.path.hasPrefix("/aqar-pages/")) {
       return true
     }
     return false

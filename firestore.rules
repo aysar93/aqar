@@ -761,6 +761,10 @@ match /users/{userId} {
     request.resource.data.isAdmin == false &&
     request.resource.data.get('canReviewBookingPayments', false) == false &&
     request.resource.data.get('canManagePaymentAccounts', false) == false &&
+    request.resource.data.get('canManageRepresentativeFinance', false) == false &&
+    request.resource.data.get('isRepresentative', false) == false &&
+    !('representativeCode' in request.resource.data) &&
+    !('representativeStatus' in request.resource.data) &&
     request.resource.data.isBlocked == false &&
     request.resource.data.accountType == 'user' &&
     request.resource.data.accountMode == 'user';
@@ -773,6 +777,15 @@ allow update: if isSignedIn() &&
   (
     (
       request.auth.uid == userId &&
+
+      !request.resource.data.diff(resource.data)
+        .affectedKeys()
+        .hasAny([
+          'isRepresentative',
+          'representativeCode',
+          'representativeStatus',
+          'canManageRepresentativeFinance'
+        ]) &&
 
       request.resource.data.diff(resource.data)
         .affectedKeys()
@@ -1455,6 +1468,85 @@ match /user_activity/{visitorId} {
 
   // عرض قائمة النشاط وحذف السجلات للمدير فقط
   allow read, delete: if isAnalyticsAdmin();
+}
+
+// ==================================================
+// نظام المندوبين (Representatives Management System)
+// All 12 collections are strictly server-authoritative:
+// writes happen ONLY via Cloud Functions (allow write: if false).
+// ==================================================
+function isRepresentativeFinance() {
+  return activeUser() && (
+    isAdmin() ||
+    bookingFinance() ||
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('canManageRepresentativeFinance', false) == true
+  );
+}
+
+function isActiveRepresentative() {
+  return activeUser() &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isRepresentative', false) == true &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('representativeStatus', '') == 'active';
+}
+
+match /representatives/{repId} {
+  allow read: if activeUser() && (isRepresentativeFinance() || request.auth.uid == repId);
+  allow write: if false;
+}
+
+match /representative_leads/{leadId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && resource.data.representativeId == request.auth.uid));
+  allow write: if false;
+}
+
+match /representative_visits/{visitId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && resource.data.representativeId == request.auth.uid));
+  allow write: if false;
+}
+
+match /representative_referrals/{referralId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && (resource.data.representativeId == request.auth.uid || resource.data.ownerUid == request.auth.uid)));
+  allow write: if false;
+}
+
+match /representative_attributions/{attributionId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && (resource.data.representativeId == request.auth.uid || resource.data.ownerUid == request.auth.uid)));
+  allow write: if false;
+}
+
+match /representative_commissions/{commissionId} {
+  allow read: if activeUser() && (isRepresentativeFinance() || (resource != null && resource.data.representativeId == request.auth.uid));
+  allow write: if false;
+}
+
+match /representative_payouts/{payoutId} {
+  allow read: if activeUser() && (isRepresentativeFinance() || (resource != null && resource.data.representativeId == request.auth.uid));
+  allow write: if false;
+}
+
+match /representative_targets/{targetId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && resource.data.representativeId == request.auth.uid));
+  allow write: if false;
+}
+
+match /representative_areas/{areaId} {
+  allow read: if activeUser() && (isAdmin() || isActiveRepresentative());
+  allow write: if false;
+}
+
+match /representative_settings/{docId} {
+  allow read: if activeUser() && (isRepresentativeFinance() || isActiveRepresentative());
+  allow write: if false;
+}
+
+match /representative_audit_logs/{logId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+
+match /representative_disputes/{disputeId} {
+  allow read: if activeUser() && (isAdmin() || (resource != null && (resource.data.filedByUid == request.auth.uid || resource.data.currentRepresentativeId == request.auth.uid || resource.data.ownerUid == request.auth.uid)));
+  allow write: if false;
 }
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../representatives/services/referral_context_service.dart';
 
 class UserProvider extends ChangeNotifier {
   String? uid;
@@ -11,12 +12,16 @@ class UserProvider extends ChangeNotifier {
   String phone = "";
   String photoUrl = "";
   bool isAdmin = false;
+  bool isRepresentative = false;
+  String representativeCode = "";
+  String representativeStatus = "";
   int _loadGen = 0;
   StreamSubscription<User?>? _authSubscription;
 
   UserProvider() {
     if (Firebase.apps.isNotEmpty) {
-      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
+      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+        unawaited(ReferralContextService.handleAuthUidChanged(user?.uid));
         loadUser();
       });
     }
@@ -33,11 +38,17 @@ class UserProvider extends ChangeNotifier {
       phone = (data["phone"] ?? "").toString();
       photoUrl = (data["photoUrl"] ?? data["photo"] ?? "").toString();
       isAdmin = data["isAdmin"] == true;
+      isRepresentative = data["isRepresentative"] == true;
+      representativeCode = (data["representativeCode"] ?? "").toString();
+      representativeStatus = (data["representativeStatus"] ?? "").toString();
     } else {
       name = "";
       phone = "";
       photoUrl = "";
       isAdmin = false;
+      isRepresentative = false;
+      representativeCode = "";
+      representativeStatus = "";
     }
     notifyListeners();
   }
@@ -96,6 +107,9 @@ class UserProvider extends ChangeNotifier {
     phone = "";
     photoUrl = "";
     isAdmin = false;
+    isRepresentative = false;
+    representativeCode = "";
+    representativeStatus = "";
 
     if (notify) {
       notifyListeners();

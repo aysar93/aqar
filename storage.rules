@@ -245,6 +245,31 @@ service firebase.storage {
       allow update: if false;
       allow delete: if active() && request.auth.uid == authorUid;
     }
+    match /representative_visit_proofs/{repId}/{fileName} {
+      function isActiveRep() {
+        return signedIn() &&
+          firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+          isUnblockedData(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data) &&
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isRepresentative', false) == true &&
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('representativeStatus', '') == 'active';
+      }
+      allow read: if signedIn() && (request.auth.uid == repId || admin());
+      allow create: if resource == null && request.auth.uid == repId && isActiveRep() &&
+        fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg|png)') &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType in ['image/jpeg', 'image/png'];
+      allow update, delete: if false;
+    }
+    match /representative_payout_receipts/{payoutId}/{fileName} {
+      allow read: if signedIn() && (admin() ||
+        (firestore.exists(/databases/(default)/documents/representative_payouts/$(payoutId)) &&
+         firestore.get(/databases/(default)/documents/representative_payouts/$(payoutId)).data.get('representativeId', '') == request.auth.uid));
+      allow create: if resource == null && admin() &&
+        fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg|png|pdf)') &&
+        request.resource != null && request.resource.size > 0 && request.resource.size <= 10 * 1024 * 1024 &&
+        request.resource.contentType in ['image/jpeg', 'image/png', 'application/pdf'];
+      allow update, delete: if false;
+    }
     match /{rest=**} { allow read, write: if false; }
     match /pilot/public/20261017/163ca5471771dd6cc5a0376c076df763/v1787411580/cwznssquz8rwghjqnqvt.jpg { allow get: if bucket == 'aqar-9f3f9-media-canary'; }
     match /pilot/public/20261017/1b60486052d23f82613a7a35fac7a01b/v1791099290/nweqbykqmvgeaipwvgxm.jpg { allow get: if bucket == 'aqar-9f3f9-media-canary'; }
