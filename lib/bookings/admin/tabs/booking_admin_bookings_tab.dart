@@ -679,14 +679,13 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
   bool _busy = false;
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _docStream;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _auditStream;
-  String? _uid;
+  String? get _uid => widget.currentUid ?? _safeAuthUid();
 
   @override
   void initState() {
     super.initState();
     _docStream = widget.bookingDocStream ?? _safeBookingDocStream();
     _auditStream = widget.auditStream ?? _safeAuditStream();
-    _uid = widget.currentUid ?? _safeAuthUid();
   }
 
   String? _safeAuthUid() {

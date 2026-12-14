@@ -56,9 +56,25 @@ Widget _sheet({
       ),
     );
 
-Future<void> _scrollToActions(WidgetTester tester) async {
+Future<void> _configureTestViewport(WidgetTester tester) async {
+  // Keep Flutter test's default 800px width (Ahem test font is wider than Cairo)
+  // while providing vertical height so the details sheet ListView scrolls cleanly.
+  tester.view.physicalSize = const Size(800, 1200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+Future<void> _scrollToTarget(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
-  await tester.drag(find.byType(ListView), const Offset(0, -400));
+  await tester.scrollUntilVisible(
+    target,
+    250,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }
 
@@ -100,6 +116,7 @@ void main() {
   group('Admin deposit approval UI', () {
     testWidgets('admin sees approve and reject buttons directly without finance reviewer gating',
         (tester) async {
+      await _configureTestViewport(tester);
       final calls = <Map<String, dynamic>>[];
       await tester.pumpWidget(_sheet(
         uid: 'admin_1',
@@ -108,11 +125,10 @@ void main() {
           return {'ok': true};
         },
       ));
-      await _scrollToActions(tester);
+      await _scrollToTarget(tester, find.text(_approveLabel));
       expect(find.text(_approveLabel), findsOneWidget);
       expect(find.text(_rejectLabel), findsOneWidget);
 
-      await tester.ensureVisible(find.text(_approveLabel));
       await tester.tap(find.text(_approveLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.text('نعم، اعتمد الحجز'));
@@ -126,30 +142,32 @@ void main() {
     });
 
     testWidgets('booking owner cannot self-approve own booking', (tester) async {
+      await _configureTestViewport(tester);
       await tester.pumpWidget(_sheet(uid: 'owner_1'));
-      await _scrollToActions(tester);
+      await _scrollToTarget(tester, find.text(_partyNotice));
       expect(find.text(_partyNotice), findsOneWidget);
       expect(find.text(_approveLabel), findsNothing);
     });
 
     testWidgets('customer cannot self-approve own booking', (tester) async {
+      await _configureTestViewport(tester);
       await tester.pumpWidget(_sheet(uid: 'customer_1'));
-      await _scrollToActions(tester);
+      await _scrollToTarget(tester, find.text(_partyNotice));
       expect(find.text(_partyNotice), findsOneWidget);
       expect(find.text(_approveLabel), findsNothing);
     });
 
     testWidgets('backend rejection shows a friendly Arabic message without stack traces', (tester) async {
+      await _configureTestViewport(tester);
       await tester.pumpWidget(_sheet(
         uid: 'admin_1',
         callHook: (name, data) async => throw FirebaseFunctionsException(
           code: 'failed-precondition',
           message: 'تمت مراجعة عربون هذا الحجز مسبقاً',
-          details: {'reason': 'already_reviewed'},
+          details: const {'reason': 'already_reviewed'},
         ),
       ));
-      await _scrollToActions(tester);
-      await tester.ensureVisible(find.text(_approveLabel));
+      await _scrollToTarget(tester, find.text(_approveLabel));
       await tester.tap(find.text(_approveLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.text('نعم، اعتمد الحجز'));
@@ -158,6 +176,30 @@ void main() {
       expect(find.textContaining('firebase_functions'), findsNothing);
       expect(find.textContaining('فشل الإجراء'), findsNothing);
       expect(find.textContaining('تمت مراجعة عربون هذا الحجز مسبقاً'), findsOneWidget);
+    });
+
+    testWidgets('updates party check live when currentUid changes on same State (stranger -> owner -> admin)',
+        (tester) async {
+      await _configureTestViewport(tester);
+
+      // 1. Mount with stranger_99 (unauthorized)
+      await tester.pumpWidget(_sheet(uid: 'stranger_99', isAdminOrFinance: false));
+      await tester.pumpAndSettle();
+      expect(find.text(_approveLabel), findsNothing);
+
+      // 2. Update same State to owner_1 (party to booking -> must block self-approval)
+      await tester.pumpWidget(_sheet(uid: 'owner_1', isAdminOrFinance: true));
+      await _scrollToTarget(tester, find.text(_partyNotice));
+      expect(find.text(_partyNotice), findsOneWidget);
+      expect(find.text(_approveLabel), findsNothing);
+      expect(find.text(_rejectLabel), findsNothing);
+
+      // 3. Update same State to independent admin_1 -> approve & reject buttons appear
+      await tester.pumpWidget(_sheet(uid: 'admin_1', isAdminOrFinance: true));
+      await _scrollToTarget(tester, find.text(_approveLabel));
+      expect(find.text(_approveLabel), findsOneWidget);
+      expect(find.text(_rejectLabel), findsOneWidget);
+      expect(find.text(_partyNotice), findsNothing);
     });
   });
 }
