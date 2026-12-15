@@ -220,12 +220,11 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
       - flutter_drive.log
 
-    # Publishing disabled for Phase G: build IPA artifact only without uploading to App Store Connect or TestFlight
-    # publishing:
-    #   app_store_connect:
-    #     auth: integration
-    #     submit_to_testflight: false
-    #     submit_to_app_store: false
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
 
   ios-bookings-testflight:
     name: iPhone - Bookings Staging (TestFlight Prep)
