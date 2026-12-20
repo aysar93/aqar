@@ -1,6 +1,5 @@
 import 'package:aqar/campaigns/admin/admin_campaign_editor_screen.dart';
 import 'package:aqar/campaigns/admin/admin_campaigns_dashboard_screen.dart';
-import 'package:aqar/core/widgets/admin_section_icon_grid.dart';
 import 'package:aqar/core/widgets/admin_section_nav_bar.dart';
 import 'package:aqar/campaigns/models/campaign_model.dart';
 import 'package:aqar/campaigns/services/campaign_service.dart';
@@ -602,47 +601,82 @@ void main() {
       }
     });
 
-    testWidgets('G15 — legacy AdminSectionIconGrid still renders 320px RTL without overflow',
+    testWidgets('G28 — AdminSectionNavBar switches active state, badges & RTL scroll on 320px without overflow',
         (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      String selected = 'a';
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData.light(),
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Scaffold(
-              body: AdminSectionIconGrid(
-                headerTitle: 'أقسام الإدارة',
-                selectedId: selected,
-                onSelected: (id) => selected = id,
-                items: const [
-                  AdminSectionTileItem(
-                    id: 'a',
-                    icon: Icons.insights_outlined,
-                    title: 'المؤشرات',
-                    badgeCount: 5,
-                  ),
-                  AdminSectionTileItem(
-                    id: 'b',
-                    icon: Icons.person_add_outlined,
-                    title: 'طلبات الانضمام',
-                    badgeCount: 2,
-                    alertBadge: true,
-                  ),
-                ],
+        String selected = 'a';
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey('g28_nav_app_${brightness.name}'),
+            theme: brightness == Brightness.dark
+                ? ThemeData.dark()
+                : ThemeData.light(),
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) {
+                    return AdminSectionNavBar(
+                      selectedId: selected,
+                      onSelected: (id) => setState(() => selected = id),
+                      items: const [
+                        AdminSectionNavItem(
+                          id: 'a',
+                          icon: Icons.insights_outlined,
+                          activeIcon: Icons.insights,
+                          title: 'المؤشرات',
+                          badgeCount: 5,
+                          itemKey: Key('nav_item_a'),
+                        ),
+                        AdminSectionNavItem(
+                          id: 'b',
+                          icon: Icons.person_add_outlined,
+                          activeIcon: Icons.person_add,
+                          title: 'طلبات الانضمام',
+                          badgeCount: 2,
+                          alertBadge: true,
+                          itemKey: Key('nav_item_b'),
+                        ),
+                        AdminSectionNavItem(
+                          id: 'c',
+                          icon: Icons.campaign_outlined,
+                          activeIcon: Icons.campaign,
+                          title: 'الحملات النشطة',
+                          badgeCount: 120,
+                          itemKey: Key('nav_item_c'),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      expect(find.text('طلبات الانضمام'), findsOneWidget);
-      await tester.tap(find.text('طلبات الانضمام'));
-      expect(selected, 'b');
+        );
+        await tester.pump();
+        expect(find.text('المؤشرات'), findsOneWidget);
+        expect(find.text('طلبات الانضمام'), findsOneWidget);
+        expect(find.text('99+'), findsOneWidget);
+        expect(find.byIcon(Icons.insights), findsOneWidget);
+        expect(find.byIcon(Icons.person_add_outlined), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('nav_item_b')));
+        await tester.tap(find.byKey(const Key('nav_item_b')));
+        await tester.pumpAndSettle();
+        expect(selected, 'b');
+        expect(find.byIcon(Icons.person_add), findsOneWidget);
+        expect(find.byIcon(Icons.insights_outlined), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const Key('nav_item_c')));
+        await tester.tap(find.byKey(const Key('nav_item_c')));
+        await tester.pumpAndSettle();
+        expect(selected, 'c');
+        expect(tester.takeException(), isNull);
+      }
     });
 
     testWidgets(
