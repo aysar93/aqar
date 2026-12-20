@@ -101,10 +101,15 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
       };
 
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBorder = isDark ? Colors.white12 : AppTheme.lightBorderColor;
+    return Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          backgroundColor: AppTheme.backgroundColor,
+          backgroundColor: theme.scaffoldBackgroundColor,
           appBar: AppBar(title: const Text('نشطون آخر 24 ساعة'), actions: [
             IconButton(
                 tooltip: 'تحديث النشاط',
@@ -117,26 +122,27 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                const Text('المستخدمون المسجلون • آخر نشاط مسجل',
-                    style: TextStyle(color: Colors.white54, fontSize: 12)),
+                Text('المستخدمون المسجلون • آخر نشاط مسجل',
+                    style:
+                        TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(
                     _windowEnd == null
                         ? 'جارٍ تحميل أحدث البيانات…'
                         : 'البيانات محمّلة حتى ${_windowEnd!.toLocal().hour.toString().padLeft(2, '0')}:${_windowEnd!.toLocal().minute.toString().padLeft(2, '0')} • اضغط تحديث لعرض الأحدث',
                     style:
-                        const TextStyle(color: Colors.white54, fontSize: 11)),
+                        TextStyle(color: cs.onSurfaceVariant, fontSize: 11)),
                 const SizedBox(height: 16),
                 if (_users.isEmpty && !_loading && _error == null)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 80),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 80),
                     child: Column(children: [
-                      Icon(Icons.people_outline_rounded,
+                      const Icon(Icons.people_outline_rounded,
                           color: AppTheme.primaryColor, size: 38),
-                      SizedBox(height: 14),
+                      const SizedBox(height: 14),
                       Text('لا يوجد مستخدمون نشطون خلال آخر 24 ساعة',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: AppTheme.textGrey)),
+                          style: TextStyle(color: cs.onSurfaceVariant)),
                     ]),
                   ),
                 ..._users.map((user) {
@@ -146,8 +152,9 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                          color: AppTheme.cardColor,
-                          borderRadius: BorderRadius.circular(16)),
+                          color: cs.surface,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: cardBorder)),
                       child: Row(children: [
                         _UserAvatar(user: user),
                         const SizedBox(width: 12),
@@ -158,14 +165,14 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
                             Text(user.displayName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    color: Colors.white,
+                                style: TextStyle(
+                                    color: cs.onSurface,
                                     fontSize: 15,
                                     fontWeight: FontWeight.w700)),
                             const SizedBox(height: 5),
                             Text(_lastSeen(user.lastSeen),
-                                style: const TextStyle(
-                                    color: AppTheme.textGrey, fontSize: 12)),
+                                style: TextStyle(
+                                    color: cs.onSurfaceVariant, fontSize: 12)),
                             const SizedBox(height: 4),
                             Text(
                                 [
@@ -173,8 +180,8 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
                                   if (provider.isNotEmpty) provider
                                 ].join(' • '),
                                 textDirection: TextDirection.ltr,
-                                style: const TextStyle(
-                                    color: Colors.white54, fontSize: 11)),
+                                style: TextStyle(
+                                    color: cs.onSurfaceVariant, fontSize: 11)),
                           ],
                         )),
                       ]),
@@ -185,8 +192,8 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     child: Column(children: [
-                      const Text('تعذر تحميل المستخدمين. حاول مرة أخرى.',
-                          style: TextStyle(color: AppTheme.textGrey)),
+                      Text('تعذر تحميل المستخدمين. حاول مرة أخرى.',
+                          style: TextStyle(color: cs.onSurfaceVariant)),
                       TextButton(
                           onPressed: () => _load(),
                           child: const Text('إعادة المحاولة')),
@@ -209,6 +216,7 @@ class _ActivityUsersScreenState extends State<ActivityUsersScreen> {
           ),
         ),
       );
+  }
 }
 
 class _UserAvatar extends StatelessWidget {

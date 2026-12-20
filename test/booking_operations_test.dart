@@ -57,7 +57,8 @@ const fixture = <String, dynamic>{
   'shifts': [
     {
       'id': 'night',
-      'name': 'الفترة المسائية',
+      'kind': 'night',
+      'name': 'الفترة الليلية',
       'checkInMinute': 1200,
       'checkOutMinute': 480,
       'price': 300000
@@ -195,7 +196,7 @@ void main() {
     await tab(tester, 'الموقع والمرافق');
     await capture(tester, '02-editor-location');
     await tab(tester, 'الأسعار والفترات');
-    await tester.ensureVisible(find.text('الفترة المسائية'));
+    await tester.ensureVisible(find.text('الفترة الليلية'));
     await capture(tester, '03-editor-pricing');
     await tab(tester, 'الوسائط');
     await capture(tester, '04-editor-media-unsaved');

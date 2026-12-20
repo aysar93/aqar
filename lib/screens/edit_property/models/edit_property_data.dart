@@ -74,11 +74,17 @@ class EditPropertyData {
   String? videoUrl;
   String? videoThumbnailUrl;
 
+  /// رابط الفيديو الأصلي المحمّل من Firestore حتى لا يُفقد عند الإزالة أو الاستبدال.
+  final String? initialVideoUrl;
+
   /// فيديو جديد تم اختياره
   File? newVideo;
 
   /// إشارة لحذف الفيديو الحالي
   bool removeVideo;
+
+  bool get hasExistingVideo =>
+      (videoUrl ?? '').trim().isNotEmpty && !removeVideo;
 
   // =========================
   // المميزات
@@ -120,8 +126,9 @@ class EditPropertyData {
     this.negotiable = false,
     List<String>? existingImages,
     List<File>? newImages,
-    this.videoUrl,
-    this.videoThumbnailUrl,
+    String? videoUrl,
+    String? videoThumbnailUrl,
+    String? initialVideoUrl,
     this.newVideo,
     this.removeVideo = false,
     List<String>? features,
@@ -130,6 +137,10 @@ class EditPropertyData {
     this.whatsapp = '',
   })  : existingImages = existingImages ?? [],
         newImages = newImages ?? [],
+        videoUrl = _nonEmptyString(videoUrl),
+        videoThumbnailUrl = _nonEmptyString(videoThumbnailUrl),
+        initialVideoUrl =
+            _nonEmptyString(initialVideoUrl) ?? _nonEmptyString(videoUrl),
         features = features ?? [];
 
   // =========================
@@ -176,8 +187,9 @@ class EditPropertyData {
       negotiable: map['negotiable'] == true,
 
       existingImages: _readImages(map),
-      videoUrl: map['videoUrl']?.toString(),
-      videoThumbnailUrl: map['videoThumbnailUrl']?.toString(),
+      videoUrl: _nonEmptyString(map['videoUrl']),
+      videoThumbnailUrl: _nonEmptyString(map['videoThumbnailUrl']),
+      initialVideoUrl: _nonEmptyString(map['videoUrl']),
 
       features: _readStringList(map['features']),
 
@@ -252,6 +264,11 @@ class EditPropertyData {
   // =========================
   // Helpers
   // =========================
+
+  static String? _nonEmptyString(dynamic value) {
+    final text = value?.toString().trim();
+    return (text == null || text.isEmpty) ? null : text;
+  }
 
   static int? _toInt(dynamic value) {
     if (value == null) return null;

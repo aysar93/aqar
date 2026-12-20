@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../utils/currency.dart';
 import '../services/notification_service.dart';
+import '../reels/services/reel_service.dart';
 import '../utils/property_default_images.dart';
 
 class PendingProperties extends StatefulWidget {
@@ -339,10 +340,12 @@ class _PendingPropertiesState extends State<PendingProperties> {
                           Expanded(
                             child: ElevatedButton.icon(
                               onPressed: () async {
-                                await FirebaseFirestore.instance
-                                    .collection('properties')
-                                    .doc(doc.id)
-                                    .delete();
+                                await ReelService.instance
+                                    .deletePropertyWithVideoCleanup(
+                                  propertyRef: FirebaseFirestore.instance
+                                      .collection('properties')
+                                      .doc(doc.id),
+                                );
                               },
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.red,

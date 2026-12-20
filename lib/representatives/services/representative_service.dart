@@ -35,12 +35,22 @@ class RepresentativeService {
     int monthlyTarget = 30,
     String commissionPlan = 'standard_v1',
     String notes = '',
+    bool fromJoinRequest = false,
   }) => _call('promoteUserToRepresentative', {
     'userId': userId,
     'assignedAreas': assignedAreas,
     'monthlyTarget': monthlyTarget,
     'commissionPlan': commissionPlan,
     'notes': notes,
+    if (fromJoinRequest) 'fromJoinRequest': true,
+  });
+
+  Future<Map<String, dynamic>> rejectJoinApplication({
+    required String userId,
+    String reason = '',
+  }) => _call('rejectRepresentativeApplication', {
+    'userId': userId,
+    'reason': reason,
   });
 
   Future<Map<String, dynamic>> updateRepresentative({

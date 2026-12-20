@@ -179,7 +179,8 @@ class PropertyGalleryVideoItem extends StatefulWidget {
       _PropertyGalleryVideoItemState();
 }
 
-class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
+class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem>
+    with WidgetsBindingObserver {
   VideoPlayerController? _controller;
   int _initGen = 0;
   bool _isInitializing = false;
@@ -191,8 +192,23 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.isCurrentSlide) {
       _initController();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      if (_controller?.value.isPlaying ?? false) {
+        _controller?.pause();
+        if (mounted) {
+          setState(() => _showControls = true);
+        }
+      }
     }
   }
 
@@ -304,6 +320,7 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _disposeVideoController();
     super.dispose();
   }
@@ -2428,7 +2445,7 @@ ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
                   ),
                 ),
                 Positioned(
-                  top: 20,
+                  top: MediaQuery.paddingOf(context).top + 12,
                   right: 70,
                   child: Container(
                     padding: const EdgeInsets.symmetric(

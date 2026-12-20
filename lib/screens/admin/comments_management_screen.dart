@@ -6,7 +6,12 @@ import '../property_details.dart';
 import 'widgets/search_bar_widget.dart';
 
 class CommentsManagementScreen extends StatefulWidget {
-  const CommentsManagementScreen({super.key});
+  const CommentsManagementScreen({
+    super.key,
+    this.testCommentsStream,
+  });
+
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? testCommentsStream;
 
   @override
   State<CommentsManagementScreen> createState() =>
@@ -413,7 +418,11 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(message, textAlign: TextAlign.right),
+          content: Text(
+            message,
+            textAlign: TextAlign.right,
+            style: TextStyle(color: _text),
+          ),
           backgroundColor: _cardSoft,
           behavior: SnackBarBehavior.floating,
           margin: const EdgeInsets.all(14),
@@ -441,7 +450,9 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
           color: _card,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.07),
+            color: _isDark
+                ? Colors.white.withValues(alpha: 0.07)
+                : Colors.black.withValues(alpha: 0.08),
           ),
         ),
         child: Column(
@@ -518,7 +529,11 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
           color: selected ? _gold : _card,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? _gold : Colors.white.withValues(alpha: 0.08),
+            color: selected
+                ? _gold
+                : (_isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.10)),
           ),
         ),
         child: Text(
@@ -595,7 +610,7 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.16),
+                color: Colors.black.withValues(alpha: _isDark ? 0.16 : 0.06),
                 blurRadius: 14,
                 offset: const Offset(0, 7),
               ),
@@ -785,9 +800,10 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
           ),
         ),
         body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collectionGroup('comments')
-              .snapshots(),
+          stream: widget.testCommentsStream ??
+              FirebaseFirestore.instance
+                  .collectionGroup('comments')
+                  .snapshots(),
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return _buildErrorState(snapshot.error.toString());

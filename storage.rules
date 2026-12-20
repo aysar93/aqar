@@ -97,6 +97,18 @@ service firebase.storage {
         firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
         canManageReel(firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data);
     }
+    match /promo_campaigns_media/{campaignId}/{authorUid}/{fileName} {
+      function validCampaignMedia() {
+        return request.resource != null &&
+          request.resource.size > 0 &&
+          ((fileName.matches('[A-Za-z0-9_-]+[.]mp4') && request.resource.contentType == 'video/mp4' && request.resource.size <= 50 * 1024 * 1024) ||
+           (fileName.matches('[A-Za-z0-9_-]+[.](jpg|jpeg)') && request.resource.contentType == 'image/jpeg' && request.resource.size <= 10 * 1024 * 1024) ||
+           (fileName.matches('[A-Za-z0-9_-]+[.]png') && request.resource.contentType == 'image/png' && request.resource.size <= 10 * 1024 * 1024));
+      }
+      allow read: if true;
+      allow create, update: if admin() && request.auth.uid == authorUid && validCampaignMedia();
+      allow delete: if admin();
+    }
     match /booking_ownership_documents/{venueId}/{authorUid}/{fileName} {
       function venueExists() {
         return firestore.exists(/databases/(default)/documents/booking_venues/$(venueId));

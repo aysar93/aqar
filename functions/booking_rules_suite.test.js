@@ -2,7 +2,13 @@ const { test, describe, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
+let rulesUnit;
+try {
+  rulesUnit = require('@firebase/rules-unit-testing');
+} catch (_) {
+  rulesUnit = require('../test/firestore/node_modules/@firebase/rules-unit-testing');
+}
+const { initializeTestEnvironment, assertFails, assertSucceeds } = rulesUnit;
 
 const projectId = process.env.GCLOUD_PROJECT || 'aqar-bookings-test-20261009';
 

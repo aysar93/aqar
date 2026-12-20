@@ -14,6 +14,8 @@ const db = getFirestore();
 Object.assign(exports, require('./chat_functions'));
 Object.assign(exports, require('./analytics_presence_access'));
 Object.assign(exports, require('./representative_functions'));
+Object.assign(exports, require('./campaign_functions'));
+Object.assign(exports, require('./account_functions'));
 
 function normalizeIraqiPhone(input) {
   const localizedDigits = {
@@ -169,23 +171,31 @@ exports.createPasswordAccount = onCall(async (request) => {
         createdAt: FieldValue.serverTimestamp(),
         lastLogin: FieldValue.serverTimestamp(),
       });
-      transaction.set(indexRef, {
-        uid: userRecord.uid,
-        authEmail,
-        phone,
-        status: "active",
-        reservationId: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      if (emailIndexRef) {
-        transaction.set(emailIndexRef, {
+      transaction.set(
+        indexRef,
+        {
           uid: userRecord.uid,
           authEmail,
-          email,
+          phone,
           status: "active",
           reservationId: FieldValue.delete(),
           updatedAt: FieldValue.serverTimestamp(),
-        });
+        },
+        { merge: true },
+      );
+      if (emailIndexRef) {
+        transaction.set(
+          emailIndexRef,
+          {
+            uid: userRecord.uid,
+            authEmail,
+            email,
+            status: "active",
+            reservationId: FieldValue.delete(),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
       }
     });
     return { authEmail };

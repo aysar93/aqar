@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'edit_property/edit_property_screen.dart';
+import '../reels/services/reel_service.dart';
 import '../utils/currency.dart';
 import '../utils/property_default_images.dart';
 import 'package:intl/intl.dart' as intl;
@@ -794,14 +795,23 @@ class _MyPropertiesScreenState extends State<MyPropertiesScreen> {
                                                                     'approved' ||
                                                                 data['status'] ==
                                                                     'active'
-                                                            ? const Color(
-                                                                0xff55E88A)
+                                                            ? (_isDark
+                                                                ? const Color(
+                                                                    0xff55E88A)
+                                                                : const Color(
+                                                                    0xFF047857))
                                                             : data['status'] ==
                                                                     'rejected'
-                                                                ? Colors
-                                                                    .redAccent
-                                                                : const Color(
-                                                                    0xffF5B94C),
+                                                                ? (_isDark
+                                                                    ? Colors
+                                                                        .redAccent
+                                                                    : const Color(
+                                                                        0xFFB91C1C))
+                                                                : (_isDark
+                                                                    ? const Color(
+                                                                        0xffF5B94C)
+                                                                    : const Color(
+                                                                        0xFFB45309)),
                                                         fontSize: 8,
                                                         fontWeight:
                                                             FontWeight.w800,
@@ -1651,17 +1661,28 @@ class _MyPropertiesScreenState extends State<MyPropertiesScreen> {
 
     if (confirm != true) return;
 
-    await FirebaseFirestore.instance
-        .collection('properties')
-        .doc(propertyId)
-        .delete();
-
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("تم حذف العقار بنجاح"),
-        ),
+    try {
+      await ReelService.instance.deletePropertyWithVideoCleanup(
+        propertyRef:
+            FirebaseFirestore.instance.collection('properties').doc(propertyId),
       );
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("تم حذف العقار بنجاح"),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFDC2626),
+            content: Text("تعذر حذف العقار: $e"),
+          ),
+        );
+      }
     }
   }
 }

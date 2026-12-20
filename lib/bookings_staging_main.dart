@@ -18,9 +18,15 @@ import 'providers/user_provider.dart';
 import 'package:provider/provider.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
+import 'moderation/user_blocks.dart';
 import 'representatives/services/referral_context_service.dart';
+import 'reels/services/reel_service.dart';
 
 const bookingStagingProject = 'aqar-bookings-test-20261009';
+const stagingReelsApiBaseUrl = String.fromEnvironment(
+  'REELS_API_BASE_URL',
+  defaultValue: 'https://aqar-reels-staging-api.aysar-aliraqe.workers.dev',
+);
 String _decodeEnv(String raw, String b64) {
   if (b64.isNotEmpty) {
     try {
@@ -212,6 +218,10 @@ Future<void> runBookingStaging({FirebaseOptions? options}) async {
     await app.delete();
     throw StateError('Staging cannot connect to any other Firebase project');
   }
+  ReelService.configureStagingEnvironment(
+    apiBaseUrl: stagingReelsApiBaseUrl,
+    projectId: app.options.projectId,
+  );
   _openedAppSub?.cancel();
   _openedAppSub =
       FirebaseMessaging.onMessageOpenedApp.listen(_openNotification);
@@ -219,6 +229,7 @@ Future<void> runBookingStaging({FirebaseOptions? options}) async {
   _foregroundSub =
       FirebaseMessaging.onMessage.listen(_handleForegroundMessage);
   DeepLinkService.initialize();
+  UserBlocks.instance.initialize();
   FirebaseMessaging.instance.getInitialMessage().then((message) {
     if (message != null) {
       if (_stagingSessionReady && FirebaseAuth.instance.currentUser != null) {
@@ -256,7 +267,7 @@ Future<void> runBookingStaging({FirebaseOptions? options}) async {
                               child: Text(
                                   'STAGING — اختبار فقط — لا تحوّل أموالًا',
                                   style: TextStyle(color: Colors.black))))),
-                  Expanded(child: child!)
+                  Expanded(child: BlockScope(child: child!))
                 ])),
             home: const _StagingLogin()),
       )));
@@ -302,7 +313,13 @@ class _LoginState extends State<_StagingLogin> {
   @override
   void initState() {
     super.initState();
-    _selectRole('admin');
+    final existing = FirebaseAuth.instance.currentUser;
+    if (existing?.email != null && existing!.email!.isNotEmpty) {
+      email.text = existing.email!;
+    } else {
+      email.text = 'staging.admin.20261010@test.invalid';
+      if (uatAdminPw.isNotEmpty) password.text = uatAdminPw;
+    }
     _restoreSession();
   }
 
@@ -436,37 +453,81 @@ class _LoginState extends State<_StagingLogin> {
     }
   }
 
-  Future<void> _enterLedger() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const BookingLedgerScreen()),
-    );
+  Future<bool> _ensureSignedIn({bool requireAdmin = false}) async {
+    final targetEmail = email.text.trim();
+    final current = FirebaseAuth.instance.currentUser;
+    if (current == null ||
+        (targetEmail.isNotEmpty &&
+            current.email?.toLowerCase() != targetEmail.toLowerCase())) {
+      if (targetEmail.isEmpty || password.text.isEmpty) {
+        if (mounted) {
+          setState(() => error = 'يرجى إدخال البريد الإلكتروني وكلمة المرور');
+        }
+        return false;
+      }
+      await FirebaseAuth.instance.signOut();
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: targetEmail,
+        password: password.text,
+      );
+    } else {
+      await current.getIdToken(true);
+    }
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final snap = await FirebaseFirestore.instance
+        .doc('users/$uid')
+        .get(const GetOptions(source: Source.server));
+    final inactive = !snap.exists || snap.data()?['isBlocked'] == true;
+    if (inactive) throw StateError('Inactive test account');
+    if (requireAdmin && snap.data()?['isAdmin'] != true) {
+      throw StateError('يتطلب صلاحية مشرف (Admin)');
+    }
+    if (!mounted) return false;
+    await context.read<UserProvider>().loadUser();
+    return mounted;
   }
 
-  Future<void> _enterAdminDashboard() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const AdminDashboard()),
-    );
+  Future<void> _enterAuthenticatedScreen(
+    WidgetBuilder builder, {
+    bool requireAdmin = false,
+    bool allowGuest = false,
+  }) async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (!allowGuest ||
+          FirebaseAuth.instance.currentUser != null ||
+          password.text.isNotEmpty) {
+        final ok = await _ensureSignedIn(requireAdmin: requireAdmin);
+        if (!ok) return;
+      }
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: builder));
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = 'تعذر الدخول: $e');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
-  Future<void> _enterUnifiedApp() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const MainShell()),
-    );
-  }
+  Future<void> _enterLedger() =>
+      _enterAuthenticatedScreen((_) => const BookingLedgerScreen(),
+          requireAdmin: true);
 
-  Future<void> _enterSettings() async {
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SettingsScreen()),
-    );
-  }
+  Future<void> _enterAdminDashboard() =>
+      _enterAuthenticatedScreen((_) => const AdminDashboard(),
+          requireAdmin: true);
+
+  Future<void> _enterUnifiedApp() =>
+      _enterAuthenticatedScreen((_) => const MainShell(), allowGuest: true);
+
+  Future<void> _enterSettings() =>
+      _enterAuthenticatedScreen((_) => const SettingsScreen(),
+          allowGuest: true);
 
   @override
   void dispose() {

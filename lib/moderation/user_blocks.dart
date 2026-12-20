@@ -51,6 +51,41 @@ class UserBlocks extends ChangeNotifier {
     _targets[path] = data;
   }
 
+  /// Resolves the publisher UID from cached property/office targets or nested
+  /// snapshots without triggering extra Firestore reads.
+  String? targetOwnerUid(Map<String, dynamic> data) {
+    String? pickUid(Map<String, dynamic>? m) {
+      if (m == null) return null;
+      for (final key in const ['ownerId', 'publisherUid', 'userId', 'authorId']) {
+        final v = (m[key] ?? '').toString().trim();
+        if (v.isNotEmpty) return v;
+      }
+      return null;
+    }
+
+    final direct = pickUid(data);
+    if (direct != null) return direct;
+    for (final nestedKey in const ['propertySnapshot', 'officeSnapshot']) {
+      final nested = data[nestedKey];
+      if (nested is Map) {
+        final found = pickUid(
+          nested is Map<String, dynamic>
+              ? nested
+              : Map<String, dynamic>.from(nested),
+        );
+        if (found != null) return found;
+      }
+    }
+    for (final entry in {
+      'properties': data['propertyId'],
+      'offices': data['officeId'],
+    }.entries) {
+      final found = pickUid(_targets['${entry.key}/${entry.value}']);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
   bool hides(Map<String, dynamic> data) {
     if (!ready || isBlockedContent(data, _users, _offices)) return true;
     for (final entry in {

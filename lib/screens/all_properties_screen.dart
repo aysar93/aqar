@@ -15,6 +15,7 @@ import '../widgets/home/categories_section.dart';
 
 import 'property_details.dart';
 import 'edit_property/edit_property_screen.dart';
+import '../reels/services/reel_service.dart';
 import '../services/favorites_service.dart';
 import '../core/data/paged_query.dart';
 import '../core/data/property_catalog_query.dart';
@@ -949,10 +950,16 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
                                         );
 
                                         if (confirmed == true) {
-                                          await FirebaseFirestore.instance
-                                              .collection("properties")
-                                              .doc(doc.id)
-                                              .delete();
+                                          await ReelService.instance
+                                              .deletePropertyWithVideoCleanup(
+                                            propertyRef: FirebaseFirestore
+                                                .instance
+                                                .collection("properties")
+                                                .doc(doc.id),
+                                            videoUrl: doc
+                                                .data()['videoUrl']
+                                                ?.toString(),
+                                          );
                                         }
                                       }
                                     },

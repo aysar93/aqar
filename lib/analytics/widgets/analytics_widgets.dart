@@ -18,46 +18,60 @@ class AnalyticsStatCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: AppTheme.cardColor,
-        borderRadius: BorderRadius.circular(16),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    return Material(
+        color: cs.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: isDark ? Colors.white12 : AppTheme.lightBorderColor,
+          ),
+        ),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, color: AppTheme.primaryColor, size: 22),
-                const SizedBox(height: 12),
+                Icon(icon, color: AppTheme.primaryColor, size: 20),
+                const SizedBox(height: 8),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(value,
                       maxLines: 1,
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          height: 1.2,
+                      style: TextStyle(
+                          color: cs.onSurface,
+                          fontSize: 25,
+                          height: 1.15,
                           fontWeight: FontWeight.w700)),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(title,
-                    style: const TextStyle(
-                        color: AppTheme.textGrey, fontSize: 13)),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        color: cs.onSurfaceVariant, fontSize: 12.5)),
                 if (subtitle != null) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   Text(subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style:
-                          const TextStyle(color: Colors.white54, fontSize: 11)),
+                          TextStyle(color: cs.onSurfaceVariant, fontSize: 10.5)),
                 ],
               ],
             ),
           ),
         ),
       );
+  }
 }
 
 class PeriodSelector extends StatelessWidget {
@@ -67,11 +81,18 @@ class PeriodSelector extends StatelessWidget {
   final ValueChanged<AnalyticsPeriod> onChanged;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: AppTheme.cardColor,
+          color: cs.surface,
           borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDark ? Colors.white12 : AppTheme.lightBorderColor,
+          ),
         ),
         child: Row(
           children: AnalyticsPeriod.values.map((period) {
@@ -92,8 +113,8 @@ class PeriodSelector extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: selected
-                              ? AppTheme.backgroundColor
-                              : AppTheme.textGrey,
+                              ? (isDark ? AppTheme.backgroundColor : Colors.white)
+                              : cs.onSurfaceVariant,
                           fontSize: 12,
                           fontWeight:
                               selected ? FontWeight.w700 : FontWeight.w500,
@@ -105,6 +126,7 @@ class PeriodSelector extends StatelessWidget {
           }).toList(),
         ),
       );
+  }
 }
 
 class VisitsBars extends StatelessWidget {
@@ -113,12 +135,13 @@ class VisitsBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     if (points.isEmpty) {
-      return const SizedBox(
+      return SizedBox(
         height: 110,
         child: Center(
             child: Text('لا توجد جلسات مسجلة خلال الفترة',
-                style: TextStyle(color: Colors.white54))),
+                style: TextStyle(color: cs.onSurfaceVariant))),
       );
     }
     final maximum =
@@ -137,8 +160,8 @@ class VisitsBars extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Text('${point.value}',
-                    style: const TextStyle(
-                        color: AppTheme.textGrey, fontSize: 11)),
+                    style: TextStyle(
+                        color: cs.onSurfaceVariant, fontSize: 11)),
                 const SizedBox(height: 8),
                 Container(
                   width: 24,
@@ -152,7 +175,7 @@ class VisitsBars extends StatelessWidget {
                 Text(point.label,
                     maxLines: 1,
                     style:
-                        const TextStyle(color: Colors.white54, fontSize: 10)),
+                        TextStyle(color: cs.onSurfaceVariant, fontSize: 10)),
               ],
             ),
           );

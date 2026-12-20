@@ -1,3 +1,4 @@
+import '../reels/services/reel_service.dart';
 import '../widgets/media_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -77,7 +78,16 @@ class _SafetyReviewState extends State<_SafetyReview> {
           'blockedBy': FirebaseAuth.instance.currentUser!.uid,
         });
       } else {
-        await FirebaseFirestore.instance.doc(widget.path).delete();
+        if (widget.path.startsWith('properties/')) {
+          final propId = widget.path.substring('properties/'.length);
+          await ReelService.instance.deletePropertyWithVideoCleanup(
+            propertyRef: FirebaseFirestore.instance.doc(widget.path),
+            videoUrl: data?['videoUrl']?.toString(),
+          );
+          debugPrint('SafetyReview deleted property $propId with video cleanup');
+        } else {
+          await FirebaseFirestore.instance.doc(widget.path).delete();
+        }
       }
       if (mounted)
         setState(() {

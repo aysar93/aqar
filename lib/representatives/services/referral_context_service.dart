@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/representative_models.dart';
 import '../widgets/rep_ui_kit.dart';
+import '../widgets/referral_status_overlay.dart';
 
 typedef ReferralResolverFn = Future<Map<String, dynamic>?> Function(
   String referralCode,
@@ -485,6 +486,27 @@ class _ReferralAttributionBannerState extends State<ReferralAttributionBanner> {
         _error = 'كود الإحالة غير صحيح أو غير مفعّل حالياً';
       }
     });
+    if (res != null && res['verified'] == true) {
+      ReferralStatusOverlay.show(
+        payload: ReferralStatusPayload.success(
+          referralCode: (res['referralCode'] ?? raw).toString(),
+          representativeName: res['representativeName']?.toString(),
+        ),
+        context: context,
+      );
+    } else if (res != null) {
+      ReferralStatusOverlay.show(
+        payload: ReferralStatusPayload.pending(
+          referralCode: (res['referralCode'] ?? raw).toString(),
+        ),
+        context: context,
+      );
+    } else {
+      ReferralStatusOverlay.show(
+        payload: ReferralStatusPayload.error(referralCode: raw),
+        context: context,
+      );
+    }
   }
 
   @override

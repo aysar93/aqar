@@ -8,7 +8,12 @@ import 'admin_property_request_details_screen.dart';
 class AdminPropertyRequestsScreen extends StatefulWidget {
   const AdminPropertyRequestsScreen({
     super.key,
+    this.testIsAdmin,
+    this.testRequestsStream,
   });
+
+  final bool? testIsAdmin;
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? testRequestsStream;
 
   @override
   State<AdminPropertyRequestsScreen> createState() =>
@@ -18,19 +23,29 @@ class AdminPropertyRequestsScreen extends StatefulWidget {
 class _AdminPropertyRequestsScreenState
     extends State<AdminPropertyRequestsScreen> {
   static const Color _gold = Color(0xffC5A16B);
-  static const Color _background = Color(0xff0F172A);
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+  Color get _background =>
+      _isDark ? const Color(0xff0F172A) : const Color(0xFFF8FAFC);
+  Color get _card => _isDark ? const Color(0xff1E293B) : Colors.white;
+  Color get _text => _isDark ? Colors.white : const Color(0xFF0F172A);
+  Color get _muted => _isDark ? Colors.white70 : const Color(0xFF475569);
+  Color get _goldText => _isDark ? _gold : const Color(0xFF8C672A);
+  Color get _hairline =>
+      _isDark ? Colors.white10 : const Color(0xFFE2E8F0);
 
   final Map<String, SharedStream<QuerySnapshot<Map<String, dynamic>>>>
       _statusStreams = {};
-  Stream<QuerySnapshot<Map<String, dynamic>>> _requests(String status) =>
-      _statusStreams
-          .putIfAbsent(
-              status,
-              () => SharedStream(FirebaseFirestore.instance
-                  .collection('property_requests')
-                  .where('status', isEqualTo: status)
-                  .snapshots()))
-          .stream;
+  Stream<QuerySnapshot<Map<String, dynamic>>> _requests(String status) {
+    if (widget.testRequestsStream != null) return widget.testRequestsStream!;
+    return _statusStreams
+        .putIfAbsent(
+            status,
+            () => SharedStream(FirebaseFirestore.instance
+                .collection('property_requests')
+                .where('status', isEqualTo: status)
+                .snapshots()))
+        .stream;
+  }
   bool _loadingAdmin = true;
   bool _isAdmin = false;
   String _selectedStatus = 'pending';
@@ -38,7 +53,12 @@ class _AdminPropertyRequestsScreenState
   @override
   void initState() {
     super.initState();
-    _checkAdmin();
+    if (widget.testIsAdmin != null) {
+      _isAdmin = widget.testIsAdmin!;
+      _loadingAdmin = false;
+    } else {
+      _checkAdmin();
+    }
   }
 
   // ==================================================
@@ -92,9 +112,9 @@ class _AdminPropertyRequestsScreenState
   @override
   Widget build(BuildContext context) {
     if (_loadingAdmin) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: _background,
-        body: Center(
+        body: const Center(
           child: CircularProgressIndicator(
             color: _gold,
           ),
@@ -109,19 +129,19 @@ class _AdminPropertyRequestsScreenState
           elevation: 0,
           centerTitle: true,
           backgroundColor: _background,
-          foregroundColor: Colors.white,
+          foregroundColor: _text,
           title: const Text(
             'غير مصرح',
           ),
         ),
-        body: const Center(
+        body: Center(
           child: Padding(
-            padding: EdgeInsets.all(24),
+            padding: const EdgeInsets.all(24),
             child: Text(
               'هذه الصفحة مخصصة للإدارة فقط',
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: Colors.white70,
+                color: _muted,
                 fontSize: 16,
               ),
             ),
@@ -138,11 +158,11 @@ class _AdminPropertyRequestsScreenState
           elevation: 0,
           centerTitle: true,
           backgroundColor: _background,
-          foregroundColor: Colors.white,
-          title: const Text(
+          foregroundColor: _text,
+          title: Text(
             'طلبات العقارات',
             style: TextStyle(
-              color: Colors.white,
+              color: _text,
               fontSize: 20,
               fontWeight: FontWeight.bold,
             ),
@@ -335,19 +355,18 @@ class _AdminPropertyRequestsScreenState
             ),
             decoration: BoxDecoration(
               color: selected
-                  ? _gold.withValues(alpha: 0.14)
-                  : const Color(0xff1E293B),
+                  ? _gold.withValues(alpha: _isDark ? 0.14 : 0.16)
+                  : _card,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color:
-                    selected ? _gold.withValues(alpha: 0.55) : Colors.white10,
+                color: selected ? _gold.withValues(alpha: 0.65) : _hairline,
               ),
             ),
             child: Column(
               children: [
                 Icon(
                   icon,
-                  color: selected ? _gold : Colors.white54,
+                  color: selected ? _goldText : _muted,
                   size: 20,
                 ),
                 const SizedBox(height: 5),
@@ -360,7 +379,7 @@ class _AdminPropertyRequestsScreenState
                         label,
                         maxLines: 1,
                         style: TextStyle(
-                          color: selected ? _gold : Colors.white70,
+                          color: selected ? _goldText : _text,
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
@@ -376,19 +395,17 @@ class _AdminPropertyRequestsScreenState
                         ),
                         decoration: BoxDecoration(
                           color: selected
-                              ? _gold.withValues(
-                                  alpha: 0.20,
-                                )
-                              : Colors.white.withValues(
-                                  alpha: 0.07,
-                                ),
+                              ? _gold.withValues(alpha: 0.22)
+                              : (_isDark
+                                  ? Colors.white.withValues(alpha: 0.07)
+                                  : const Color(0xFFF1F5F9)),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
                           count.toString(),
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: selected ? _gold : Colors.white60,
+                            color: selected ? _goldText : _muted,
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
                           ),
@@ -417,19 +434,19 @@ class _AdminPropertyRequestsScreenState
         return Directionality(
           textDirection: TextDirection.rtl,
           child: AlertDialog(
-            backgroundColor: const Color(0xff1E293B),
-            title: const Text(
+            backgroundColor: _card,
+            title: Text(
               'حذف الطلب',
               style: TextStyle(
-                color: Colors.white,
+                color: _text,
                 fontWeight: FontWeight.bold,
               ),
             ),
             content: Text(
               'هل أنت متأكد من حذف طلب $propertyType نهائيًا؟\n\n'
               'لا يمكن التراجع عن الحذف',
-              style: const TextStyle(
-                color: Colors.white70,
+              style: TextStyle(
+                color: _muted,
                 height: 1.6,
               ),
             ),
@@ -441,10 +458,10 @@ class _AdminPropertyRequestsScreenState
                     false,
                   );
                 },
-                child: const Text(
+                child: Text(
                   'إلغاء',
                   style: TextStyle(
-                    color: Colors.white70,
+                    color: _muted,
                   ),
                 ),
               ),
@@ -539,8 +556,8 @@ class _AdminPropertyRequestsScreenState
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: _text,
                 fontSize: 21,
                 fontWeight: FontWeight.bold,
               ),
@@ -549,8 +566,8 @@ class _AdminPropertyRequestsScreenState
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white60,
+              style: TextStyle(
+                color: _muted,
                 fontSize: 14,
                 height: 1.6,
               ),
@@ -581,11 +598,17 @@ class _RequestCard extends StatelessWidget {
     required this.onDelete,
   });
 
-  static const Color _gold = Color.fromARGB(255, 34, 32, 25);
-  static const Color _card = Color(0xff1E293B);
+  static const Color _gold = Color(0xffC5A16B);
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xff1E293B) : Colors.white;
+    final textPrimary = isDark ? Colors.white : const Color(0xFF0F172A);
+    final textMuted = isDark ? Colors.white60 : const Color(0xFF475569);
+    final textSubtle = isDark ? Colors.white38 : const Color(0xFF64748B);
+    final goldText = isDark ? _gold : const Color(0xFF8C672A);
+    final hairline = isDark ? Colors.white10 : const Color(0xFFE2E8F0);
     final requestType = (data['requestType'] ?? '').toString().trim();
 
     final propertyType = (data['propertyType'] ?? '').toString().trim();
@@ -617,7 +640,7 @@ class _RequestCard extends StatelessWidget {
         bottom: 14,
       ),
       child: Material(
-        color: _card,
+        color: cardBg,
         borderRadius: BorderRadius.circular(
           22,
         ),
@@ -633,9 +656,9 @@ class _RequestCard extends StatelessWidget {
                 22,
               ),
               border: Border.all(
-                color: _gold.withValues(
-                  alpha: 0.14,
-                ),
+                color: isDark
+                    ? _gold.withValues(alpha: 0.18)
+                    : hairline,
               ),
             ),
             child: Column(
@@ -652,7 +675,7 @@ class _RequestCard extends StatelessWidget {
                       height: 50,
                       decoration: BoxDecoration(
                         color: _gold.withValues(
-                          alpha: 0.11,
+                          alpha: 0.14,
                         ),
                         borderRadius: BorderRadius.circular(
                           16,
@@ -662,7 +685,7 @@ class _RequestCard extends StatelessWidget {
                         _propertyIcon(
                           propertyType,
                         ),
-                        color: _gold,
+                        color: goldText,
                         size: 27,
                       ),
                     ),
@@ -678,8 +701,8 @@ class _RequestCard extends StatelessWidget {
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: textPrimary,
                               fontSize: 17,
                               fontWeight: FontWeight.bold,
                             ),
@@ -692,8 +715,8 @@ class _RequestCard extends StatelessWidget {
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white60,
+                            style: TextStyle(
+                              color: textMuted,
                               fontSize: 13,
                             ),
                           ),
@@ -707,10 +730,10 @@ class _RequestCard extends StatelessWidget {
                     const SizedBox(width: 4),
                     PopupMenuButton<String>(
                       tooltip: 'إدارة الطلب',
-                      color: const Color(0xff1E293B),
-                      icon: const Icon(
+                      color: cardBg,
+                      icon: Icon(
                         Icons.more_vert_rounded,
-                        color: Colors.white60,
+                        color: textMuted,
                       ),
                       onSelected: (value) {
                         if (value == 'delete') {
@@ -746,9 +769,9 @@ class _RequestCard extends StatelessWidget {
 
                 const SizedBox(height: 16),
 
-                const Divider(
+                Divider(
                   height: 1,
-                  color: Colors.white10,
+                  color: hairline,
                 ),
 
                 const SizedBox(height: 15),
@@ -803,28 +826,28 @@ class _RequestCard extends StatelessWidget {
                         'معرّف الطلب: ${_shortId(requestId)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white38,
+                        style: TextStyle(
+                          color: textSubtle,
                           fontSize: 11,
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Row(
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           'عرض التفاصيل',
                           style: TextStyle(
-                            color: _gold,
+                            color: goldText,
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 6),
                         Icon(
                           Icons.arrow_back_ios_new_rounded,
-                          color: _gold,
+                          color: goldText,
                           size: 13,
                         ),
                       ],
@@ -1057,6 +1080,9 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final labelColor = isDark ? Colors.white54 : const Color(0xFF475569);
+    final valueColor = isDark ? Colors.white : const Color(0xFF0F172A);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1068,8 +1094,8 @@ class _InfoRow extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           '$title:',
-          style: const TextStyle(
-            color: Colors.white54,
+          style: TextStyle(
+            color: labelColor,
             fontSize: 13,
           ),
         ),
@@ -1078,8 +1104,8 @@ class _InfoRow extends StatelessWidget {
           child: Text(
             value,
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: valueColor,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),

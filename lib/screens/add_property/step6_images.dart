@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../reels/services/reel_service.dart';
 import '../../models/add_property_data.dart';
+import '../../widgets/property_video_preview_dialog.dart';
 
 class Step6Images extends StatefulWidget {
   final AddPropertyData property;
@@ -21,6 +23,18 @@ class Step6Images extends StatefulWidget {
 
 class _Step6ImagesState extends State<Step6Images> {
   final ImagePicker picker = ImagePicker();
+  ReelSettingsModel _settings = ReelSettingsModel.defaults;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReelSettings();
+  }
+
+  Future<void> _loadReelSettings() async {
+    final s = await ReelService.instance.getSettings();
+    if (mounted) setState(() => _settings = s);
+  }
 
   Future<void> pickImages() async {
     final images = await picker.pickMultiImage();
@@ -47,40 +61,77 @@ class _Step6ImagesState extends State<Step6Images> {
 
   Future<void> pickVideo() async {
     try {
+      final settings =
+          await ReelService.instance.getSettings(forceRefresh: true);
+      if (mounted) setState(() => _settings = settings);
+      if (!settings.uploadsEnabled) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          backgroundColor: Color(0xFFDC2626),
+          content:
+              Text('تم إيقاف رفع الفيديوهات مؤقتاً من لوحة إدارة التطبيق.'),
+        ));
+        return;
+      }
       final picked = await picker.pickVideo(
         source: ImageSource.gallery,
-        maxDuration: const Duration(minutes: 2),
+        maxDuration: Duration(seconds: settings.maxDurationSeconds),
       );
       if (picked == null) return;
       final file = File(picked.path);
-      final size = await file.length();
-      if (size > 100 * 1024 * 1024) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("حجم الفيديو كبير جداً. الحد الأقصى هو 100 ميغابايت"),
-          ),
+      final candidateName =
+          picked.name.isNotEmpty ? picked.name : picked.path;
+      try {
+        await settings.assertValidVideoFile(
+          file: file,
+          fileName: candidateName,
+          scope: 'property',
         );
+      } catch (_) {
+        await ReelService.cleanupTempVideoFile(file);
+        rethrow;
+      }
+      final previous = widget.property.selectedVideo;
+      if (!mounted) {
+        await ReelService.cleanupTempVideoFile(file);
         return;
       }
       setState(() {
         widget.property.selectedVideo = file;
       });
       widget.onChanged();
+      if (previous != null && previous.path != file.path) {
+        await ReelService.cleanupTempVideoFile(previous);
+      }
+    } on ReelUploadException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          duration: const Duration(seconds: 5),
+          content: Text(e.messageAr),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("تعذر اختيار الفيديو: $e")),
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text("تعذر اختيار الفيديو: $e"),
+        ),
       );
     }
   }
 
   void removeVideo() {
+    final removed = widget.property.selectedVideo;
     setState(() {
       widget.property.selectedVideo = null;
       widget.property.videoUrl = null;
     });
     widget.onChanged();
+    ReelService.cleanupTempVideoFile(removed);
   }
 
   @override
@@ -123,7 +174,7 @@ class _Step6ImagesState extends State<Step6Images> {
                 backgroundColor: const Color(
                   0xffC5A16B,
                 ),
-                foregroundColor: Colors.white,
+                foregroundColor: const Color(0xFF0F172A),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(
                     18,
@@ -134,7 +185,7 @@ class _Step6ImagesState extends State<Step6Images> {
           ),
           const SizedBox(height: 14),
           // زر وواجهة اختيار فيديو العقار (اختياري)
-          if (widget.property.selectedVideo == null)
+          if (widget.property.selectedVideo == null) ...[
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -161,8 +212,18 @@ class _Step6ImagesState extends State<Step6Images> {
                   ),
                 ),
               ),
-            )
-          else
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _settings.uploadsEnabled
+                  ? 'الحد الأقصى ${_settings.propertyMaxSizeMb} MB • المدة حتى ${_settings.maxDurationSeconds} ثانية • الصيغ: ${_settings.allowedExtensionsLabel}'
+                  : 'رفع الفيديوهات متوقف مؤقتاً من الإدارة',
+              style: TextStyle(
+                color: onSurface.withValues(alpha: 0.65),
+                fontSize: 11.5,
+              ),
+            ),
+          ] else
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               decoration: BoxDecoration(
@@ -173,13 +234,36 @@ class _Step6ImagesState extends State<Step6Images> {
               child: Row(
                 children: [
                   const Icon(Icons.videocam_rounded, color: Color(0xffC5A16B)),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      "تم اختيار فيديو للعقار (${(widget.property.selectedVideo!.lengthSync() / (1024 * 1024)).toStringAsFixed(1)} ميغابايت)",
+                      "تم اختيار فيديو للعقار (${_safeVideoSizeMb(widget.property.selectedVideo!)})",
                       style: TextStyle(
                         color: onSurface,
                         fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showPropertyVideoPreviewDialog(
+                      context,
+                      file: widget.property.selectedVideo,
+                    ),
+                    icon: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Color(0xffC5A16B),
+                      size: 20,
+                    ),
+                    label: const Text(
+                      'معاينة',
+                      style: TextStyle(
+                        color: Color(0xffC5A16B),
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -227,5 +311,13 @@ class _Step6ImagesState extends State<Step6Images> {
         ],
       ),
     );
+  }
+
+  String _safeVideoSizeMb(File file) {
+    try {
+      return '${(file.lengthSync() / (1024 * 1024)).toStringAsFixed(1)} ميغابايت';
+    } catch (_) {
+      return 'جاهز';
+    }
   }
 }

@@ -10,6 +10,7 @@ import '../../models/office_subscription_model.dart';
 import '../../services/office_subscription_service.dart';
 import '../../../screens/property_details.dart';
 import '../../../screens/edit_property/edit_property_screen.dart';
+import '../../../reels/services/reel_service.dart';
 import '../../../utils/property_default_images.dart';
 
 class OfficePropertiesScreen extends StatefulWidget {
@@ -716,10 +717,10 @@ class _OfficePropertiesScreenState extends State<OfficePropertiesScreen> {
     if (confirm != true) return;
 
     try {
-      await FirebaseFirestore.instance
-          .collection('properties')
-          .doc(propertyId)
-          .delete();
+      await ReelService.instance.deletePropertyWithVideoCleanup(
+        propertyRef:
+            FirebaseFirestore.instance.collection('properties').doc(propertyId),
+      );
 
       if (mounted) setState(() => _counts = _readCounts());
       if (mounted) {

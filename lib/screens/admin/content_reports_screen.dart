@@ -83,22 +83,28 @@ class _ContentReportsScreenState extends State<ContentReportsScreen> {
         .toList()
       ..sort((a, b) => (b.createdAt ?? DateTime(1970))
           .compareTo(a.createdAt ?? DateTime(1970)));
-    return Theme(
-        data: ThemeData.dark(useMaterial3: true).copyWith(
-            colorScheme: ColorScheme.fromSeed(
-                seedColor: _gold, brightness: Brightness.dark),
-            scaffoldBackgroundColor: const Color(0xff0F172A)),
-        child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Scaffold(
-              appBar: AppBar(title: const Text('بلاغات المحتوى'), actions: [
-                TextButton(
-                    onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const SafetyReviewScreen())),
-                    child: const Text('بلاغات المستخدمين والحظر'))
-              ]),
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'بلاغات المحتوى',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SafetyReviewScreen()),
+              ),
+              icon: const Icon(Icons.shield_outlined, size: 18),
+              label: const Text(
+                'بلاغات المستخدمين',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
               body: Column(children: [
                 Padding(
                     padding: const EdgeInsets.all(16),
@@ -132,28 +138,46 @@ class _ContentReportsScreenState extends State<ContentReportsScreen> {
                           Row(children: [
                             Expanded(
                                 child: DropdownButtonFormField<String>(
-                                    value: _type,
+                                    initialValue: _type,
                                     isExpanded: true,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontSize: 13),
                                     decoration: const InputDecoration(
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 12),
                                         labelText: 'نوع البلاغ'),
                                     items: const [
                                       DropdownMenuItem(
-                                          value: 'all', child: Text('الكل')),
+                                          value: 'all',
+                                          child: Text('الكل',
+                                              overflow: TextOverflow.ellipsis)),
                                       DropdownMenuItem(
                                           value: 'property',
-                                          child: Text('العقارات')),
+                                          child: Text('العقارات',
+                                              overflow: TextOverflow.ellipsis)),
                                       DropdownMenuItem(
                                           value: 'office',
-                                          child: Text('المكاتب'))
+                                          child: Text('المكاتب',
+                                              overflow: TextOverflow.ellipsis))
                                     ],
                                     onChanged: (v) =>
                                         setState(() => _type = v!))),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 12),
                             Expanded(
                                 child: DropdownButtonFormField<String>(
-                                    value: _status,
+                                    initialValue: _status,
                                     isExpanded: true,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontSize: 13),
                                     decoration: const InputDecoration(
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 12),
                                         labelText: 'الحالة'),
                                     items: {
                                       'open': 'بانتظار المعالجة',
@@ -162,7 +186,11 @@ class _ContentReportsScreenState extends State<ContentReportsScreen> {
                                     }
                                         .entries
                                         .map((e) => DropdownMenuItem(
-                                            value: e.key, child: Text(e.value)))
+                                            value: e.key,
+                                            child: Text(e.value,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis)))
                                         .toList(),
                                     onChanged: (v) =>
                                         setState(() => _status = v!))),
@@ -222,7 +250,7 @@ class _ContentReportsScreenState extends State<ContentReportsScreen> {
                                           ));
                                     })),
               ]),
-            )));
+            ));
   }
 
   Future<void> _details(BuildContext context, ContentReport report) async {

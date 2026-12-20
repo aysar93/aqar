@@ -4,6 +4,7 @@ import '../moderation/blocked_users_screen.dart';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -470,12 +471,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await AppActivityService.instance.beginSignIn();
 
-      await FirebaseFirestore.instance
-          .collection("users")
-          .doc(user.uid)
-          .delete();
+      // Authoritative server-side cleanup: safely deletes owned phone/email login indexes
+      // inside transactions, cleans user subcollections & push tokens, and deletes Auth.
+      await FirebaseFunctions.instance.httpsCallable('deleteUserAccount').call({
+        'requireRecentLogin': true,
+      });
 
-      await user.delete();
+      await FirebaseAuth.instance.signOut();
 
       if (!mounted) return;
 
@@ -484,6 +486,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ).showSnackBar(const SnackBar(content: Text("تم حذف الحساب بنجاح")));
 
       Navigator.of(context).popUntil((route) => route.isFirst);
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      final message = e.message?.trim().isNotEmpty == true
+          ? e.message!
+          : "تعذر حذف الحساب حالياً، يمكنك إعادة المحاولة.";
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
 

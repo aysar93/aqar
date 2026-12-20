@@ -213,7 +213,7 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryColor,
-          foregroundColor: Colors.white,
+          foregroundColor: lightTextDark,
           elevation: 0,
           minimumSize: const Size(double.infinity, 58),
           shape: RoundedRectangleBorder(

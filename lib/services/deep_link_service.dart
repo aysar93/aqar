@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../services/notification_navigation_service.dart';
 import '../representatives/services/referral_context_service.dart';
+import '../representatives/widgets/referral_status_overlay.dart';
 
 enum DeepLinkType {
   property,
@@ -59,6 +60,7 @@ class DeepLinkService {
   static String? _lastProcessedLink;
   static DateTime? _lastProcessedAt;
   static const Duration _linkDedupeWindow = Duration(seconds: 3);
+  static int _activeReferralOpId = 0;
 
   /// Optional callback for tests or custom feedback observers.
   @visibleForTesting
@@ -249,8 +251,10 @@ class DeepLinkService {
     final target = parseLink(trimmed);
     if (target == null) {
       if (isReferralEndpoint(trimmed)) {
-        _emitFeedback(
-          'رابط الإحالة غير صالح أو لا يحتوي على كود مندوب صحيح.',
+        _emitReferralFeedback(
+          payload: ReferralStatusPayload.info(),
+          legacyMessage:
+              'رابط الإحالة غير صالح أو لا يحتوي على كود مندوب صحيح.',
           isError: true,
         );
       }
@@ -258,33 +262,112 @@ class DeepLinkService {
     }
 
     if (target.type == DeepLinkType.referral) {
-      final captured = await ReferralContextService.captureReferralCode(
-        target.id,
-        source: 'deep_link',
-        trackClick: true,
-      );
-      if (captured != null) {
-        if (captured['verified'] == true) {
-          final repName =
-              (captured['representativeName'] ?? 'مندوب عقارات الانبار')
-                  .toString();
-          _emitFeedback(
-            'تم حفظ كود الإحالة ${captured['referralCode']} ($repName) بنجاح.',
-            isError: false,
-          );
-        } else {
-          _emitFeedback(
-            'بانتظار التحقق من كود الإحالة ${captured['referralCode']} عند توفر الاتصال.',
-            isError: false,
-          );
-        }
-        return true;
-      } else {
-        _emitFeedback(
-          'كود الإحالة غير صحيح أو غير مفعّل حالياً.',
-          isError: true,
-        );
+      final opId = ++_activeReferralOpId;
+      final normalizedTarget = ReferralContextService.normalizeCode(target.id);
+
+      // If this exact referral code is already verified and bound for the current
+      // session, do NOT restart a loading spinner or repeat server verification.
+      final existing = await ReferralContextService.getPendingReferral();
+      if (opId != _activeReferralOpId) {
         return false;
+      }
+      if (existing != null && existing['verified'] == true) {
+        final existingCode = ReferralContextService.normalizeCode(
+          (existing['referralCode'] ?? '').toString(),
+        );
+        final existingInput = ReferralContextService.normalizeCode(
+          (existing['inputCode'] ?? '').toString(),
+        );
+        if (existingCode == normalizedTarget ||
+            existingInput == normalizedTarget) {
+          ReferralStatusOverlay.dismissIfLoading();
+          final repName =
+              (existing['representativeName'] ?? 'مندوب عقارات الانبار')
+                  .toString();
+          _emitReferralFeedback(
+            payload: ReferralStatusPayload.alreadyLinked(
+              referralCode: (existing['referralCode'] ?? target.id).toString(),
+              representativeName: repName,
+            ),
+            legacyMessage:
+                'كود الإحالة ${existing['referralCode']} ($repName) مسجّل مسبقاً على حسابك.',
+            isError: false,
+          );
+          return true;
+        }
+      }
+
+      final navOverlay =
+          NotificationNavigationService.navigatorKey.currentState?.overlay;
+      if (navOverlay != null && navOverlay.mounted) {
+        ReferralStatusOverlay.show(
+          payload: ReferralStatusPayload.loading(referralCode: target.id),
+          overlayState: navOverlay,
+        );
+      }
+
+      var resolvedUi = false;
+      try {
+        final captured = await ReferralContextService.captureReferralCode(
+          target.id,
+          source: 'deep_link',
+          trackClick: true,
+        );
+        // Ignore stale callback if a newer referral operation started in the meantime.
+        if (opId != _activeReferralOpId) {
+          return false;
+        }
+        if (captured != null) {
+          if (captured['verified'] == true) {
+            final repName =
+                (captured['representativeName'] ?? 'مندوب عقارات الانبار')
+                    .toString();
+            _emitReferralFeedback(
+              payload: ReferralStatusPayload.success(
+                referralCode:
+                    (captured['referralCode'] ?? target.id).toString(),
+                representativeName: repName,
+              ),
+              legacyMessage:
+                  'تم حفظ كود الإحالة ${captured['referralCode']} ($repName) بنجاح.',
+              isError: false,
+            );
+          } else {
+            _emitReferralFeedback(
+              payload: ReferralStatusPayload.pending(
+                referralCode:
+                    (captured['referralCode'] ?? target.id).toString(),
+              ),
+              legacyMessage:
+                  'بانتظار التحقق من كود الإحالة ${captured['referralCode']} عند توفر الاتصال.',
+              isError: false,
+            );
+          }
+          resolvedUi = true;
+          return true;
+        } else {
+          _emitReferralFeedback(
+            payload: ReferralStatusPayload.error(referralCode: target.id),
+            legacyMessage: 'كود الإحالة غير صحيح أو غير مفعّل حالياً.',
+            isError: true,
+          );
+          resolvedUi = true;
+          return false;
+        }
+      } catch (_) {
+        if (opId == _activeReferralOpId) {
+          _emitReferralFeedback(
+            payload: ReferralStatusPayload.error(referralCode: target.id),
+            legacyMessage: 'تعذّر التحقق من كود الإحالة حالياً.',
+            isError: true,
+          );
+          resolvedUi = true;
+        }
+        return false;
+      } finally {
+        if (opId == _activeReferralOpId && !resolvedUi) {
+          ReferralStatusOverlay.dismissIfLoading();
+        }
       }
     }
 
@@ -303,20 +386,18 @@ class DeepLinkService {
     );
   }
 
-  static void _emitFeedback(String message, {required bool isError}) {
-    feedbackObserver?.call(message, isError: isError);
-    final ctx = NotificationNavigationService.navigatorKey.currentContext;
-    if (ctx == null || !ctx.mounted) return;
-    ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(fontFamily: 'Cairo'),
-        ),
-        backgroundColor:
-            isError ? const Color(0xFFDC2626) : const Color(0xFF0F172A),
-        behavior: SnackBarBehavior.floating,
-      ),
+  static void _emitReferralFeedback({
+    required ReferralStatusPayload payload,
+    required String legacyMessage,
+    required bool isError,
+  }) {
+    feedbackObserver?.call(legacyMessage, isError: isError);
+    final navOverlay =
+        NotificationNavigationService.navigatorKey.currentState?.overlay;
+    if (navOverlay == null || !navOverlay.mounted) return;
+    ReferralStatusOverlay.show(
+      payload: payload,
+      overlayState: navOverlay,
     );
   }
 
@@ -348,6 +429,8 @@ class DeepLinkService {
     _initialized = false;
     _lastProcessedLink = null;
     _lastProcessedAt = null;
+    _activeReferralOpId = 0;
     feedbackObserver = null;
+    ReferralStatusOverlay.resetState();
   }
 }

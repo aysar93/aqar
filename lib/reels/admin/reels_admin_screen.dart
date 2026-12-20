@@ -1,45 +1,96 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/widgets/admin_section_nav_bar.dart';
 import '../../theme/app_theme.dart';
 import '../models/reel_model.dart';
 import '../screens/reels_screen.dart';
 import '../services/reel_service.dart';
 
-class ReelsAdminScreen extends StatelessWidget {
+class ReelsAdminScreen extends StatefulWidget {
   const ReelsAdminScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-        length: 4,
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('إدارة الريلز'),
-              actions: [
-                IconButton(
-                    tooltip: 'معاينة',
-                    onPressed: () => Navigator.push(context,
-                        MaterialPageRoute(builder: (_) => const ReelsScreen())),
-                    icon: const Icon(Icons.preview_rounded))
-              ],
-              bottom: const TabBar(isScrollable: true, tabs: [
-                Tab(text: 'الريلز', icon: Icon(Icons.video_collection_rounded)),
-                Tab(text: 'الإحصائيات', icon: Icon(Icons.analytics_rounded)),
-                Tab(text: 'البلاغات', icon: Icon(Icons.flag_rounded)),
-                Tab(text: 'الإعدادات', icon: Icon(Icons.settings_rounded))
-              ]),
+  State<ReelsAdminScreen> createState() => _ReelsAdminScreenState();
+}
+
+class _ReelsAdminScreenState extends State<ReelsAdminScreen> {
+  String _sectionId = 'reels';
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('إدارة الريلز'),
+          actions: [
+            IconButton(
+              tooltip: 'معاينة',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const ReelsScreen()),
+              ),
+              icon: const Icon(Icons.preview_rounded),
             ),
-            body: const TabBarView(children: [
-              _ReelsManagement(),
-              _ReelsAnalytics(),
-              _ReelsReports(),
-              _ReelsSettings()
-            ]),
-          ),
+          ],
         ),
-      );
+        body: Column(
+          children: [
+            AdminSectionNavBar(
+              selectedId: _sectionId,
+              onSelected: (id) => setState(() => _sectionId = id),
+              items: const [
+                AdminSectionNavItem(
+                  id: 'reels',
+                  title: 'الريلز',
+                  icon: Icons.video_collection_outlined,
+                  activeIcon: Icons.video_collection_rounded,
+                  itemKey: Key('reels_nav_reels'),
+                ),
+                AdminSectionNavItem(
+                  id: 'analytics',
+                  title: 'الإحصائيات',
+                  icon: Icons.analytics_outlined,
+                  activeIcon: Icons.analytics_rounded,
+                  itemKey: Key('reels_nav_analytics'),
+                ),
+                AdminSectionNavItem(
+                  id: 'reports',
+                  title: 'البلاغات',
+                  icon: Icons.flag_outlined,
+                  activeIcon: Icons.flag_rounded,
+                  itemKey: Key('reels_nav_reports'),
+                ),
+                AdminSectionNavItem(
+                  id: 'settings',
+                  title: 'الإعدادات',
+                  icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings_rounded,
+                  itemKey: Key('reels_nav_settings'),
+                ),
+              ],
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: const ['reels', 'analytics', 'reports', 'settings']
+                    .indexOf(_sectionId),
+                children: const [
+                  _ReelsManagement(),
+                  _ReelsAnalytics(),
+                  _ReelsReports(),
+                  _ReelsSettings(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ReelsManagement extends StatefulWidget {
@@ -184,6 +235,7 @@ class _ReelsManagementState extends State<_ReelsManagement> {
   Widget _filter(String label, String value, Map<String, String> values,
           ValueChanged<String> onChanged) =>
       DropdownButtonFormField<String>(
+          isExpanded: true,
           initialValue: value,
           decoration: InputDecoration(labelText: label),
           items: values.entries
@@ -294,6 +346,9 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
       _featured = false,
       _sponsored = false,
       _uploading = false;
+  ReelSettingsModel _settings = ReelSettingsModel.defaults;
+  XFile? _pendingVideoFile;
+  int? _pendingVideoBytes;
   DateTime? _publishAt, _expiresAt;
   @override
   void initState() {
@@ -317,6 +372,12 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
     _sponsored = r?.isSponsored ?? false;
     _publishAt = r?.publishAt;
     _expiresAt = r?.expiresAt;
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final s = await ReelService.instance.getSettings(forceRefresh: true);
+    if (mounted) setState(() => _settings = s);
   }
 
   @override
@@ -338,23 +399,49 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
   }
 
   Future<void> _pickVideo() async {
-    final file = await ImagePicker().pickVideo(
-        source: ImageSource.gallery, maxDuration: const Duration(seconds: 30));
-    if (file == null) return;
-    setState(() => _uploading = true);
-    try {
-      final url = await ReelService.instance.uploadVideo(
-          bytes: await file.readAsBytes(),
-          fileName: file.name,
-          contentType: file.mimeType ?? 'video/mp4');
-      _video.text = url;
-    } catch (_) {
+    final settings = await ReelService.instance.getSettings(forceRefresh: true);
+    if (mounted) setState(() => _settings = settings);
+    if (!settings.uploadsEnabled) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('تعذر رفع الفيديو. تحقق من إعداد R2 في الخادم.')));
+          backgroundColor: Color(0xFFDC2626),
+          content: Text(
+              'تم إيقاف رفع الفيديوهات مؤقتاً من تبويب إعدادات الريلز.'),
+        ));
       }
-    } finally {
-      if (mounted) setState(() => _uploading = false);
+      return;
+    }
+
+    final file = await ImagePicker().pickVideo(
+      source: ImageSource.gallery,
+      maxDuration: Duration(seconds: settings.maxDurationSeconds),
+    );
+    if (file == null) return;
+
+    try {
+      final selectedFile = File(file.path);
+      final byteLength = await selectedFile.length();
+      await settings.assertValidVideoFile(
+        file: selectedFile,
+        fileName: file.name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pendingVideoFile = file;
+        _pendingVideoBytes = byteLength;
+      });
+    } on ReelUploadException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        backgroundColor: const Color(0xFFDC2626),
+        content: Text(e.messageAr),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        backgroundColor: const Color(0xFFDC2626),
+        content: Text('تعذر فحص الفيديو المختار: $e'),
+      ));
     }
   }
 
@@ -383,66 +470,153 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
           const SnackBar(content: Text('اختر العنصر المرتبط بالريل')));
       return;
     }
-    final propertySnapshot = await _snapshot('properties', _propertyId);
-    final officeSnapshot = await _snapshot('offices', _officeId);
-    final automaticCover = _target == 'property'
-        ? (propertySnapshot['imageUrl'] ?? '').toString()
-        : (officeSnapshot['logoUrl'] ?? '').toString();
-    final data = <String, dynamic>{
-      'title': _title.text.trim(),
-      'description': _description.text.trim(),
-      'videoUrl': _video.text.trim(),
-      'thumbnailUrl': _thumbnail.text.trim().isNotEmpty
-          ? _thumbnail.text.trim()
-          : automaticCover,
-      'qualityUrls': {'auto': _video.text.trim()},
-      'status': _status,
-      'targetType': _target,
-      'propertyId': _target == 'property' ? _propertyId : null,
-      'officeId': _target == 'office' ? _officeId : null,
-      'category': _category.text.trim(),
-      'tags': _tags.text
-          .split(',')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList(),
-      'externalUrl': _external.text.trim(),
-      'ctaLabel': _cta.text.trim(),
-      'isPinned': _pinned,
-      'isFeatured': _featured,
-      'isSponsored': _sponsored,
-      'publishAt': _publishAt == null ? null : Timestamp.fromDate(_publishAt!),
-      'expiresAt': _expiresAt == null ? null : Timestamp.fromDate(_expiresAt!),
-      'sortOrder': int.tryParse(_sort.text) ?? 0,
-      'propertySnapshot': propertySnapshot,
-      'officeSnapshot': officeSnapshot,
-      'updatedAt': FieldValue.serverTimestamp()
-    };
-    final collection = FirebaseFirestore.instance.collection('reels');
-    if (widget.reel == null) {
-      data.addAll({
-        'views': 0,
-        'completions': 0,
-        'likes': 0,
-        'saves': 0,
-        'shares': 0,
-        'propertyClicks': 0,
-        'externalClicks': 0,
-        'reports': 0,
-        'createdAt': FieldValue.serverTimestamp()
-      });
-      await collection.add(data);
-    } else {
-      await collection.doc(widget.reel!.id).update(data);
+    if (_video.text.trim().isEmpty && _pendingVideoFile == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        backgroundColor: Color(0xFFDC2626),
+        content: Text('يرجى اختيار فيديو أو إدخال رابط فيديو صالح.'),
+      ));
+      return;
     }
-    if (mounted) Navigator.pop(context);
+
+    final previousVideoUrl = _video.text.trim();
+    final pendingFile = _pendingVideoFile;
+    String? uploadedUrlForCleanup;
+
+    setState(() => _uploading = true);
+    try {
+      if (pendingFile != null) {
+        final url = await ReelService.instance.uploadVideoFile(
+          file: File(pendingFile.path),
+          fileName: pendingFile.name,
+          contentType: ReelSettingsModel.resolveVideoContentType(
+            pendingFile.name,
+            fallbackMime: pendingFile.mimeType,
+          ),
+        );
+        uploadedUrlForCleanup = url;
+        _video.text = url;
+      }
+
+      try {
+        final propertySnapshot = await _snapshot('properties', _propertyId);
+        final officeSnapshot = await _snapshot('offices', _officeId);
+        final automaticCover = _target == 'property'
+            ? (propertySnapshot['imageUrl'] ?? '').toString()
+            : (officeSnapshot['logoUrl'] ?? '').toString();
+        final data = <String, dynamic>{
+          'title': _title.text.trim(),
+          'description': _description.text.trim(),
+          'videoUrl': _video.text.trim(),
+          'thumbnailUrl': _thumbnail.text.trim().isNotEmpty
+              ? _thumbnail.text.trim()
+              : automaticCover,
+          'qualityUrls': {'auto': _video.text.trim()},
+          'status': _status,
+          'targetType': _target,
+          'propertyId': _target == 'property' ? _propertyId : null,
+          'officeId': _target == 'office' ? _officeId : null,
+          'category': _category.text.trim(),
+          'tags': _tags.text
+              .split(',')
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList(),
+          'externalUrl': _external.text.trim(),
+          'ctaLabel': _cta.text.trim(),
+          'isPinned': _pinned,
+          'isFeatured': _featured,
+          'isSponsored': _sponsored,
+          'publishAt':
+              _publishAt == null ? null : Timestamp.fromDate(_publishAt!),
+          'expiresAt':
+              _expiresAt == null ? null : Timestamp.fromDate(_expiresAt!),
+          'sortOrder': int.tryParse(_sort.text) ?? 0,
+          'propertySnapshot': propertySnapshot,
+          'officeSnapshot': officeSnapshot,
+          'updatedAt': FieldValue.serverTimestamp()
+        };
+        final collection = FirebaseFirestore.instance.collection('reels');
+        if (widget.reel == null) {
+          data.addAll({
+            'views': 0,
+            'completions': 0,
+            'likes': 0,
+            'saves': 0,
+            'shares': 0,
+            'propertyClicks': 0,
+            'externalClicks': 0,
+            'reports': 0,
+            'createdAt': FieldValue.serverTimestamp()
+          });
+          await collection.add(data);
+        } else {
+          await collection.doc(widget.reel!.id).update(data);
+        }
+      } catch (firestoreError) {
+        _video.text = previousVideoUrl;
+        if (uploadedUrlForCleanup != null) {
+          try {
+            await ReelService.instance
+                .deleteUnlinkedVideo(uploadedUrlForCleanup);
+          } catch (_) {}
+        }
+        rethrow;
+      }
+
+      if (uploadedUrlForCleanup != null) {
+        await ReelService.instance.confirmUploadForUrl(uploadedUrlForCleanup);
+      }
+      if (widget.reel != null &&
+          previousVideoUrl.isNotEmpty &&
+          previousVideoUrl != _video.text.trim()) {
+        try {
+          await ReelService.instance.deleteUnlinkedVideo(previousVideoUrl);
+        } catch (_) {}
+      }
+      if (pendingFile != null) {
+        await ReelService.cleanupTempVideoFile(File(pendingFile.path));
+      }
+
+      _pendingVideoFile = null;
+      _pendingVideoBytes = null;
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          backgroundColor: Color(0xFF16A34A),
+          content: Text('تم حفظ الريل ونشر بياناته بنجاح.'),
+        ));
+        Navigator.pop(context, true);
+      }
+    } on ReelUploadException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          duration: const Duration(seconds: 5),
+          content: Text(e.messageAr),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          duration: const Duration(seconds: 5),
+          content: Text('تعذر حفظ الريل أو رفع الفيديو: $e'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-          appBar: AppBar(
+  Widget build(BuildContext context) => PopScope(
+      canPop: !_uploading,
+      child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+              appBar: AppBar(
               title: Text(widget.reel == null ? 'إضافة ريل' : 'تعديل الريل')),
           body: Form(
               key: _form,
@@ -451,22 +625,89 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
                 _field(_description, 'الوصف', lines: 3),
                 Row(children: [
                   Expanded(
-                      child:
-                          _field(_video, 'رابط الفيديو في R2', required: true)),
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: TextFormField(
+                        controller: _video,
+                        decoration: InputDecoration(
+                          labelText: 'رابط الفيديو في R2',
+                          helperText:
+                              'الحد الأقصى: ${_settings.adminMaxSizeMb} MB • الصيغ: ${_settings.allowedExtensionsLabel}',
+                        ),
+                        validator: (v) {
+                          if (_pendingVideoFile != null) return null;
+                          if (v == null || v.trim().isEmpty) {
+                            return 'أدخل رابط الفيديو أو اختر ملف فيديو';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   IconButton.filled(
+                      tooltip: 'اختيار فيديو من الجهاز',
                       onPressed: _uploading ? null : _pickVideo,
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppTheme.primaryColor,
+                        foregroundColor: const Color(0xFF0F172A),
+                      ),
                       icon: _uploading
                           ? const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2))
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xFF0F172A),
+                              ))
                           : const Icon(Icons.upload_rounded))
                 ]),
+                if (_pendingVideoFile != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.video_file_rounded,
+                              color: AppTheme.primaryColor, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'سيُرفع عند الحفظ: \u2066${_pendingVideoFile!.name}\u2069 (\u2066${((_pendingVideoBytes ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB\u2069)',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: _uploading
+                                ? null
+                                : () {
+                                    final removed = _pendingVideoFile;
+                                    setState(() {
+                                      _pendingVideoFile = null;
+                                      _pendingVideoBytes = null;
+                                    });
+                                    if (removed != null) {
+                                      ReelService.cleanupTempVideoFile(
+                                        File(removed.path),
+                                      );
+                                    }
+                                  },
+                            icon: const Icon(Icons.close, size: 18),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 _field(_thumbnail, 'صورة غلاف الريل (اختياري)',
                     helper:
                         'تظهر قبل تشغيل الفيديو وأثناء التحميل. اتركها فارغة لاستخدام صورة العقار أو شعار المكتب تلقائيًا.'),
                 DropdownButtonFormField(
+                    isExpanded: true,
                     initialValue: _target,
                     decoration: const InputDecoration(labelText: 'نوع الربط'),
                     items: const [
@@ -493,6 +734,7 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
                 _field(_cta, 'نص زر الرابط'),
                 _field(_sort, 'الترتيب', keyboard: TextInputType.number),
                 DropdownButtonFormField(
+                    isExpanded: true,
                     initialValue: _status,
                     decoration: const InputDecoration(labelText: 'الحالة'),
                     items: const {
@@ -532,10 +774,19 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
                     title: const Text('ممول')),
                 const SizedBox(height: 20),
                 ElevatedButton.icon(
-                    onPressed: _save,
-                    icon: const Icon(Icons.save_rounded),
-                    label: const Text('حفظ الريل')),
-              ]))));
+                    onPressed: _uploading ? null : _save,
+                    icon: _uploading
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Theme.of(context).colorScheme.onPrimary,
+                            ),
+                          )
+                        : const Icon(Icons.save_rounded),
+                    label: Text(_uploading ? 'جارٍ الرفع والحفظ...' : 'حفظ الريل')),
+              ])))));
   Widget _field(TextEditingController c, String label,
           {bool required = false,
           int lines = 1,
@@ -731,8 +982,12 @@ class _ReelsAnalytics extends StatelessWidget {
             'الحفظ': total('saves'),
             'المشاركات': total('shares'),
             'ضغطات العقارات': total('propertyClicks'),
+            'ضغطات المكاتب': total('officeClicks'),
             'ضغطات الروابط': total('externalClicks'),
           };
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final metricColor =
+              isDark ? AppTheme.primaryColor : const Color(0xFF8C672A);
           return GridView.count(
             crossAxisCount: 2,
             padding: const EdgeInsets.all(16),
@@ -744,9 +999,9 @@ class _ReelsAnalytics extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                           Text('${entry.value}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontSize: 28,
-                                  color: AppTheme.primaryColor,
+                                  color: metricColor,
                                   fontWeight: FontWeight.bold)),
                           Text(entry.key)
                         ]))))
@@ -845,10 +1100,32 @@ class _ReelsReports extends StatelessWidget {
                             ),
                             PopupMenuButton<String>(
                               tooltip: 'تغيير حالة البلاغ',
-                              onSelected: (value) => doc.reference.update({
-                                'status': value,
-                                'resolvedAt': FieldValue.serverTimestamp()
-                              }),
+                              onSelected: (value) async {
+                                try {
+                                  await doc.reference.update({
+                                    'status': value,
+                                    'resolvedAt': FieldValue.serverTimestamp(),
+                                  });
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        backgroundColor: Color(0xFF16A34A),
+                                        content:
+                                            Text('تم تحديث حالة البلاغ بنجاح.'),
+                                      ),
+                                    );
+                                  }
+                                } catch (_) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        backgroundColor: Color(0xFFDC2626),
+                                        content: Text('تعذر تحديث حالة البلاغ.'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
                               itemBuilder: (_) => const [
                                 PopupMenuItem(
                                     value: 'reviewed',
@@ -881,12 +1158,29 @@ class _ReelsSettings extends StatefulWidget {
 }
 
 class _ReelsSettingsState extends State<_ReelsSettings> {
-  final _duration = TextEditingController(text: '15');
-  final _preload = TextEditingController(text: '2');
+  final _adminMaxMb =
+      TextEditingController(text: '${ReelSettingsModel.defaultAdminMaxMb}');
+  final _propertyMaxMb =
+      TextEditingController(text: '${ReelSettingsModel.defaultPropertyMaxMb}');
+  final _minSizeKb =
+      TextEditingController(text: '${ReelSettingsModel.defaultMinSizeKb}');
+  final _duration = TextEditingController(
+      text: '${ReelSettingsModel.defaultMaxDurationSeconds}');
+  final _preload =
+      TextEditingController(text: '${ReelSettingsModel.defaultPreloadCount}');
+
+  List<String> _extensions = List<String>.from(
+    ReelSettingsModel.workerAllowedExtensions,
+  );
+  bool _uploadsEnabled = true;
   bool _autoplay = true;
   bool _defaultMuted = false;
   bool _reports = true;
   bool _loaded = false;
+  bool _saving = false;
+  bool _cleaningOrphans = false;
+  Map<String, dynamic>? _cleanupResult;
+  String? _cleanupError;
 
   @override
   void initState() {
@@ -894,19 +1188,30 @@ class _ReelsSettingsState extends State<_ReelsSettings> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _adminMaxMb.dispose();
+    _propertyMaxMb.dispose();
+    _minSizeKb.dispose();
+    _duration.dispose();
+    _preload.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
-    final doc = await FirebaseFirestore.instance
-        .collection('settings')
-        .doc('reels')
-        .get();
-    final data = doc.data() ?? const <String, dynamic>{};
-    _duration.text = '${data['maxDurationSeconds'] ?? 15}';
-    _preload.text = '${data['preloadCount'] ?? 2}';
+    final settings = await ReelService.instance.getSettings(forceRefresh: true);
+    _adminMaxMb.text = '${settings.adminMaxSizeMb}';
+    _propertyMaxMb.text = '${settings.propertyMaxSizeMb}';
+    _minSizeKb.text = '${settings.minSizeKb}';
+    _duration.text = '${settings.maxDurationSeconds}';
+    _preload.text = '${settings.preloadCount}';
     if (mounted) {
       setState(() {
-        _autoplay = data['autoplay'] != false;
-        _defaultMuted = data['defaultMuted'] == true;
-        _reports = data['reportsEnabled'] != false;
+        _extensions = List<String>.from(settings.allowedExtensions);
+        _uploadsEnabled = settings.uploadsEnabled;
+        _autoplay = settings.autoplay;
+        _defaultMuted = settings.defaultMuted;
+        _reports = settings.reportsEnabled;
         _loaded = true;
       });
     }
@@ -915,43 +1220,401 @@ class _ReelsSettingsState extends State<_ReelsSettings> {
   @override
   Widget build(BuildContext context) {
     if (!_loaded) return const Center(child: CircularProgressIndicator());
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      TextField(
-          controller: _duration,
-          keyboardType: TextInputType.number,
-          decoration:
-              const InputDecoration(labelText: 'المدة القصوى بالثواني')),
-      const SizedBox(height: 12),
-      TextField(
-          controller: _preload,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-              labelText: 'عدد الفيديوهات المحملة مسبقًا')),
-      SwitchListTile(
-          value: _autoplay,
-          onChanged: (value) => setState(() => _autoplay = value),
-          title: const Text('التشغيل التلقائي')),
-      SwitchListTile(
-          value: _defaultMuted,
-          onChanged: (value) => setState(() => _defaultMuted = value),
-          title: const Text('كتم الصوت افتراضيًا')),
-      SwitchListTile(
-          value: _reports,
-          onChanged: (value) => setState(() => _reports = value),
-          title: const Text('تفعيل البلاغات')),
-      ElevatedButton(onPressed: _save, child: const Text('حفظ الإعدادات')),
-    ]);
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final borderColor = isDark ? Colors.white12 : AppTheme.lightBorderColor;
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Material(
+          color: cs.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: borderColor),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.cloud_upload_outlined,
+                        size: 18, color: AppTheme.primaryColor),
+                    const SizedBox(width: 8),
+                    Text(
+                      'حدود رفع الفيديو والصيغ',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'سقف الخادم (Cloudflare R2): ${ReelSettingsModel.workerPropertyMaxMb} MB لفيديو العقار، و${ReelSettingsModel.workerAdminMaxMb} MB لفيديو الإدارة.',
+                  style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                ),
+                const Divider(height: 18),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _uploadsEnabled,
+                  onChanged: _saving
+                      ? null
+                      : (v) => setState(() => _uploadsEnabled = v),
+                  title: const Text('تفعيل رفع الفيديوهات',
+                      style: TextStyle(fontSize: 13.5)),
+                  subtitle: Text(
+                    'إيقاف هذا الخيار يمنع رفع فيديوهات جديدة دون التأثير على الفيديوهات المنشورة',
+                    style:
+                        TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _propertyMaxMb,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'الحد الأقصى لفيديو العقار (MB)',
+                    helperText:
+                        'المسموح: 1 إلى ${ReelSettingsModel.workerPropertyMaxMb} MB',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _adminMaxMb,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'الحد الأقصى لفيديو الريلز — الإدارة (MB)',
+                    helperText:
+                        'المسموح: 1 إلى ${ReelSettingsModel.workerAdminMaxMb} MB',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _minSizeKb,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'الحد الأدنى لحجم الفيديو (KB)',
+                    helperText: 'من 1 إلى 1024 KB لمنع الملفات الفارغة',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'الصيغ المسموحة',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: ReelSettingsModel.workerAllowedExtensions.map((ext) {
+                    final selected = _extensions.contains(ext);
+                    return FilterChip(
+                      label: Text(ext.toUpperCase()),
+                      selected: selected,
+                      onSelected: _saving
+                          ? null
+                          : (v) {
+                              setState(() {
+                                if (v && !_extensions.contains(ext)) {
+                                  _extensions.add(ext);
+                                } else if (!v && _extensions.length > 1) {
+                                  _extensions.remove(ext);
+                                }
+                              });
+                            },
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: cs.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: borderColor),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.tune_rounded,
+                        size: 18, color: AppTheme.primaryColor),
+                    const SizedBox(width: 8),
+                    Text(
+                      'إعدادات التشغيل والبلاغات',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                TextField(
+                  controller: _duration,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'المدة القصوى بالثواني (5 - 300)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _preload,
+                  enabled: !_saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'عدد الفيديوهات المحملة مسبقاً (1 - 5)',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _autoplay,
+                  onChanged:
+                      _saving ? null : (v) => setState(() => _autoplay = v),
+                  title: const Text('التشغيل التلقائي',
+                      style: TextStyle(fontSize: 13.5)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _defaultMuted,
+                  onChanged:
+                      _saving ? null : (v) => setState(() => _defaultMuted = v),
+                  title: const Text('كتم الصوت افتراضياً',
+                      style: TextStyle(fontSize: 13.5)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _reports,
+                  onChanged:
+                      _saving ? null : (v) => setState(() => _reports = v),
+                  title: const Text('تفعيل البلاغات',
+                      style: TextStyle(fontSize: 13.5)),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        ElevatedButton.icon(
+          key: const Key('reels_settings_save_btn'),
+          onPressed: _saving ? null : _save,
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size(double.infinity, 44),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          icon: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_rounded, size: 18),
+          label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات'),
+        ),
+        const SizedBox(height: 14),
+        Material(
+          color: cs.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: borderColor),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.cleaning_services_rounded,
+                        size: 18, color: AppTheme.primaryColor),
+                    const SizedBox(width: 8),
+                    Text(
+                      'صيانة وتنظيف ملفات الفيديو اليتيمة (R2)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'يفحص جلسات الرفع المنتهية غير المرتبطة بأي عقار أو ريل في Firestore ويحذف الملفات اليتيمة من R2 فقط (يتطلب صلاحية الإدارة على الخادم).',
+                  style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  key: const Key('reels_cleanup_orphans_btn'),
+                  onPressed: _cleaningOrphans || _saving ? null : _runCleanup,
+                  icon: _cleaningOrphans
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.delete_sweep_rounded, size: 18),
+                  label: Text(
+                    _cleaningOrphans
+                        ? 'جارٍ فحص وتنظيف الملفات...'
+                        : 'تشغيل تنظيف الملفات اليتيمة',
+                  ),
+                ),
+                if (_cleanupError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _cleanupError!,
+                    key: const Key('reels_cleanup_error_text'),
+                    style: const TextStyle(
+                      color: Color(0xFFDC2626),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                if (_cleanupResult != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const Key('reels_cleanup_result_box'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Text(
+                      'نتيجة التنظيف: المفحوص ${_cleanupResult!['scanned'] ?? 0} • المحذوف ${_cleanupResult!['deleted'] ?? 0} • المحتفظ به ${_cleanupResult!['retained'] ?? 0} • الجلسات النشطة ${_cleanupResult!['activeSkipped'] ?? 0} • الأخطاء ${_cleanupResult!['errors'] ?? 0}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _runCleanup() async {
+    if (_cleaningOrphans) return;
+    setState(() {
+      _cleaningOrphans = true;
+      _cleanupError = null;
+    });
+    try {
+      final res = await ReelService.instance.cleanupOrphanedVideos();
+      if (!mounted) return;
+      setState(() => _cleanupResult = res);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF16A34A),
+          content: Text(
+            'اكتمل فحص ${res['scanned'] ?? 0} عنصراً وحذف ${res['deleted'] ?? 0} ملفاً يتيماً.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cleanupError = 'تعذر تنفيذ التنظيف: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFDC2626),
+          content: Text('تعذر تنفيذ تنظيف الملفات اليتيمة: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _cleaningOrphans = false);
+    }
   }
 
   Future<void> _save() async {
-    await FirebaseFirestore.instance.collection('settings').doc('reels').set({
-      'maxDurationSeconds': int.tryParse(_duration.text) ?? 15,
-      'preloadCount': int.tryParse(_preload.text) ?? 2,
-      'autoplay': _autoplay,
-      'defaultMuted': _defaultMuted,
-      'reportsEnabled': _reports,
-      'qualities': ['auto', '360p', '720p', '1080p'],
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    final validationError = ReelSettingsModel.validateAdminForm(
+      adminMaxMbText: _adminMaxMb.text,
+      propertyMaxMbText: _propertyMaxMb.text,
+      minSizeKbText: _minSizeKb.text,
+      maxDurationText: _duration.text,
+      preloadCountText: _preload.text,
+      allowedExtensions: _extensions,
+    );
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        backgroundColor: const Color(0xFFDC2626),
+        content: Text(validationError),
+      ));
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final saved = await ReelService.instance.saveSettings(
+        ReelSettingsModel(
+          adminMaxSizeMb: int.parse(_adminMaxMb.text.trim()),
+          propertyMaxSizeMb: int.parse(_propertyMaxMb.text.trim()),
+          minSizeKb: int.parse(_minSizeKb.text.trim()),
+          maxDurationSeconds: int.parse(_duration.text.trim()),
+          preloadCount: int.parse(_preload.text.trim()),
+          autoplay: _autoplay,
+          defaultMuted: _defaultMuted,
+          reportsEnabled: _reports,
+          uploadsEnabled: _uploadsEnabled,
+          allowedExtensions: List<String>.from(_extensions),
+        ),
+      );
+      if (!mounted) return;
+      _adminMaxMb.text = '${saved.adminMaxSizeMb}';
+      _propertyMaxMb.text = '${saved.propertyMaxSizeMb}';
+      _minSizeKb.text = '${saved.minSizeKb}';
+      _duration.text = '${saved.maxDurationSeconds}';
+      _preload.text = '${saved.preloadCount}';
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        backgroundColor: Color(0xFF16A34A),
+        content: Text('تم حفظ إعدادات الريلز وتطبيقها بنجاح.'),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        backgroundColor: const Color(0xFFDC2626),
+        content: Text('تعذر حفظ إعدادات الريلز: $e'),
+      ));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 }

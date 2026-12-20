@@ -7,11 +7,13 @@ import '../../../services/push_migration.dart';
 class AdminPropertyRequestDetailsScreen extends StatefulWidget {
   final String requestId;
   final Map<String, dynamic> initialData;
+  final bool? testIsAdmin;
 
   const AdminPropertyRequestDetailsScreen({
     super.key,
     required this.requestId,
     required this.initialData,
+    this.testIsAdmin,
   });
 
   @override
@@ -22,8 +24,17 @@ class AdminPropertyRequestDetailsScreen extends StatefulWidget {
 class _AdminPropertyRequestDetailsScreenState
     extends State<AdminPropertyRequestDetailsScreen> {
   static const Color _gold = Color(0xffC5A16B);
-  static const Color _background = Color(0xff0F172A);
-  static const Color _card = Color(0xff1E293B);
+  static const Color _navy = Color(0xff0F172A);
+
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+  Color get _background =>
+      _isDark ? _navy : const Color(0xFFF8FAFC);
+  Color get _card => _isDark ? const Color(0xff1E293B) : Colors.white;
+  Color get _textColor => _isDark ? Colors.white : _navy;
+  Color get _muted => _isDark ? Colors.white70 : const Color(0xFF475569);
+  Color get _subtle => _isDark ? Colors.white54 : const Color(0xFF64748B);
+  Color get _goldText => _isDark ? _gold : const Color(0xFF8C672A);
+  Color get _hairline => _isDark ? Colors.white10 : const Color(0xFFE2E8F0);
 
   bool _loadingAdmin = true;
   bool _isAdmin = false;
@@ -39,7 +50,12 @@ class _AdminPropertyRequestDetailsScreenState
       widget.initialData,
     );
 
-    _checkAdmin();
+    if (widget.testIsAdmin != null) {
+      _isAdmin = widget.testIsAdmin!;
+      _loadingAdmin = false;
+    } else {
+      _checkAdmin();
+    }
   }
 
   // ==================================================
@@ -249,64 +265,68 @@ class _AdminPropertyRequestDetailsScreenState
     return showDialog<bool>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: _card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
-          ),
-          title: Text(
-            title,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: _card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
             ),
-          ),
-          content: Text(
-            message,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: Colors.white70,
-              height: 1.6,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  false,
-                );
-              },
-              child: const Text(
-                'إلغاء',
-                style: TextStyle(
-                  color: Colors.white60,
-                ),
+            title: Text(
+              title,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: _textColor,
+                fontWeight: FontWeight.bold,
               ),
             ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(
-                  dialogContext,
-                  true,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: destructive ? const Color(0xffEF4444) : _gold,
-                foregroundColor: destructive ? Colors.white : _background,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(
-                confirmText,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                ),
+            content: Text(
+              message,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: _muted,
+                height: 1.6,
               ),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(
+                    dialogContext,
+                    false,
+                  );
+                },
+                child: Text(
+                  'إلغاء',
+                  style: TextStyle(
+                    color: _subtle,
+                  ),
+                ),
+              ),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(
+                    dialogContext,
+                    true,
+                  );
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor:
+                      destructive ? const Color(0xffEF4444) : _gold,
+                  foregroundColor: destructive ? Colors.white : _navy,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  confirmText,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -337,9 +357,9 @@ class _AdminPropertyRequestDetailsScreenState
   @override
   Widget build(BuildContext context) {
     if (_loadingAdmin) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: _background,
-        body: Center(
+        body: const Center(
           child: CircularProgressIndicator(
             color: _gold,
           ),
@@ -348,21 +368,30 @@ class _AdminPropertyRequestDetailsScreenState
     }
 
     if (!_isAdmin) {
-      return Scaffold(
-        backgroundColor: _background,
-        appBar: AppBar(
+      return Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
           backgroundColor: _background,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          title: const Text(
-            'غير مصرح',
+          appBar: AppBar(
+            backgroundColor: _background,
+            foregroundColor: _textColor,
+            elevation: 0,
+            title: Text(
+              'غير مصرح',
+              style: TextStyle(color: _textColor, fontWeight: FontWeight.bold),
+            ),
           ),
-        ),
-        body: const Center(
-          child: Text(
-            'هذه الصفحة مخصصة للإدارة فقط',
-            style: TextStyle(
-              color: Colors.white70,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(
+                'هذه الصفحة مخصصة للإدارة فقط',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _muted,
+                  fontSize: 15,
+                ),
+              ),
             ),
           ),
         ),
@@ -377,13 +406,13 @@ class _AdminPropertyRequestDetailsScreenState
         backgroundColor: _background,
         appBar: AppBar(
           backgroundColor: _background,
-          foregroundColor: Colors.white,
+          foregroundColor: _textColor,
           elevation: 0,
           centerTitle: true,
-          title: const Text(
+          title: Text(
             'تفاصيل الطلب',
             style: TextStyle(
-              color: Colors.white,
+              color: _textColor,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -456,16 +485,16 @@ class _AdminPropertyRequestDetailsScreenState
           Row(
             children: [
               Container(
-                width: 62,
-                height: 62,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   color: _gold.withValues(
-                    alpha: 0.11,
+                    alpha: 0.14,
                   ),
-                  borderRadius: BorderRadius.circular(19),
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(
                     color: _gold.withValues(
-                      alpha: 0.18,
+                      alpha: 0.25,
                     ),
                   ),
                 ),
@@ -473,11 +502,11 @@ class _AdminPropertyRequestDetailsScreenState
                   _propertyIcon(
                     propertyType,
                   ),
-                  color: _gold,
-                  size: 32,
+                  color: _goldText,
+                  size: 30,
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -487,9 +516,11 @@ class _AdminPropertyRequestDetailsScreenState
                         requestType,
                         propertyType,
                       ),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 19,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _textColor,
+                        fontSize: 17.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -497,8 +528,8 @@ class _AdminPropertyRequestDetailsScreenState
                       const SizedBox(height: 6),
                       Text(
                         'أرسل بتاريخ ${_dateTimeText(createdAt.toDate())}',
-                        style: const TextStyle(
-                          color: Colors.white54,
+                        style: TextStyle(
+                          color: _subtle,
                           fontSize: 12,
                         ),
                       ),
@@ -515,24 +546,26 @@ class _AdminPropertyRequestDetailsScreenState
             ],
           ),
           const SizedBox(height: 15),
-          const Divider(
+          Divider(
             height: 1,
-            color: Colors.white10,
+            color: _hairline,
           ),
           const SizedBox(height: 13),
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.tag_rounded,
-                color: _gold,
+                color: _goldText,
                 size: 17,
               ),
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
                   'معرّف الطلب: ${widget.requestId}',
-                  style: const TextStyle(
-                    color: Colors.white54,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: _subtle,
                     fontSize: 11,
                   ),
                 ),
@@ -686,8 +719,8 @@ class _AdminPropertyRequestDetailsScreenState
       title: 'المواصفات المطلوبة',
       icon: Icons.tune_rounded,
       child: items.isEmpty
-          ? const Padding(
-              padding: EdgeInsets.symmetric(
+          ? Padding(
+              padding: const EdgeInsets.symmetric(
                 vertical: 8,
               ),
               child: Align(
@@ -695,7 +728,7 @@ class _AdminPropertyRequestDetailsScreenState
                 child: Text(
                   'لم يتم تحديد مواصفات إضافية',
                   style: TextStyle(
-                    color: Colors.white54,
+                    color: _subtle,
                     fontSize: 13,
                   ),
                 ),
@@ -760,8 +793,8 @@ class _AdminPropertyRequestDetailsScreenState
           _text(
             _data['description'],
           ),
-          style: const TextStyle(
-            color: Colors.white70,
+          style: TextStyle(
+            color: _muted,
             fontSize: 14,
             height: 1.7,
           ),
@@ -811,16 +844,16 @@ class _AdminPropertyRequestDetailsScreenState
   Widget _buildAdminActions() {
     return Container(
       padding: const EdgeInsets.fromLTRB(
-        16,
+        14,
         12,
-        16,
-        16,
+        14,
+        14,
       ),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: _card,
         border: Border(
           top: BorderSide(
-            color: Colors.white10,
+            color: _hairline,
           ),
         ),
       ),
@@ -828,7 +861,7 @@ class _AdminPropertyRequestDetailsScreenState
         children: [
           Expanded(
             child: SizedBox(
-              height: 54,
+              height: 52,
               child: OutlinedButton.icon(
                 onPressed: _processing
                     ? null
@@ -853,6 +886,8 @@ class _AdminPropertyRequestDetailsScreenState
                 ),
                 label: const Text(
                   'رفض',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                   ),
@@ -860,10 +895,10 @@ class _AdminPropertyRequestDetailsScreenState
               ),
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: SizedBox(
-              height: 54,
+              height: 52,
               child: ElevatedButton.icon(
                 onPressed: _processing
                     ? null
@@ -874,7 +909,7 @@ class _AdminPropertyRequestDetailsScreenState
                       },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _gold,
-                  foregroundColor: _background,
+                  foregroundColor: _navy,
                   disabledBackgroundColor: _gold.withValues(
                     alpha: 0.45,
                   ),
@@ -890,16 +925,20 @@ class _AdminPropertyRequestDetailsScreenState
                         height: 19,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
-                          color: _background,
+                          color: _navy,
                         ),
                       )
                     : const Icon(
                         Icons.check_rounded,
                       ),
-                label: Text(
-                  _processing ? 'جارٍ التنفيذ...' : 'موافقة ونشر',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _processing ? 'جارٍ التنفيذ...' : 'موافقة ونشر',
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -1071,20 +1110,23 @@ class _SectionCard extends StatelessWidget {
 
   static const Color _gold = Color(0xffC5A16B);
 
-  static const Color _card = Color(0xff1E293B);
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xff1E293B) : Colors.white;
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final iconColor = isDark ? _gold : const Color(0xFF8C672A);
+    final borderColor =
+        isDark ? Colors.white.withValues(alpha: 0.07) : const Color(0xFFE2E8F0);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
-        color: _card,
+        color: cardBg,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
-          color: Colors.white.withValues(
-            alpha: 0.055,
-          ),
+          color: borderColor,
         ),
       ),
       child: Column(
@@ -1096,7 +1138,7 @@ class _SectionCard extends StatelessWidget {
                 if (icon != null) ...[
                   Icon(
                     icon,
-                    color: _gold,
+                    color: iconColor,
                     size: 20,
                   ),
                   const SizedBox(width: 8),
@@ -1104,8 +1146,10 @@ class _SectionCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title!,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: titleColor,
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
@@ -1139,28 +1183,33 @@ class _DetailRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final labelColor = isDark ? Colors.white54 : const Color(0xFF64748B);
+    final valueColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final dividerColor = isDark ? Colors.white10 : const Color(0xFFE2E8F0);
+
     return Column(
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 120,
+              width: 106,
               child: Text(
                 title,
-                style: const TextStyle(
-                  color: Colors.white54,
+                style: TextStyle(
+                  color: labelColor,
                   fontSize: 13,
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 value,
                 textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: valueColor,
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   height: 1.5,
@@ -1171,9 +1220,9 @@ class _DetailRow extends StatelessWidget {
         ),
         if (showDivider) ...[
           const SizedBox(height: 12),
-          const Divider(
+          Divider(
             height: 1,
-            color: Colors.white10,
+            color: dividerColor,
           ),
           const SizedBox(height: 12),
         ],

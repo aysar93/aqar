@@ -260,5 +260,64 @@ void main() {
         expect(find.text('إضافة منطقة'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'G24 — showRepDialog with RepControllersScope safely disposes TextField controller after exit transition without _dependents.isEmpty crash',
+      (tester) async {
+        String capturedReason = '';
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: RepThemeScope(
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(
+                  body: Builder(
+                    builder: (ctx) => ElevatedButton(
+                      onPressed: () async {
+                        final ctrl = TextEditingController();
+                        final ok = await showRepDialog<bool>(
+                          context: ctx,
+                          controllers: [ctrl],
+                          builder: (dCtx) => Directionality(
+                            textDirection: TextDirection.rtl,
+                            child: AlertDialog(
+                              content: TextField(controller: ctrl),
+                              actions: [
+                                ElevatedButton(
+                                  onPressed: () {
+                                    capturedReason = ctrl.text.trim();
+                                    Navigator.pop(dCtx, true);
+                                  },
+                                  child: const Text('تأكيد الرفض'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                        if (ok == true && ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('تم الرفض بنجاح')),
+                          );
+                        }
+                      },
+                      child: const Text('رفض'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('رفض'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'سبب تجريبي');
+        await tester.tap(find.text('تأكيد الرفض'));
+        await tester.pumpAndSettle();
+        expect(capturedReason, 'سبب تجريبي');
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

@@ -1,0 +1,10 @@
+{
+  "name": "aqar-reels-staging-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/index.js",
+    "test": "node --test test/worker.test.mjs",
+    "deploy": "..\\reels-worker\\node_modules\\.bin\\wrangler.cmd deploy"
+  }
+}

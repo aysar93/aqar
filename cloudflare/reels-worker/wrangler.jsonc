@@ -10,6 +10,7 @@
     }
   ],
   "vars": {
+    "ENVIRONMENT": "production",
     "FIREBASE_PROJECT_ID": "aqar-9f3f9",
     "FIREBASE_WEB_API_KEY": "AIzaSyCrrMFoyg66WCDleskA4PUuia3g7AOZRQQ",
     "R2_PUBLIC_BASE_URL": "https://pub-c550d5a8e7784ce0add189f2914961ed.r2.dev"
