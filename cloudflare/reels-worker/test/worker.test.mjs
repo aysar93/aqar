@@ -190,7 +190,18 @@ function makeHarness(initialDocs = {}, tokenAccounts = {}) {
         if (write.currentDocument?.exists === false && exists) {
           return new Response(JSON.stringify({ error: { code: 409 } }), { status: 409 });
         }
-        let current = write.update?.fields ? { ...write.update.fields } : (exists ? { ...docs.get(docPath) } : {});
+        let current = exists ? { ...docs.get(docPath) } : {};
+        if (write.updateMask && Array.isArray(write.updateMask.fieldPaths) && write.updateMask.fieldPaths.length > 0) {
+          for (const fp of write.updateMask.fieldPaths) {
+            if (write.update?.fields && Object.prototype.hasOwnProperty.call(write.update.fields, fp)) {
+              current[fp] = write.update.fields[fp];
+            } else {
+              delete current[fp];
+            }
+          }
+        } else if (write.update?.fields) {
+          current = { ...write.update.fields };
+        }
         for (const t of write.updateTransforms || []) {
           if (t.increment?.integerValue != null) {
             const prev = Number(current[t.fieldPath]?.integerValue || 0);
@@ -203,6 +214,19 @@ function makeHarness(initialDocs = {}, tokenAccounts = {}) {
         bumpVer(docPath);
       }
       return new Response(JSON.stringify({ writeResults: writes.map(() => ({})) }), { status: 200 });
+    }
+    if (u === `${base}:runAggregationQuery`) {
+      const { structuredAggregationQuery } = JSON.parse(init.body || "{}");
+      const sq = structuredAggregationQuery.structuredQuery;
+      const col = sq.from[0].collectionId;
+      const filter = sq.where?.fieldFilter;
+      let cnt = 0;
+      for (const [docPath, fields] of docs.entries()) {
+        if (!docPath.startsWith(`${col}/`)) continue;
+        if (filter && readDotted(fields, filter.field.fieldPath)?.stringValue !== filter.value.stringValue) continue;
+        cnt++;
+      }
+      return new Response(JSON.stringify([{ result: { aggregateFields: { cnt: { integerValue: String(cnt) } } } }]), { status: 200 });
     }
     if (u === `${base}:runQuery`) {
       const { structuredQuery } = JSON.parse(init.body || "{}");
@@ -715,6 +739,344 @@ test("G24 — Fail-closed Property Scope security & atomic concurrent /event ded
     const dupCount = evBurst.filter((x) => x.duplicate === true).length;
     assert.equal(dupCount, 3);
     assert.equal(Number(h.docs.get("reels/reel_ev_001").views.integerValue), 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("G38 — /interaction executes atomically via Firestore transaction under concurrent toggles & prevents negative counters", async () => {
+  const user1Jwt = signFirebaseJwt({ sub: "user_int_1" });
+  const user2Jwt = signFirebaseJwt({ sub: "user_int_2" });
+  const h = makeHarness(
+    {
+      "users/user_int_1": { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } },
+      "users/user_int_2": { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } },
+      "reels/reel_int_001": { status: { stringValue: "published" }, likes: { integerValue: "0" }, saves: { integerValue: "0" } },
+    },
+    {
+      [user1Jwt]: { localId: "user_int_1", email: "u1@prod.test", disabled: false, providerUserInfo: [{ providerId: "password" }] },
+      [user2Jwt]: { localId: "user_int_2", email: "u2@prod.test", disabled: false, providerUserInfo: [{ providerId: "password" }] },
+    },
+  );
+  try {
+    // 1. Concurrent double-tap from user1 -> atomic tx aborts & retries cleanly: net likes == 0 (or matches doc presence)
+    const doubleTap = await Promise.all([
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user1Jwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_int_001", type: "like" }),
+      }), h.env).then((r) => r.json()),
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user1Jwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_int_001", type: "like" }),
+      }), h.env).then((r) => r.json()),
+    ]);
+    assert.deepEqual(doubleTap.map((x) => x.active).sort(), [false, true]);
+    assert.equal(h.docs.has("reel_likes/user_int_1_reel_int_001"), false);
+    assert.equal(Number(h.docs.get("reels/reel_int_001").likes.integerValue), 0);
+
+    // 2. Concurrent likes from user1 & user2 -> exactly +2 and never negative on zero-floor unlike
+    await Promise.all([
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user1Jwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_int_001", type: "like" }),
+      }), h.env),
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST",
+        headers: { authorization: `Bearer ${user2Jwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_int_001", type: "like" }),
+      }), h.env),
+    ]);
+    assert.equal(Number(h.docs.get("reels/reel_int_001").likes.integerValue), 2);
+    assert.equal(h.docs.has("reel_likes/user_int_1_reel_int_001"), true);
+    assert.equal(h.docs.has("reel_likes/user_int_2_reel_int_001"), true);
+
+    // 3. Even if legacy counter started at 0 while doc existed, unlike floors safely at 0
+    h.docs.set("reel_saves/user_int_1_reel_int_001", { reelId: { stringValue: "reel_int_001" }, userId: { stringValue: "user_int_1" } });
+    const zeroUnlike = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST",
+      headers: { authorization: `Bearer ${user1Jwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_int_001", type: "save" }),
+    }), h.env);
+    assert.equal(zeroUnlike.status, 200);
+    assert.equal((await zeroUnlike.json()).active, false);
+    assert.equal(Number(h.docs.get("reels/reel_int_001").saves.integerValue), 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("G39 — Production /interaction concurrency suite: 6-user parallel like/save, unlike/unsave, retry dedup & rollback", async () => {
+  const users = Array.from({ length: 6 }, (_, i) => `g39_u${i + 1}`);
+  const jwts = users.map((uid) => signFirebaseJwt({ sub: uid }));
+  const docsSeed = {
+    "reels/reel_g39_stress": { status: { stringValue: "published" }, likes: { integerValue: "0" }, saves: { integerValue: "0" } },
+  };
+  const authSeed = {};
+  users.forEach((uid, i) => {
+    docsSeed[`users/${uid}`] = { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } };
+    authSeed[jwts[i]] = { localId: uid, email: `${uid}@prod.test`, disabled: false, providerUserInfo: [{ providerId: "password" }] };
+  });
+
+  const h = makeHarness(docsSeed, authSeed);
+  const countDocs = (col) => [...h.docs.keys()].filter((k) => k.startsWith(`${col}/`) && k.endsWith("_reel_g39_stress")).length;
+
+  try {
+    // A. 6 concurrent likes from 6 distinct users -> tx contention retries cleanly, actual docs == counter == 6
+    const likeResponses = await Promise.all(
+      jwts.map((jwt) =>
+        worker.fetch(new Request("https://w/interaction", {
+          method: "POST",
+          headers: { authorization: `Bearer ${jwt}`, "content-type": "application/json" },
+          body: JSON.stringify({ reelId: "reel_g39_stress", type: "like" }),
+        }), h.env),
+      ),
+    );
+    assert.equal(likeResponses.every((r) => r.status === 200), true);
+    assert.equal(countDocs("reel_likes"), 6);
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").likes.integerValue), 6);
+
+    // B. 6 concurrent saves from 6 distinct users -> actual docs == counter == 6
+    const saveResponses = await Promise.all(
+      jwts.map((jwt) =>
+        worker.fetch(new Request("https://w/interaction", {
+          method: "POST",
+          headers: { authorization: `Bearer ${jwt}`, "content-type": "application/json" },
+          body: JSON.stringify({ reelId: "reel_g39_stress", type: "save" }),
+        }), h.env),
+      ),
+    );
+    assert.equal(saveResponses.every((r) => r.status === 200), true);
+    assert.equal(countDocs("reel_saves"), 6);
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").saves.integerValue), 6);
+
+    // C. Concurrent unlikes from all 6 users + concurrent same-user triple-save burst
+    const [unlikeRes, tripleSaveRes] = await Promise.all([
+      Promise.all(
+        jwts.map((jwt) =>
+          worker.fetch(new Request("https://w/interaction", {
+            method: "POST",
+            headers: { authorization: `Bearer ${jwt}`, "content-type": "application/json" },
+            body: JSON.stringify({ reelId: "reel_g39_stress", type: "like" }),
+          }), h.env),
+        ),
+      ),
+      Promise.all(
+        Array.from({ length: 3 }, () =>
+          worker.fetch(new Request("https://w/interaction", {
+            method: "POST",
+            headers: { authorization: `Bearer ${jwts[0]}`, "content-type": "application/json" },
+            body: JSON.stringify({ reelId: "reel_g39_stress", type: "save" }),
+          }), h.env).then(async (r) => ({ status: r.status, body: await r.json() })),
+        ),
+      ),
+    ]);
+    assert.equal(unlikeRes.every((r) => r.status === 200), true);
+    assert.equal(tripleSaveRes.every((r) => r.status === 200), true);
+    assert.equal(countDocs("reel_likes"), Number(h.docs.get("reels/reel_g39_stress").likes.integerValue));
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").likes.integerValue), 0);
+    assert.equal(countDocs("reel_saves"), Number(h.docs.get("reels/reel_g39_stress").saves.integerValue));
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").saves.integerValue), 5); // 6 saves toggled 3x for user0 => false
+
+    // D. Retryable transactional abort during commit & GET never double-increments; hard commit 500 rolls back cleanly
+    const baseFetch = globalThis.fetch;
+    let simulatedAborts = 0;
+    let rollbacksSeen = 0;
+    let forceCommit500 = false;
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.endsWith(":rollback")) rollbacksSeen++;
+      if (u.endsWith(":commit") && simulatedAborts < 2) {
+        simulatedAborts++;
+        return new Response(JSON.stringify({ error: { code: 409, status: "ABORTED" } }), { status: 409 });
+      }
+      if (u.endsWith(":commit") && forceCommit500) {
+        return new Response("internal_error", { status: 500 });
+      }
+      return baseFetch(url, init);
+    };
+    const retriedLike = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST",
+      headers: { authorization: `Bearer ${jwts[0]}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_g39_stress", type: "like" }),
+    }), h.env);
+    assert.equal(retriedLike.status, 200);
+    assert.equal(simulatedAborts, 2);
+    assert.equal(countDocs("reel_likes"), 1);
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").likes.integerValue), 1);
+
+    forceCommit500 = true;
+    const failedSave = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST",
+      headers: { authorization: `Bearer ${jwts[1]}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_g39_stress", type: "like" }),
+    }), h.env);
+    assert.equal(failedSave.status, 500);
+    assert.equal(rollbacksSeen >= 1, true);
+    assert.equal(countDocs("reel_likes"), 1);
+    assert.equal(Number(h.docs.get("reels/reel_g39_stress").likes.integerValue), 1);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("G40.1 — Negative, corrupt, drift, zero & concurrent counter integrity (Cases A-E + Fail-Closed)", async () => {
+  const existingJwt = signFirebaseJwt({ sub: "g401_existing" });
+  const newUserJwt = signFirebaseJwt({ sub: "g401_new" });
+  const thirdUserJwt = signFirebaseJwt({ sub: "g401_third" });
+  const h = makeHarness(
+    {
+      "users/g401_existing": { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } },
+      "users/g401_new": { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } },
+      "users/g401_third": { isAdmin: { booleanValue: false }, isBlocked: { booleanValue: false } },
+      // Case A: likes=-2, actual=1 (newUser likes -> must become 2)
+      "reels/reel_case_a_neg2": { status: { stringValue: "published" }, likes: { integerValue: "-2" }, saves: { integerValue: "0" } },
+      "reel_likes/g401_existing_reel_case_a_neg2": { reelId: { stringValue: "reel_case_a_neg2" }, userId: { stringValue: "g401_existing" } },
+      // Case B: likes=-2, actual=1 (existing unlike -> must become 0), plus saves=-2 actual=1
+      "reels/reel_case_b_neg2": { status: { stringValue: "published" }, likes: { integerValue: "-2" }, saves: { integerValue: "-2" } },
+      "reel_likes/g401_existing_reel_case_b_neg2": { reelId: { stringValue: "reel_case_b_neg2" }, userId: { stringValue: "g401_existing" } },
+      "reel_saves/g401_existing_reel_case_b_neg2": { reelId: { stringValue: "reel_case_b_neg2" }, userId: { stringValue: "g401_existing" } },
+      // Case C: Positive historical drift (4 vs 6 and 1 vs 2)
+      "reels/reel_case_c_4vs6": { status: { stringValue: "published" }, likes: { integerValue: "4" }, saves: { integerValue: "1" } },
+      ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [
+        `reel_likes/seed${i}_reel_case_c_4vs6`, { reelId: { stringValue: "reel_case_c_4vs6" }, userId: { stringValue: `seed${i}` } },
+      ])),
+      "reel_saves/seed0_reel_case_c_4vs6": { reelId: { stringValue: "reel_case_c_4vs6" }, userId: { stringValue: "seed0" } },
+      "reel_saves/g401_existing_reel_case_c_4vs6": { reelId: { stringValue: "reel_case_c_4vs6" }, userId: { stringValue: "g401_existing" } },
+      // Case D & corrupt types: zero, null, string, doubleValue fraction
+      "reels/reel_case_d_zero": { status: { stringValue: "published" }, likes: { integerValue: "0" }, saves: { nullValue: null } },
+      "reels/reel_corrupt_types": { status: { stringValue: "published" }, likes: { stringValue: "bad" }, saves: { doubleValue: 2.5 } },
+      "reel_saves/g401_existing_reel_corrupt_types": { reelId: { stringValue: "reel_corrupt_types" }, userId: { stringValue: "g401_existing" } },
+      // Case E: concurrent burst on -2 reel
+      "reels/reel_case_e_neg2": { status: { stringValue: "published" }, likes: { integerValue: "-2" }, saves: { integerValue: "-3" } },
+      "reel_likes/g401_existing_reel_case_e_neg2": { reelId: { stringValue: "reel_case_e_neg2" }, userId: { stringValue: "g401_existing" } },
+    },
+    {
+      [existingJwt]: { localId: "g401_existing", email: "ex@prod.test", disabled: false, providerUserInfo: [{ providerId: "password" }] },
+      [newUserJwt]: { localId: "g401_new", email: "nw@prod.test", disabled: false, providerUserInfo: [{ providerId: "password" }] },
+      [thirdUserJwt]: { localId: "g401_third", email: "th@prod.test", disabled: false, providerUserInfo: [{ providerId: "password" }] },
+    },
+  );
+  const countFor = (col, reelId) => [...h.docs.keys()].filter((k) => k.startsWith(`${col}/`) && k.endsWith(`_${reelId}`)).length;
+
+  try {
+    // Case A: Like when stored=-2 & actual=1 -> repaired to 2 and matches actual docs (2) & preserves other fields!
+    const resA = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_a_neg2", type: "like" }),
+    }), h.env);
+    assert.equal(resA.status, 200);
+    assert.equal((await resA.json()).active, true);
+    assert.equal(countFor("reel_likes", "reel_case_a_neg2"), 2);
+    assert.equal(Number(h.docs.get("reels/reel_case_a_neg2").likes.integerValue), 2);
+    assert.equal(h.docs.get("reels/reel_case_a_neg2").status.stringValue, "published");
+
+    // Case B: Unlike when likes=-2 & saves=-2 with actual=1 -> doc removed once, counters repaired to 0 (non-negative!)
+    const resBLike = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${existingJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_b_neg2", type: "like" }),
+    }), h.env);
+    const resBSave = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${existingJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_b_neg2", type: "save" }),
+    }), h.env);
+    assert.equal(resBLike.status, 200);
+    assert.equal(resBSave.status, 200);
+    assert.equal((await resBLike.json()).active, false);
+    assert.equal((await resBSave.json()).active, false);
+    assert.equal(countFor("reel_likes", "reel_case_b_neg2"), 0);
+    assert.equal(countFor("reel_saves", "reel_case_b_neg2"), 0);
+    assert.equal(Number(h.docs.get("reels/reel_case_b_neg2").likes.integerValue), 0);
+    assert.equal(Number(h.docs.get("reels/reel_case_b_neg2").saves.integerValue), 0);
+
+    // Case C: Historical positive drift (likes=4 vs 6, saves=1 vs 2) preserves offset without worsening or negative
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_c_4vs6", type: "like" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_c_4vs6").likes.integerValue), 5); // 7 docs, still -2 offset
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_c_4vs6", type: "like" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_c_4vs6").likes.integerValue), 4);
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${existingJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_c_4vs6", type: "save" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_c_4vs6").saves.integerValue), 0);
+
+    // Case D + corrupt string/null/doubleValue: zero -> 1 -> 0, null saves -> 1, bad string likes -> 1, double 2.5 saves unsave -> 0
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_d_zero", type: "like" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_d_zero").likes.integerValue), 1);
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_d_zero", type: "like" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_d_zero").likes.integerValue), 0);
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_case_d_zero", type: "save" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_case_d_zero").saves.integerValue), 1);
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_corrupt_types", type: "like" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_corrupt_types").likes.integerValue), 1);
+    await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${existingJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_corrupt_types", type: "save" }),
+    }), h.env);
+    assert.equal(Number(h.docs.get("reels/reel_corrupt_types").saves.integerValue), 0);
+
+    // Case E: Concurrent Like + Unlike + Save on -2/-3 reel simultaneously
+    const burstE = await Promise.all([
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST", headers: { authorization: `Bearer ${existingJwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_case_e_neg2", type: "like" }),
+      }), h.env),
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_case_e_neg2", type: "like" }),
+      }), h.env),
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST", headers: { authorization: `Bearer ${thirdUserJwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_case_e_neg2", type: "like" }),
+      }), h.env),
+      worker.fetch(new Request("https://w/interaction", {
+        method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+        body: JSON.stringify({ reelId: "reel_case_e_neg2", type: "save" }),
+      }), h.env),
+    ]);
+    assert.equal(burstE.every((r) => r.status === 200), true);
+    assert.equal(countFor("reel_likes", "reel_case_e_neg2"), 2); // existing removed, new & third added
+    assert.equal(Number(h.docs.get("reels/reel_case_e_neg2").likes.integerValue), 2);
+    assert.equal(countFor("reel_saves", "reel_case_e_neg2"), 1);
+    assert.equal(Number(h.docs.get("reels/reel_case_e_neg2").saves.integerValue), 1);
+
+    // Fail-closed guard when reconciliation query itself fails on negative counter
+    h.docs.set("reels/reel_fail_closed", { status: { stringValue: "published" }, likes: { integerValue: "-2" } });
+    const baseFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).endsWith(":runAggregationQuery")) {
+        return new Response("agg_error", { status: 500 });
+      }
+      return baseFetch(url, init);
+    };
+    const failClosedRes = await worker.fetch(new Request("https://w/interaction", {
+      method: "POST", headers: { authorization: `Bearer ${newUserJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ reelId: "reel_fail_closed", type: "like" }),
+    }), h.env);
+    assert.equal(failClosedRes.status, 409);
+    assert.equal((await failClosedRes.json()).error, "counter_reconciliation_required");
+    assert.equal(h.docs.has("reel_likes/g401_new_reel_fail_closed"), false);
+    assert.equal(h.docs.get("reels/reel_fail_closed").likes.integerValue, "-2");
   } finally {
     h.cleanup();
   }

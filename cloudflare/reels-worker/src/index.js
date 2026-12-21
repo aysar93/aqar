@@ -867,32 +867,60 @@ async function toggleInteraction(request, env, cors) {
 
   const token = await googleAccessToken(env);
   await getActiveUserProfile(uid, env, token);
-  const reelExists = await firestoreExists(`reels/${reelId}`, env, token);
-  if (!reelExists) throw httpError(404, "reel_not_found");
 
   const collection = type === "like" ? "reel_likes" : "reel_saves";
   const field = type === "like" ? "likes" : "saves";
   const docId = `${uid}_${reelId}`;
   const path = `${collection}/${docId}`;
-  const active = await firestoreExists(path, env, token);
+  const docFullName = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`;
+  const reelFullName = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/reels/${reelId}`;
 
-  if (active) {
-    await firestoreDelete(path, env, token);
-    await incrementReel(reelId, field, -1, env, token);
-  } else {
-    await firestoreSet(
-      path,
-      {
-        reelId: stringValue(reelId),
-        userId: stringValue(uid),
-        createdAt: timestampValue(new Date()),
+  const result = await runFirestoreTx(env, token, async (txId) => {
+    const [reelDoc, interactionDoc] = await Promise.all([
+      firestoreGet(`reels/${reelId}`, env, token, txId),
+      firestoreGet(path, env, token, txId),
+    ]);
+    if (!reelDoc) throw httpError(404, "reel_not_found");
+    const active = Boolean(interactionDoc);
+    const parsedCounter = parseNonNegativeCounter(reelDoc.fields?.[field]);
+    const baseCount = parsedCounter.valid
+      ? parsedCounter.value
+      : await firestoreCountByFieldInTx(collection, "reelId", reelId, env, token, txId);
+    const nextCount = active ? Math.max(0, baseCount - 1) : baseCount + 1;
+    const now = new Date();
+    const writes = [];
+    if (active) {
+      writes.push({
+        delete: docFullName,
+        currentDocument: { exists: true },
+      });
+    } else {
+      writes.push({
+        update: {
+          name: docFullName,
+          fields: {
+            reelId: stringValue(reelId),
+            userId: stringValue(uid),
+            createdAt: timestampValue(now),
+          },
+        },
+        currentDocument: { exists: false },
+      });
+    }
+    writes.push({
+      update: {
+        name: reelFullName,
+        fields: {
+          [field]: integerValue(nextCount),
+          updatedAt: timestampValue(now),
+        },
       },
-      env,
-      token,
-    );
-    await incrementReel(reelId, field, 1, env, token);
-  }
-  return json({ ok: true, active: !active }, 200, cors);
+      updateMask: { fieldPaths: [field, "updatedAt"] },
+      currentDocument: { exists: true },
+    });
+    return { result: { ok: true, active: !active }, writes };
+  });
+  return json(result, 200, cors);
 }
 
 async function reportReel(request, env, cors) {
@@ -1088,9 +1116,15 @@ async function findReelsReferencingUrl(targetUrl, env, token) {
   return [...deduped.values()];
 }
 
+async function txBackoff(attempt) {
+  const ms = Math.min(200, 12 * (attempt + 1)) + Math.floor(Math.random() * 20);
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function runFirestoreTx(env, token, handler) {
   const base = firestoreBase(env);
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const maxAttempts = 10;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const beginRes = await fetch(`${base}:beginTransaction`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -1101,17 +1135,37 @@ async function runFirestoreTx(env, token, handler) {
 
     try {
       const { writes, result } = await handler(transaction);
+      if (!writes || writes.length === 0) {
+        await fetch(`${base}:rollback`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ transaction }),
+        }).catch(() => {});
+        return result;
+      }
       const commitRes = await fetch(`${base}:commit`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ transaction, writes: writes || [] }),
+        body: JSON.stringify({ transaction, writes }),
       });
       if (commitRes.status === 409) {
+        if (attempt + 1 < maxAttempts) await txBackoff(attempt);
         continue;
       }
       if (!commitRes.ok) {
         const body = await commitRes.text().catch(() => "");
-        if (commitRes.status === 400 && body.includes("ABORTED")) continue;
+        if (
+          commitRes.status === 400 &&
+          (body.includes("ABORTED") || body.includes("FAILED_PRECONDITION"))
+        ) {
+          if (attempt + 1 < maxAttempts) await txBackoff(attempt);
+          continue;
+        }
+        await fetch(`${base}:rollback`, {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ transaction }),
+        }).catch(() => {});
         throw new Error("firestore_tx_commit_failed");
       }
       return result;
@@ -1121,6 +1175,10 @@ async function runFirestoreTx(env, token, handler) {
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ transaction }),
       }).catch(() => {});
+      if (err?.retryableTx) {
+        if (attempt + 1 < maxAttempts) await txBackoff(attempt);
+        continue;
+      }
       throw err;
     }
   }
@@ -1339,7 +1397,17 @@ async function firestoreGet(path, env, token, transactionId = null) {
     headers: { authorization: `Bearer ${token}` },
   });
   if (r.status === 404) return null;
-  if (!r.ok) throw new Error("firestore_get_failed");
+  if (!r.ok) {
+    if (transactionId) {
+      const body = r.status === 400 ? await r.text().catch(() => "") : "";
+      if (r.status === 409 || (r.status === 400 && body.includes("ABORTED"))) {
+        const err = httpError(409, "transaction_contention");
+        err.retryableTx = true;
+        throw err;
+      }
+    }
+    throw new Error("firestore_get_failed");
+  }
   return r.json();
 }
 async function firestoreExists(path, env, token) {
@@ -1375,6 +1443,56 @@ async function firestoreQuery(collection, field, value, env, token) {
   if (!r.ok) throw new Error("firestore_query_failed");
   const rows = await r.json();
   return rows.map((row) => row.document).filter(Boolean);
+}
+function parseNonNegativeCounter(fieldValue) {
+  if (!fieldValue || typeof fieldValue !== "object") return { valid: false, value: 0 };
+  if (fieldValue.integerValue == null) return { valid: false, value: 0 };
+  const raw = String(fieldValue.integerValue).trim();
+  if (!/^-?\d+$/.test(raw)) return { valid: false, value: 0 };
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return { valid: false, value: 0 };
+  return { valid: true, value: parsed };
+}
+async function firestoreCountByFieldInTx(collection, field, value, env, token, transactionId) {
+  const r = await fetch(`${firestoreBase(env)}:runAggregationQuery`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      transaction: transactionId,
+      structuredAggregationQuery: {
+        structuredQuery: {
+          from: [{ collectionId: collection }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: field },
+              op: "EQUAL",
+              value: stringValue(value),
+            },
+          },
+        },
+        aggregations: [{ alias: "cnt", count: {} }],
+      },
+    }),
+  });
+  if (!r.ok) {
+    const body = (r.status === 400 || r.status === 409) ? await r.text().catch(() => "") : "";
+    if (r.status === 409 || (r.status === 400 && body.includes("ABORTED"))) {
+      const err = httpError(409, "transaction_contention");
+      err.retryableTx = true;
+      throw err;
+    }
+    throw httpError(409, "counter_reconciliation_required");
+  }
+  const rows = await r.json().catch(() => null);
+  const rawCnt = rows?.[0]?.result?.aggregateFields?.cnt?.integerValue;
+  if (rawCnt == null || !/^\d+$/.test(String(rawCnt).trim())) {
+    throw httpError(409, "counter_reconciliation_required");
+  }
+  const parsed = Number(rawCnt);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw httpError(409, "counter_reconciliation_required");
+  }
+  return parsed;
 }
 async function firestoreQueryLimited(collection, limit, env, token) {
   const structuredQuery = {
