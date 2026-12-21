@@ -84,13 +84,21 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
   String _duration(int seconds) =>
       seconds < 60 ? '$seconds ث' : '${seconds ~/ 60} د ${seconds % 60} ث';
 
-  Widget _onlineCard() => StreamBuilder<int>(
+  Widget _onlineCard(BuildContext context) {
+        final cs = Theme.of(context).colorScheme;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        return StreamBuilder<int>(
         stream: _onlineStream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return Material(
-              color: AppTheme.cardColor,
-              borderRadius: BorderRadius.circular(16),
+              color: cs.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: isDark ? Colors.white12 : AppTheme.lightBorderColor,
+                ),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -100,8 +108,8 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                     const Icon(Icons.wifi_off_rounded,
                         color: AppTheme.primaryColor, size: 22),
                     const SizedBox(height: 10),
-                    const Text('تعذر تحميل الاتصال',
-                        style: TextStyle(color: Colors.white, fontSize: 13)),
+                    Text('تعذر تحميل الاتصال',
+                        style: TextStyle(color: cs.onSurface, fontSize: 13)),
                     TextButton(
                       onPressed: () =>
                           setState(() => _onlineStream = _onlineCounts()),
@@ -122,12 +130,18 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
           );
         },
       );
+      }
 
   @override
-  Widget build(BuildContext context) => Directionality(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final cardBorder = isDark ? Colors.white12 : AppTheme.lightBorderColor;
+    return Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          backgroundColor: AppTheme.backgroundColor,
+          backgroundColor: theme.scaffoldBackgroundColor,
           appBar: AppBar(
             title: const Text('إحصائيات النشاط'),
             actions: [
@@ -144,8 +158,9 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
-                const Text('متابعة استخدام التطبيق',
-                    style: TextStyle(color: Colors.white54, fontSize: 13)),
+                Text('متابعة استخدام التطبيق',
+                    style:
+                        TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                 const SizedBox(height: 16),
                 PeriodSelector(
                   value: _period,
@@ -173,7 +188,8 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                                   physics: const NeverScrollableScrollPhysics(),
                                   mainAxisSpacing: 12,
                                   crossAxisSpacing: 12,
-                                  mainAxisExtent: 158,
+                                  mainAxisExtent:
+                                      constraints.maxWidth < 340 ? 174 : 158,
                                   children: [
                                     AnalyticsStatCard(
                                       title: 'الجلسات',
@@ -201,7 +217,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                                       icon: Icons.timer_outlined,
                                       subtitle: 'الجلسات المكتملة فقط',
                                     ),
-                                    _onlineCard(),
+                                    _onlineCard(context),
                                   ],
                                 )),
                         if (snapshot.hasError) ...[
@@ -220,14 +236,15 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
-                                color: AppTheme.cardColor,
-                                borderRadius: BorderRadius.circular(16)),
+                                color: cs.surface,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: cardBorder)),
                             child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text('حركة الجلسات',
+                                  Text('حركة الجلسات',
                                       style: TextStyle(
-                                          color: Colors.white,
+                                          color: cs.onSurface,
                                           fontWeight: FontWeight.w700)),
                                   const SizedBox(height: 12),
                                   VisitsBars(points: snapshot.data!.$2),
@@ -236,21 +253,24 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                         ],
                         const SizedBox(height: 16),
                         Material(
-                          color: AppTheme.cardColor,
-                          borderRadius: BorderRadius.circular(16),
+                          color: cs.surface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(color: cardBorder),
+                          ),
                           child: ListTile(
                             onTap: _openActiveUsers,
                             contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 16, vertical: 6),
                             leading: const Icon(Icons.history_rounded,
                                 color: AppTheme.primaryColor),
-                            title: const Text('نشطون آخر 24 ساعة',
+                            title: Text('نشطون آخر 24 ساعة',
                                 style: TextStyle(
-                                    color: Colors.white,
+                                    color: cs.onSurface,
                                     fontWeight: FontWeight.w700)),
-                            subtitle: const Text('عرض قائمة المستخدمين',
+                            subtitle: Text('عرض قائمة المستخدمين',
                                 style: TextStyle(
-                                    color: Colors.white54, fontSize: 12)),
+                                    color: cs.onSurfaceVariant, fontSize: 12)),
                             trailing: const Icon(Icons.chevron_left_rounded,
                                 color: AppTheme.primaryColor),
                           ),
@@ -264,4 +284,5 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
           ),
         ),
       );
+  }
 }

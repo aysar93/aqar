@@ -177,7 +177,9 @@ service cloud.firestore {
 
     // UGC writes require an active account. Admin authority remains server-controlled.
     function activeUser() {
-      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) == false;
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) == false;
     }
     function cleanText(d, key) {
       return !(key in d) || (d[key] is string && d[key].size() <= 10000 &&
@@ -265,11 +267,24 @@ service cloud.firestore {
           isAdmin()
         ));
 
+      function validPropertyMedia(propertyId, d, oldData) {
+        let videoOk = !('videoUrl' in d) || d.videoUrl == null || d.videoUrl == '' ||
+          (oldData != null && d.videoUrl == oldData.get('videoUrl', null)) ||
+          (d.videoUrl is string && d.videoUrl.size() <= 1000 &&
+            d.videoUrl.matches('^https://pub-(c5af6f3edd504d9397eeb6921056b9f8|c550d5a8e7784ce0add189f2914961ed)\\.r2\\.dev/properties/' + propertyId + '/' + request.auth.uid + '/[A-Za-z0-9._-]+\\.(mp4|mov|m4v)$'));
+        let thumbOk = !('videoThumbnailUrl' in d) || d.videoThumbnailUrl == null || d.videoThumbnailUrl == '' ||
+          (oldData != null && d.videoThumbnailUrl == oldData.get('videoThumbnailUrl', null)) ||
+          (d.videoThumbnailUrl is string && d.videoThumbnailUrl.size() <= 1000 &&
+            d.videoThumbnailUrl.matches('^https://.+'));
+        return videoOk && thumbOk;
+      }
+
       // أي مستخدم مسجل يستطيع إضافة عقار
       allow create: if activeUser() && request.resource.data.userId == request.auth.uid &&
         request.resource.data.publisherUid == request.auth.uid && allowedPropertyStatus(request.resource.data) && cleanContent(request.resource.data) &&
         (isAdmin() || (request.resource.data.get('isFeatured', false) == false &&
-          !request.resource.data.keys().hasAny(['featuredSubscriptionId'])));
+          !request.resource.data.keys().hasAny(['featuredSubscriptionId']) &&
+          validPropertyMedia(propertyId, request.resource.data, null)));
 
       // صاحب العقار أو الأدمن.
       // صاحب المكتب يستطيع تمييز/إلغاء تمييز عقار مكتبه فقط.
@@ -279,11 +294,13 @@ service cloud.firestore {
             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isFeatured', 'featuredSubscriptionId', 'officeId']) &&
             request.resource.data.userId == resource.data.userId &&
             request.resource.data.publisherUid == resource.data.publisherUid && cleanContent(request.resource.data) &&
+            validPropertyMedia(propertyId, request.resource.data, resource.data) &&
             (allowedPropertyStatus(request.resource.data) ||
               (request.resource.data.status == resource.data.status && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availabilityStatus', 'updatedAt'])))) ||
           isAdmin() ||
           validOfficeFeature(propertyId) ||
           (
+            activeUser() &&
             request.resource.data.diff(resource.data)
                 .affectedKeys()
                 .hasOnly(['views']) &&
@@ -294,11 +311,7 @@ service cloud.firestore {
           )
         );
 
-allow delete: if isSignedIn() &&
-  (
-    resource.data.userId == request.auth.uid ||
-    isAdmin()
-  );
+allow delete: if isAdmin() || (activeUser() && resource.data.userId == request.auth.uid);
 
       // ==============================================
       // التعليقات
@@ -366,11 +379,8 @@ allow delete: if isSignedIn() &&
         );
 
       // صاحب الطلب أو الأدمن يستطيع حذف الطلب.
-      allow delete: if isSignedIn() &&
-        (
-          resource.data.userId == request.auth.uid ||
-          isAdmin()
-        );
+      allow delete: if isAdmin() ||
+        (activeUser() && resource.data.userId == request.auth.uid);
     }
     
     
@@ -405,11 +415,8 @@ match /officeRequests/{requestId} {
     );
 
   // صاحب الطلب أو الأدمن يستطيع الحذف
-  allow delete: if isSignedIn() &&
-    (
-      resource.data.ownerId == request.auth.uid ||
-      isAdmin()
-    );
+  allow delete: if isAdmin() ||
+    (activeUser() && resource.data.ownerId == request.auth.uid);
 }
 
     // ==================================================
@@ -520,11 +527,8 @@ match /offices/{officeId} {
     );
 
   // الحفاظ على السلوك الحالي: المالك أو الإدارة يستطيعان الحذف.
-  allow delete: if isSignedIn() &&
-    (
-      resource.data.ownerId == request.auth.uid ||
-      isAdmin()
-    );
+  allow delete: if isAdmin() ||
+    (activeUser() && resource.data.ownerId == request.auth.uid);
 }
 // العلاقات التشغيلية للمكاتب: المالك يقرأ بيانات مكتبه، لكن الإدارة فقط
 // تعدل الاشتراك والإحصاءات. المراجعات والمتابعات محمية على مستوى صاحب السجل.
@@ -1153,7 +1157,7 @@ match /settings/{document} {
   allow update: if
     (
       document == "properties" &&
-      isSignedIn() &&
+      activeUser() &&
       request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly(["lastNumber"]) &&
@@ -1171,7 +1175,7 @@ match /settings/{document} {
     // ==================================================
     (
       document == "property_requests" &&
-      isSignedIn() &&
+      activeUser() &&
       request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly(["lastNumber"]) &&
@@ -1201,36 +1205,33 @@ match /settings/{document} {
 // ريلز العقارات
 // ==================================================
 match /reels/{reelId} {
-  // الجمهور يرى المنشور الفعّال فقط، والأدمن يرى جميع الحالات.
+  // الجمهور يرى الحالات المنشورة والمجدولة فقط (ويُفلتر وقت النشر والانتهاء في العميل)، والأدمن يرى جميع الحالات.
   allow read: if isAdmin() ||
-    (
-      (resource.data.status == "published" || resource.data.status == "scheduled") &&
-      (!("publishAt" in resource.data) || resource.data.publishAt == null || resource.data.publishAt <= request.time) &&
-      (!("expiresAt" in resource.data) || resource.data.expiresAt == null || resource.data.expiresAt > request.time)
-    );
+    resource.data.status == "published" ||
+    resource.data.status == "scheduled";
   allow create, update, delete: if isAdmin();
 }
 
 match /reel_likes/{interactionId} {
   allow read: if isSignedIn() && (interactionId.matches(request.auth.uid + "_.*") || isAdmin());
-  allow create: if isSignedIn() &&
+  allow create: if activeUser() &&
     request.resource.data.userId == request.auth.uid &&
     interactionId == request.auth.uid + "_" + request.resource.data.reelId;
-  allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+  allow delete: if isAdmin() || (activeUser() && resource.data.userId == request.auth.uid);
   allow update: if false;
 }
 
 match /reel_saves/{interactionId} {
   allow read: if isSignedIn() && (interactionId.matches(request.auth.uid + "_.*") || isAdmin());
-  allow create: if isSignedIn() &&
+  allow create: if activeUser() &&
     request.resource.data.userId == request.auth.uid &&
     interactionId == request.auth.uid + "_" + request.resource.data.reelId;
-  allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+  allow delete: if isAdmin() || (activeUser() && resource.data.userId == request.auth.uid);
   allow update: if false;
 }
 
 match /reel_reports/{reportId} {
-  allow create: if isSignedIn() &&
+  allow create: if activeUser() &&
     request.resource.data.userId == request.auth.uid &&
     reportId == request.auth.uid + "_" + request.resource.data.reelId &&
     request.resource.data.status == "open";
@@ -1239,6 +1240,14 @@ match /reel_reports/{reportId} {
 
 // تُكتب من Cloud Functions فقط.
 match /reel_event_dedup/{eventId} {
+  allow read, write: if false;
+}
+
+match /pending_video_uploads/{uploadId} {
+  allow read, write: if false;
+}
+
+match /property_video_upload_limits/{entry} {
   allow read, write: if false;
 }
 // ==================================================
@@ -1547,6 +1556,106 @@ match /representative_audit_logs/{logId} {
 match /representative_disputes/{disputeId} {
   allow read: if activeUser() && (isAdmin() || (resource != null && (resource.data.filedByUid == request.auth.uid || resource.data.currentRepresentativeId == request.auth.uid || resource.data.ownerUid == request.auth.uid)));
   allow write: if false;
+}
+
+// ==================================================
+// الحملات الترويجية التفاعلية (Promo Story Campaigns)
+// ==================================================
+match /promo_campaigns/{campaignId} {
+  // Schedule & counter increments run authoritatively via Cloud Function `recordCampaignAnalytics`.
+  allow read: if isAdmin() || resource.data.status == 'published';
+  allow create, update, delete: if isAdmin();
+}
+
+match /promo_campaign_event_dedup/{id} {
+  allow read, write: if false;
+}
+
+match /promo_campaign_audit_logs/{id} {
+  allow read: if isAdmin();
+  allow write: if false;
+}
+
+match /account_deletion_audit/{id} {
+  allow read: if isAdmin();
+  allow write: if false;
+}
+
+// ==================================================
+// طلبات الانضمام كمندوب (Representative Join Applications)
+// ==================================================
+match /representative_applications/{applicantUid} {
+  function notAlreadyRepresentative() {
+    return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+      || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isRepresentative', false) != true;
+  }
+
+  function validApplicantRepApplication(d) {
+    return d.keys().hasAll(['uid', 'fullName', 'phone', 'city', 'status']) &&
+      d.keys().hasOnly([
+        'uid',
+        'fullName',
+        'phone',
+        'city',
+        'experienceNotes',
+        'status',
+        'sourceCampaignId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      !d.keys().hasAny([
+        'reviewedAt',
+        'rejectionReason',
+        'reviewedByUid',
+        'reviewedByName'
+      ]) &&
+      d.uid == request.auth.uid &&
+      d.status == 'pending' &&
+      d.fullName is string && d.fullName.size() > 0 && d.fullName.size() <= 120 &&
+      d.phone is string && d.phone.size() > 0 && d.phone.size() <= 30 &&
+      d.city is string && d.city.size() > 0 && d.city.size() <= 60 &&
+      (!('experienceNotes' in d) || (d.experienceNotes is string && d.experienceNotes.size() <= 2000)) &&
+      cleanText(d, 'fullName') &&
+      cleanText(d, 'city') &&
+      cleanText(d, 'experienceNotes') &&
+      (!('sourceCampaignId' in d) || (d.sourceCampaignId is string && d.sourceCampaignId.size() <= 128)) &&
+      (!('createdAt' in d) || d.createdAt is timestamp) &&
+      (!('updatedAt' in d) || d.updatedAt is timestamp);
+  }
+
+  function validAdminRepApplicationReview() {
+    let d = request.resource.data;
+    return isAdmin() &&
+      resource != null &&
+      resource.data.status == 'pending' &&
+      exists(/databases/$(database)/documents/representatives/$(applicantUid)) &&
+      d.diff(resource.data).affectedKeys().hasOnly([
+        'status',
+        'reviewedAt',
+        'updatedAt'
+      ]) &&
+      d.status == 'approved' &&
+      (!('reviewedAt' in d) || d.reviewedAt is timestamp) &&
+      (!('updatedAt' in d) || d.updatedAt is timestamp);
+  }
+
+  allow get: if isAdmin() || (activeUser() && request.auth.uid == applicantUid);
+  allow list: if isAdmin();
+
+  allow create: if activeUser() &&
+    request.auth.uid == applicantUid &&
+    notAlreadyRepresentative() &&
+    validApplicantRepApplication(request.resource.data);
+
+  allow update: if validAdminRepApplicationReview() || (
+    activeUser() &&
+    request.auth.uid == applicantUid &&
+    notAlreadyRepresentative() &&
+    resource.data.status == 'rejected' &&
+    validApplicantRepApplication(request.resource.data)
+  );
+
+  allow delete: if isAdmin();
 }
   }
 }

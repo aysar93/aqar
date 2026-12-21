@@ -31,6 +31,7 @@ class ReelModel {
   final int saves;
   final int shares;
   final int propertyClicks;
+  final int officeClicks;
   final int externalClicks;
   final int reports;
   final Map<String, dynamic> propertySnapshot;
@@ -63,6 +64,7 @@ class ReelModel {
     required this.saves,
     required this.shares,
     required this.propertyClicks,
+    this.officeClicks = 0,
     required this.externalClicks,
     required this.reports,
     required this.propertySnapshot,
@@ -115,6 +117,7 @@ class ReelModel {
       saves: number('saves'),
       shares: number('shares'),
       propertyClicks: number('propertyClicks'),
+      officeClicks: number('officeClicks'),
       externalClicks: number('externalClicks'),
       reports: number('reports'),
       propertySnapshot:
@@ -130,6 +133,13 @@ class ReelModel {
     final imageUrl = data['imageUrl']?.toString() ?? '';
     final title = data['title']?.toString() ?? 'إعلان ممول';
     final subtitle = data['subtitle']?.toString() ?? '';
+    final isActive = data['isActive'] != false;
+
+    DateTime? parseBannerDate(dynamic raw) {
+      if (raw is Timestamp) return raw.toDate();
+      if (raw is DateTime) return raw;
+      return null;
+    }
 
     // Support both 'external' (admin dashboard) and legacy 'url'
     final isProperty = type == 'property';
@@ -148,6 +158,12 @@ class ReelModel {
       }
     }
 
+    final ownerMeta = <String, dynamic>{};
+    for (final key in const ['ownerId', 'publisherUid', 'userId', 'advertiserId']) {
+      final v = data[key]?.toString().trim() ?? '';
+      if (v.isNotEmpty) ownerMeta[key] = v;
+    }
+
     final ctaLabel = isProperty
         ? 'عرض العقار'
         : (isOffice
@@ -161,7 +177,7 @@ class ReelModel {
       videoUrl: imageUrl,
       thumbnailUrl: imageUrl,
       qualityUrls: {'auto': imageUrl},
-      status: ReelStatus.published,
+      status: isActive ? ReelStatus.published : ReelStatus.hidden,
       targetType: isProperty
           ? ReelTargetType.property
           : (isOffice ? ReelTargetType.office : ReelTargetType.general),
@@ -174,8 +190,8 @@ class ReelModel {
       isPinned: false,
       isFeatured: false,
       isSponsored: true,
-      publishAt: null,
-      expiresAt: null,
+      publishAt: parseBannerDate(data['publishAt'] ?? data['startAt']),
+      expiresAt: parseBannerDate(data['expiresAt'] ?? data['endAt']),
       sortOrder: (data['order'] as num?)?.toInt() ?? 0,
       views: 0,
       completions: 0,
@@ -183,10 +199,11 @@ class ReelModel {
       saves: 0,
       shares: 0,
       propertyClicks: 0,
+      officeClicks: 0,
       externalClicks: 0,
       reports: 0,
-      propertySnapshot: const {},
-      officeSnapshot: const {},
+      propertySnapshot: isProperty ? ownerMeta : const {},
+      officeSnapshot: isOffice ? ownerMeta : (isProperty ? const {} : ownerMeta),
     );
   }
 }

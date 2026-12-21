@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:aqar/models/property_model.dart';
 import 'package:aqar/models/add_property_data.dart';
 import 'package:aqar/screens/edit_property/models/edit_property_data.dart';
+import 'package:aqar/screens/edit_property/services/edit_property_service.dart';
 import 'package:aqar/reels/models/reel_model.dart';
 
 void main() {
@@ -60,9 +61,26 @@ void main() {
 
       // Verify update with video removed
       editData.removeVideo = true;
+      editData.videoUrl = null;
       final updateWithRemoval = editData.toUpdateMap(finalImages: []);
       expect(updateWithRemoval['videoUrl'], isNull);
       expect(updateWithRemoval['videoThumbnailUrl'], isNull);
+      expect(
+        editData.initialVideoUrl,
+        'https://example.com/videos/apt.mp4',
+        reason: 'initialVideoUrl must remain available so R2 cleanup deletes replaced/removed video',
+      );
+      expect(editData.hasExistingVideo, isFalse);
+    });
+
+    test('EditPropertyData treats empty string videoUrl as no existing video', () {
+      final editData = EditPropertyData.fromMap(
+        docId: 'edit-prop-empty',
+        map: {'title': 'أرض سكنية', 'videoUrl': '   ', 'videoThumbnailUrl': ''},
+      );
+      expect(editData.videoUrl, isNull);
+      expect(editData.initialVideoUrl, isNull);
+      expect(editData.hasExistingVideo, isFalse);
     });
   });
 
@@ -321,6 +339,38 @@ void main() {
 
       expect(realEstateCollection, isNot(equals(bookingBannersCollection)));
       expect(realEstateCollection, isNot(equals(bookingVenuesCollection)));
+    });
+  });
+
+  group('G19 Concurrency & Lifecycle Guards', () {
+    test('EditPropertyService.prepareUpdatePayload omits videoUrl when video was not changed or removed', () {
+      final data = EditPropertyData.fromMap(
+        docId: 'prop-concurrent',
+        map: {
+          'title': 'عنوان قديم',
+          'adType': 'للبيع',
+          'propertyType': 'بيت',
+          'city': 'الرمادي',
+          'areaName': 'الأندلس',
+          'area': 200,
+          'price': 100000000,
+          'description': 'وصف',
+          'ownerPhone': '07801112233',
+          'images': ['https://example.com/1.jpg'],
+          'videoUrl': 'https://example.com/v1.mp4',
+        },
+      );
+
+      final unchangedMap =
+          EditPropertyService.prepareUpdatePayload(data, data.existingImages);
+      expect(unchangedMap.containsKey('videoUrl'), isFalse);
+      expect(unchangedMap.containsKey('videoThumbnailUrl'), isFalse);
+
+      data.removeVideo = true;
+      final removedMap =
+          EditPropertyService.prepareUpdatePayload(data, data.existingImages);
+      expect(removedMap.containsKey('videoUrl'), isTrue);
+      expect(removedMap['videoUrl'], isNull);
     });
   });
 }

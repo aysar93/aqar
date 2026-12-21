@@ -27,19 +27,59 @@ class ReelsScreen extends StatefulWidget {
 
 class _ReelsScreenState extends State<ReelsScreen> {
   late final ReelFeedController _feed;
+  late final PageController _pageController;
+  ReelSettingsModel _settings = ReelSettingsModel.defaults;
+  StreamSubscription<ReelSettingsModel>? _settingsSub;
   int _index = 0;
+  String? _checkedInitialId;
   String _category = 'الكل';
+  final Set<String> _prefetchedThumbUrls = <String>{};
+
+  /// Prefetches upcoming reel cover thumbnails only (`<= 2` items).
+  /// Extra VideoPlayerControllers are intentionally NOT pre-allocated here to
+  /// avoid exceeding Android MediaCodec hardware decoder limits.
+  void _prefetchThumbnails(List<ReelModel> reels, int activeIndex) {
+    final limit = _settings.preloadCount.clamp(1, 2);
+    for (var offset = 1; offset <= limit; offset++) {
+      final idx = activeIndex + offset;
+      if (idx >= reels.length) break;
+      final url = reels[idx].thumbnailUrl.trim();
+      if (!url.startsWith('https://') || _prefetchedThumbUrls.contains(url)) {
+        continue;
+      }
+      if (_prefetchedThumbUrls.length > 30) {
+        _prefetchedThumbUrls.clear();
+      }
+      _prefetchedThumbUrls.add(url);
+      precacheImage(CachedNetworkImageProvider(url), context);
+    }
+  }
   @override
   void initState() {
     super.initState();
+    _pageController = PageController();
     _feed = ReelService.instance.createFeed();
     if (widget.initialReelId != null) {
       _feed.includeInitial(widget.initialReelId!);
     }
+    _settingsSub = ReelService.instance.watchSettings().listen(
+      (s) {
+        if (mounted) setState(() => _settings = s);
+      },
+      onError: (_) {},
+    );
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final s = await ReelService.instance.getSettings();
+    if (mounted) setState(() => _settings = s);
   }
 
   @override
   void dispose() {
+    _settingsSub?.cancel();
+    _pageController.dispose();
     _feed.dispose();
     super.dispose();
   }
@@ -79,22 +119,33 @@ class _ReelsScreenState extends State<ReelsScreen> {
                 ? all
                 : all.where((r) => r.category == _category).toList();
             if (reels.isEmpty) return _message('لا توجد ريلز منشورة الآن');
+            final activeIndex = _index >= reels.length ? reels.length - 1 : _index;
+            final initialItem = reels[activeIndex];
+            if (_checkedInitialId != initialItem.id) {
+              _checkedInitialId = initialItem.id;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _feed.checkCurrent(initialItem);
+              });
+            }
             return ColoredBox(
               color: Colors.black,
               child: Stack(
                 children: [
                   PageView.builder(
+                    controller: _pageController,
                     scrollDirection: Axis.vertical,
                     itemCount: reels.length,
                     onPageChanged: (value) {
                       setState(() => _index = value);
                       _feed.checkCurrent(reels[value]);
+                      _prefetchThumbnails(reels, value);
                       if (value >= reels.length - 3) _feed.loadMore();
                     },
                     itemBuilder: (_, index) => ReelPlayerCard(
                         key: ValueKey(reels[index].id),
                         reel: reels[index],
-                        active: index == _index),
+                        active: index == activeIndex,
+                        settings: _settings),
                   ),
                   SafeArea(
                     child: Padding(
@@ -126,12 +177,13 @@ class _ReelsScreenState extends State<ReelsScreen> {
                                 'الكل',
                                 ...{for (final r in _feed.reels) r.category}
                               ];
+                              final topInset = MediaQuery.paddingOf(context).top;
                               final value = await showMenu<String>(
                                   context: context,
                                   color: isDark ? AppTheme.cardColor : Colors.white,
                                   initialValue: _category,
                                   position:
-                                      const RelativeRect.fromLTRB(12, 90, 12, 0),
+                                      RelativeRect.fromLTRB(12, topInset + 56, 12, 0),
                                   items: categories
                                       .map((v) =>
                                           PopupMenuItem(value: v, child: Text(v)))
@@ -140,7 +192,11 @@ class _ReelsScreenState extends State<ReelsScreen> {
                                 setState(() {
                                   _category = value;
                                   _index = 0;
+                                  _checkedInitialId = null;
                                 });
+                                if (_pageController.hasClients) {
+                                  _pageController.jumpToPage(0);
+                                }
                               }
                             },
                           ),
@@ -160,26 +216,50 @@ class _ReelsScreenState extends State<ReelsScreen> {
   Widget _message(String text) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text(text,
-          style: TextStyle(
-              color: isDark ? Colors.white70 : const Color(0xFF475569))),
-      if (_feed.pages.hasMore && _feed.error == null)
-        TextButton(
-            onPressed: _feed.loadMore, child: const Text('عرض المزيد')),
-    ]));
+        child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(text,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: isDark ? Colors.white70 : const Color(0xFF475569))),
+        if (_feed.error != null) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () {
+              setState(() {
+                _feed.error = null;
+                _feed.loaded = false;
+              });
+              _feed.pages.refresh();
+            },
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('إعادة المحاولة'),
+          ),
+        ] else if (_feed.pages.hasMore)
+          TextButton(
+              onPressed: _feed.loadMore, child: const Text('عرض المزيد')),
+      ]),
+    ));
   }
 }
 
 class ReelPlayerCard extends StatefulWidget {
   final ReelModel reel;
   final bool active;
-  const ReelPlayerCard({super.key, required this.reel, required this.active});
+  final ReelSettingsModel settings;
+  const ReelPlayerCard({
+    super.key,
+    required this.reel,
+    required this.active,
+    this.settings = ReelSettingsModel.defaults,
+  });
   @override
   State<ReelPlayerCard> createState() => _ReelPlayerCardState();
 }
 
-class _ReelPlayerCardState extends State<ReelPlayerCard> {
+class _ReelPlayerCardState extends State<ReelPlayerCard>
+    with WidgetsBindingObserver {
   late Stream<bool> _liked, _saved;
   StreamSubscription<User?>? _auth;
   String? _actor;
@@ -192,14 +272,17 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
   VideoPlayerController? _controller;
   int _prepareGen = 0;
   bool _navigating = false;
+  bool _interactionBusy = false;
   bool _muted = false;
   bool _ended = false;
+  bool _hasError = false;
   bool _trackedView = false;
   String _quality = 'auto';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _interactions();
     _auth = FirebaseAuth.instance.authStateChanges().listen((user) {
       if (mounted && user?.uid != _actor) setState(_interactions);
@@ -209,16 +292,30 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _controller?.pause();
+      if (mounted) setState(() {});
+    }
+  }
+
   bool get _isImageMedia {
     final url = widget.reel.videoUrl.toLowerCase();
     return url.endsWith('.jpg') ||
         url.endsWith('.jpeg') ||
         url.endsWith('.png') ||
-        url.endsWith('.webp') ||
-        (!url.contains('.mp4') && !url.contains('.mov') && widget.reel.isSponsored);
+        url.endsWith('.webp');
   }
 
   Future<void> _prepare() async {
+    if (mounted && _hasError) {
+      setState(() => _hasError = false);
+    } else {
+      _hasError = false;
+    }
     if (_isImageMedia) {
       if (!_trackedView && widget.active) {
         _trackedView = true;
@@ -230,7 +327,7 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
     final gen = ++_prepareGen;
     final prefs = await SharedPreferences.getInstance();
     if (!mounted || !widget.active || gen != _prepareGen) return;
-    _muted = prefs.getBool('reels_muted') ?? false;
+    _muted = prefs.getBool('reels_muted') ?? widget.settings.defaultMuted;
     _quality = prefs.getString('reels_quality') ?? 'auto';
     final url = widget.reel.qualityUrls[_quality] ?? widget.reel.videoUrl;
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
@@ -249,12 +346,17 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       _controller?.removeListener(_listen);
       _controller?.dispose();
       _controller = controller;
+      _hasError = false;
       controller.addListener(_listen);
-      if (widget.active && !_navigating) await controller.play();
+      if (widget.active && !_navigating && widget.settings.autoplay) {
+        await controller.play();
+      }
       if (mounted && gen == _prepareGen) setState(() {});
     } catch (_) {
       await controller.dispose();
-      if (mounted && gen == _prepareGen) setState(() {});
+      if (mounted && gen == _prepareGen) {
+        setState(() => _hasError = true);
+      }
     }
   }
 
@@ -297,12 +399,20 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       }
       return;
     }
+    final urlChanged = widget.reel.videoUrl != oldWidget.reel.videoUrl ||
+        widget.reel.qualityUrls[_quality] !=
+            oldWidget.reel.qualityUrls[_quality];
     if (widget.active && !oldWidget.active) {
-      if (_controller == null) {
+      if (_controller == null || urlChanged) {
+        _disposeController();
         _prepare();
       } else {
         _controller?.play();
       }
+    } else if (widget.active && urlChanged) {
+      _disposeController();
+      _ended = false;
+      _prepare();
     } else if (!widget.active && oldWidget.active) {
       _disposeController();
       if (mounted) setState(() {});
@@ -311,6 +421,7 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _auth?.cancel();
     _disposeController();
     super.dispose();
@@ -318,8 +429,13 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
 
   Future<bool> _requireLogin() async {
     if (FirebaseAuth.instance.currentUser != null) return true;
+    final wasPlaying = _controller?.value.isPlaying == true;
+    _controller?.pause();
     await Navigator.push(
         context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+    if (mounted && widget.active && wasPlaying) {
+      _controller?.play();
+    }
     return FirebaseAuth.instance.currentUser != null;
   }
 
@@ -334,6 +450,8 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
   Future<void> _selectQuality() async {
     final qualities =
         <String>{'auto', ...widget.reel.qualityUrls.keys}.toList();
+    final wasPlaying = _controller?.value.isPlaying == true;
+    _controller?.pause();
     final selected = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => Directionality(
@@ -354,7 +472,10 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
         ),
       ),
     );
-    if (selected == null || selected == _quality) return;
+    if (selected == null || selected == _quality) {
+      if (mounted && widget.active && wasPlaying) _controller?.play();
+      return;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('reels_quality', selected);
     _disposeController();
@@ -400,6 +521,7 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
         uri.host.isEmpty) {
       return;
     }
+    _controller?.pause();
     ReelService.instance.track(widget.reel.id, 'externalClick');
     try {
       if (await canLaunchUrl(uri)) {
@@ -439,6 +561,7 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
       '',
       'عقارات الأنبار',
     ];
+    _controller?.pause();
     ReelService.instance.track(widget.reel.id, 'share');
     Share.share(details.join('\n'),
         subject: widget.reel.title, sharePositionOrigin: shareOrigin(context));
@@ -447,6 +570,17 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
   Future<void> _report() async {
     if (!await _requireLogin() || !mounted) return;
     String reason = 'محتوى غير مناسب';
+    bool alsoBlock = false;
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    final targetOwnerUid = UserBlocks.instance.targetOwnerUid({
+      'propertyId': widget.reel.propertyId,
+      'officeId': widget.reel.officeId,
+      'propertySnapshot': widget.reel.propertySnapshot,
+      'officeSnapshot': widget.reel.officeSnapshot,
+    });
+    final canBlockOwner = targetOwnerUid != null &&
+        targetOwnerUid.isNotEmpty &&
+        targetOwnerUid != currentUid;
     final details = TextEditingController();
     final sent = await showDialog<bool>(
         context: context,
@@ -456,6 +590,7 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                 title: const Text('الإبلاغ عن الريل'),
                 content: Column(mainAxisSize: MainAxisSize.min, children: [
                   DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: reason,
                       decoration:
                           const InputDecoration(labelText: 'سبب البلاغ'),
@@ -484,6 +619,18 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                           hintText: 'وضّح المشكلة حتى يستطيع المشرف مراجعتها'),
                     ),
                   ],
+                  if (canBlockOwner)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: alsoBlock,
+                      onChanged: (v) =>
+                          setDialogState(() => alsoBlock = v ?? false),
+                      title: const Text('حظر صاحب الإعلان أيضًا'),
+                      subtitle: const Text(
+                        'سيتم إخفاء إعلاناته وريلاته عنك فوراً',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
                 ]),
                 actions: [
                   TextButton(
@@ -499,9 +646,60 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
               );
             }));
     if (sent == true) {
-      await ReelService.instance.report(widget.reel, reason, details.text);
+      try {
+        await ReelService.instance.report(widget.reel, reason, details.text);
+        if (alsoBlock && canBlockOwner) {
+          await UserBlocks.instance.block(
+            targetOwnerUid,
+            officeId: widget.reel.officeId ?? '',
+            targetPath: 'reels/${widget.reel.id}',
+            reason: reason,
+            details: details.text.trim(),
+          );
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: const Color(0xFF16A34A),
+              content: Text(
+                alsoBlock && canBlockOwner
+                    ? 'تم حظر المعلن وإرسال البلاغ للمراجعة.'
+                    : 'تم إرسال البلاغ بنجاح للمراجعة.',
+              ),
+            ),
+          );
+        }
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: Color(0xFFDC2626),
+              content: Text('تعذر إرسال البلاغ. حاول مجدداً.'),
+            ),
+          );
+        }
+      }
     }
     details.dispose();
+  }
+
+  Future<void> _runInteraction(Future<void> Function() op) async {
+    if (_interactionBusy) return;
+    _interactionBusy = true;
+    try {
+      await op();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFFDC2626),
+            content: Text('تعذر تنفيذ التفاعل. تحقق من الحساب والاتصال.'),
+          ),
+        );
+      }
+    } finally {
+      _interactionBusy = false;
+    }
   }
 
   @override
@@ -533,13 +731,63 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
               ),
             ),
           )
-        else if (controller?.value.isInitialized == true)
+        else if (controller?.value.isInitialized == true) ...[
           FittedBox(
               fit: BoxFit.cover,
               child: SizedBox(
                   width: controller!.value.size.width,
                   height: controller.value.size.height,
-                  child: VideoPlayer(controller)))
+                  child: VideoPlayer(controller))),
+          if (!controller.value.isPlaying && !_ended)
+            Center(
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.75)),
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 38,
+                ),
+              ),
+            ),
+        ]
+        else if (_hasError)
+          ColoredBox(
+            color: Colors.black,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.error_outline_rounded,
+                        color: AppTheme.primaryColor, size: 42),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'تعذر تشغيل الفيديو حالياً',
+                      style: TextStyle(color: Colors.white70, fontSize: 14),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: _prepare,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.primaryColor,
+                        side: const BorderSide(color: AppTheme.primaryColor),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('إعادة المحاولة'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
         else
           const ColoredBox(
               color: Colors.black,
@@ -582,7 +830,8 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                 builder: (_, s) => _action(
                     Icons.favorite_rounded, widget.reel.likes, () async {
                   if (await _requireLogin()) {
-                    await ReelService.instance.toggleLike(widget.reel.id);
+                    await _runInteraction(
+                        () => ReelService.instance.toggleLike(widget.reel.id));
                   }
                 }, active: s.data == true),
               ),
@@ -592,12 +841,14 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                 builder: (_, s) => _action(
                     Icons.bookmark_rounded, widget.reel.saves, () async {
                   if (await _requireLogin()) {
-                    await ReelService.instance.toggleSave(widget.reel.id);
+                    await _runInteraction(
+                        () => ReelService.instance.toggleSave(widget.reel.id));
                   }
                 }, active: s.data == true),
               ),
               _action(Icons.share_rounded, widget.reel.shares, _share),
-              _action(Icons.flag_outlined, 0, _report),
+              if (widget.settings.reportsEnabled)
+                _action(Icons.flag_outlined, 0, _report),
             ])),
         Positioned(
             right: 16,
@@ -729,7 +980,8 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                       boxShadow: const [
                         BoxShadow(color: Colors.black54, blurRadius: 26)
                       ]),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  child: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Container(
                         width: 42,
                         height: 4,
@@ -792,5 +1044,5 @@ class _ReelPlayerCardState extends State<ReelPlayerCard> {
                         },
                         icon: const Icon(Icons.replay_rounded),
                         label: const Text('إعادة المشاهدة')),
-                  ])))));
+                  ]))))));
 }

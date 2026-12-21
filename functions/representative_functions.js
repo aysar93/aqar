@@ -196,6 +196,7 @@ exports.promoteUserToRepresentative = onCall(async r => {
     : assignedAreas.filter(a => a !== primaryArea);
   const workScope = optText(r.data?.workScope, 300);
   const initialStatus = r.data?.status === 'pending_activation' ? 'pending_activation' : 'active';
+  const fromJoinRequest = r.data?.fromJoinRequest === true;
 
   await db.runTransaction(async tx => {
     const adminUser = await loadActor(r, tx);
@@ -205,6 +206,16 @@ exports.promoteUserToRepresentative = onCall(async r => {
     const userSnap = await tx.get(userRef);
     const targetUser = userSnap.data();
     if (!targetUser || targetUser.isBlocked === true) fail('المستخدم غير موجود أو محظور');
+
+    const appRef = db.doc(`representative_applications/${targetUid}`);
+    const appSnap = fromJoinRequest ? await tx.get(appRef) : null;
+    if (fromJoinRequest) {
+      if (!appSnap.exists) fail('طلب الانضمام غير موجود');
+      const appStatus = String(appSnap.data()?.status || '');
+      if (appStatus !== 'pending') {
+        fail('تم البت في طلب الانضمام مسبقاً ولا يمكن الموافقة عليه الآن');
+      }
+    }
 
     const repRef = db.doc(`representatives/${targetUid}`);
     const repSnap = await tx.get(repRef);
@@ -307,9 +318,113 @@ exports.promoteUserToRepresentative = onCall(async r => {
       type: 'representative_promoted',
       extra: { representativeCode: finalCode },
     });
+
+    if (fromJoinRequest && appSnap?.exists) {
+      tx.update(appRef, {
+        status: 'approved',
+        reviewedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
   });
 
   return { ok: true, uid: targetUid, representativeCode: finalCode };
+});
+
+exports.rejectRepresentativeApplication = onCall(async r => {
+  const applicantUid = reqId(r.data?.userId, 'معرف المتقدم مطلوب');
+  const reason = optText(r.data?.reason, 500);
+  let result = null;
+
+  await db.runTransaction(async tx => {
+    const adminUser = await loadActor(r, tx);
+    if (!isAdminUser(adminUser)) {
+      deny('صلاحية الإدارة مطلوبة لرفض طلب الانضمام');
+    }
+
+    const appRef = db.doc(`representative_applications/${applicantUid}`);
+    const repRef = db.doc(`representatives/${applicantUid}`);
+    const userRef = db.doc(`users/${applicantUid}`);
+    const [appSnap, repSnap, userSnap] = await Promise.all([
+      tx.get(appRef),
+      tx.get(repRef),
+      tx.get(userRef),
+    ]);
+
+    if (!appSnap.exists) {
+      fail('طلب الانضمام غير موجود');
+    }
+
+    const appData = appSnap.data() || {};
+    const prevStatus = String(appData.status || 'pending');
+    const targetUser = userSnap.exists ? userSnap.data() : null;
+    const existingRep = repSnap.exists ? repSnap.data() : null;
+
+    if (prevStatus === 'rejected') {
+      fail('تم رفض هذا الطلب مسبقاً');
+    }
+    if (
+      prevStatus === 'approved' ||
+      existingRep?.status === 'active' ||
+      targetUser?.isRepresentative === true
+    ) {
+      fail('تمت الموافقة على هذا المتقدم كمندوب بالفعل ولا يمكن رفض الطلب');
+    }
+    if (prevStatus !== 'pending') {
+      fail('لا يمكن رفض طلب الانضمام في هذه الحالة');
+    }
+
+    const reviewerName = actorDisplayName(adminUser);
+    tx.update(appRef, {
+      status: 'rejected',
+      rejectionReason: reason,
+      reviewedAt: FieldValue.serverTimestamp(),
+      reviewedByUid: adminUser.uid,
+      reviewedByName: reviewerName,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    writeAudit(tx, {
+      actorUid: adminUser.uid,
+      actorName: reviewerName,
+      actorRole: 'admin',
+      category: 'application',
+      action: 'rep_application_rejected',
+      entityType: 'representative_application',
+      entityId: applicantUid,
+      oldValue: { status: prevStatus },
+      newValue: {
+        status: 'rejected',
+        rejectionReason: reason,
+        reviewedByUid: adminUser.uid,
+      },
+      reason: reason || 'رفض طلب الانضمام كمندوب',
+    });
+
+    enqueueNotification(tx, {
+      userId: applicantUid,
+      title: 'تحديث بخصوص طلب الانضمام كمندوب',
+      message: reason
+        ? `نعتذر، تم رفض طلب انضمامك كمندوب. السبب: ${reason}`
+        : 'نعتذر، تم رفض طلب انضمامك كمندوب حالياً. يمكنك مراجعة بياناتك وإعادة التقديم لاحقاً.',
+      type: 'representative_application_rejected',
+      extra: {
+        applicationId: applicantUid,
+        rejectionReason: reason,
+      },
+    });
+
+    result = {
+      ok: true,
+      userId: applicantUid,
+      previousStatus: prevStatus,
+      status: 'rejected',
+      rejectionReason: reason,
+      reviewedByUid: adminUser.uid,
+    };
+  });
+
+  return result;
 });
 
 exports.updateRepresentative = onCall(async r => {
@@ -632,7 +747,8 @@ exports.updateRepresentativeSettings = onCall(async r => {
       : nowMs;
 
     const prevVersion = Number.isInteger(prev.rateVersion) && prev.rateVersion > 0 ? prev.rateVersion : 1;
-    finalVersion = tariffChanged ? prevVersion + 1 : prevVersion;
+    const pendingVer = Number.isInteger(prev.pendingTariff?.rateVersion) ? prev.pendingTariff.rateVersion : 0;
+    finalVersion = tariffChanged ? Math.max(prevVersion, pendingVer) + 1 : prevVersion;
 
     if (tariffChanged) {
       const tariffSnapshot = {
@@ -1107,6 +1223,9 @@ exports.resolveReferralCode = onCall(async r => {
 
   const rep = repDoc.data();
   if (rep.status !== 'active') return { valid: false, inactive: true };
+  if (r.auth?.uid && r.auth.uid === rep.uid) {
+    return { valid: false, selfReferral: true };
+  }
 
   if (r.data?.trackClick === true) {
     await repDoc.ref.update({
@@ -1148,6 +1267,7 @@ exports.recordReferralAttribution = onCall(async r => {
   }
 
   // Verify the owner actually owns the referenced application/venue
+  let actPhoneRaw = '';
   if (activityType === 'office') {
     const reqSnap = await db.doc(`officeRequests/${applicationId}`).get();
     if (!reqSnap.exists) fail('طلب المكتب العقاري غير موجود');
@@ -1155,16 +1275,20 @@ exports.recordReferralAttribution = onCall(async r => {
     if (reqData.ownerId !== owner.uid && reqData.userId !== owner.uid) {
       deny('لا يمكنك ربط إحالة لطلب لا يخص حسابك');
     }
+    actPhoneRaw = reqData.phone || reqData.ownerPhone || '';
   } else {
     const venueSnap = await db.doc(`booking_venues/${activityId}`).get();
     if (!venueSnap.exists) fail('النشاط غير موجود');
-    if (venueSnap.data().ownerId !== owner.uid) {
+    const venueData = venueSnap.data();
+    if (venueData.ownerId !== owner.uid) {
       deny('لا يمكنك ربط إحالة لنشاط لا تملكه');
     }
+    actPhoneRaw = venueData.phone || venueData.ownerPhone || '';
   }
 
   // Optional match to an existing lead of this rep
-  const ownerPhoneNorm = policy.normalizeIraqiPhone(owner.phone || owner.phoneNumber || '');
+  const ownerPhoneNorm = policy.normalizeIraqiPhone(owner.phone || owner.phoneNumber || '')
+    || policy.normalizeIraqiPhone(actPhoneRaw);
   let matchedLeadId = null;
   if (ownerPhoneNorm) {
     const leadsSnap = await db.collection('representative_leads')
@@ -1315,13 +1439,16 @@ exports.adminVerifyAttribution = onCall(async r => {
 
     const isPublished = activityType === 'office'
       ? (activityDocSnap.exists && actData.status === 'active')
-      : (activityDocSnap.exists && actData.active === true && actData.verificationStatus === 'verified');
+      : (activityDocSnap.exists && actData.active === true && actData.verificationStatus === 'verified' && actData.deleted !== true);
 
     // Firestore requires all transaction reads BEFORE any writes
     const commRef = db.doc(`representative_commissions/${entityKey}`);
-    const commSnap = decision === 'dispute' ? await tx.get(commRef) : null;
+    const commSnap = await tx.get(commRef);
 
     if (decision === 'reject' || decision === 'needs_info' || decision === 'dispute') {
+      if (decision === 'reject' && commSnap.exists && commSnap.data().status === 'Paid') {
+        fail('لا يمكن رفض إسناد عمولة تم صرفها مسبقاً');
+      }
       const nextStatus = decision === 'reject'
         ? 'rejected'
         : (decision === 'needs_info' ? 'needs_info' : 'disputed');
@@ -1342,14 +1469,26 @@ exports.adminVerifyAttribution = onCall(async r => {
         updatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
 
-      if (decision === 'dispute' && commSnap && commSnap.exists && ['Eligible', 'UnderReview'].includes(commSnap.data().status)) {
+      if (decision === 'dispute' && commSnap.exists && ['Eligible', 'UnderReview'].includes(commSnap.data().status)) {
         tx.update(commRef, {
           disputeHeld: true,
           status: 'UnderReview',
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
+      if (decision === 'reject' && commSnap.exists && !['Rejected', 'Paid'].includes(commSnap.data().status)) {
+        tx.update(commRef, {
+          status: 'Rejected',
+          disputeHeld: false,
+          rejectedBy: adminUser.uid,
+          rejectedReason: reason,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
     } else {
+      if (decision === 'reassign' && commSnap.exists && commSnap.data().status === 'Paid') {
+        fail('لا يمكن إعادة إسناد عمولة تم صرفها مسبقاً');
+      }
       const nextStatus = decision === 'reassign' ? 'reassigned' : 'admin_verified';
       tx.set(attrRef, {
         attributionId: attrRef.id,
@@ -1388,6 +1527,16 @@ exports.adminVerifyAttribution = onCall(async r => {
         createdAt: prevAttr?.createdAt || FieldValue.serverTimestamp(),
       }, { merge: true });
 
+      if (commSnap.exists && decision === 'reassign') {
+        tx.update(commRef, {
+          representativeId: newRepId,
+          status: commSnap.data().status === 'Approved' ? 'Approved' : 'Eligible',
+          disputeHeld: false,
+          verifiedBy: adminUser.uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
       if (leadId || prevAttr?.leadId) {
         const targetLeadId = leadId || prevAttr.leadId;
         tx.set(db.doc(`representative_leads/${targetLeadId}`), {
@@ -1398,7 +1547,7 @@ exports.adminVerifyAttribution = onCall(async r => {
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
       }
-      shouldTryCommission = isPublished;
+      shouldTryCommission = isPublished && !commSnap.exists;
     }
 
     writeAudit(tx, {
@@ -1456,13 +1605,37 @@ exports.openRepresentativeDispute = onCall(async r => {
     const actorUser = await loadActor(r, tx);
     const attrRef = db.doc(`representative_attributions/${entityKey}`);
     const commRef = db.doc(`representative_commissions/${entityKey}`);
-    const [attrSnap, commSnap] = await Promise.all([tx.get(attrRef), tx.get(commRef)]);
+    const repRef = db.doc(`representatives/${actorUser.uid}`);
+    const actReads = activityType === 'office'
+      ? [tx.get(db.doc(`offices/${activityId}`)), tx.get(db.doc(`officeRequests/${activityId}`))]
+      : [tx.get(db.doc(`booking_venues/${activityId}`))];
+    const [attrSnap, commSnap, repSnap, ...actSnaps] = await Promise.all([
+      tx.get(attrRef),
+      tx.get(commRef),
+      tx.get(repRef),
+      ...actReads,
+    ]);
     const attr = attrSnap.exists ? attrSnap.data() : null;
     const comm = commSnap.exists ? commSnap.data() : null;
 
-    const actorRole = isAdminUser(actorUser)
+    const isAdmin = isAdminUser(actorUser);
+    const isActiveRep = actorUser.isRepresentative === true &&
+      repSnap.exists &&
+      repSnap.data().status === 'active';
+    const isAttributedRep = attr?.representativeId === actorUser.uid;
+    const isOwner = actSnaps.some(s => {
+      if (!s.exists) return false;
+      const ad = s.data() || {};
+      return ad.ownerId === actorUser.uid || ad.userId === actorUser.uid;
+    }) || (attr?.ownerUid === actorUser.uid);
+
+    if (!isAdmin && !isActiveRep && !isAttributedRep && !isOwner) {
+      deny('غير مصرح لك بفتح نزاع على هذا النشاط');
+    }
+
+    const actorRole = isAdmin
       ? 'admin'
-      : (actorUser.isRepresentative === true ? 'representative' : 'owner');
+      : ((isActiveRep || isAttributedRep) && !isOwner ? 'representative' : 'owner');
 
     tx.create(disputeRef, {
       disputeId: disputeRef.id,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../reels/models/reel_settings_model.dart';
 import 'models/edit_property_data.dart';
 import 'services/edit_property_service.dart';
 
@@ -249,6 +250,25 @@ class _EditPropertyScreenState extends State<EditPropertyScreen> {
         context,
         true,
       );
+    } on ReelUploadException catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        saving = false;
+      });
+
+      _showMessage(e.messageAr, isError: true);
+    } on StateError catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        saving = false;
+      });
+
+      final msg = e.message == 'concurrent_video_modified'
+          ? 'تم تعديل فيديو هذا العقار من جهاز آخر. أعد فتح الشاشة للحصول على آخر نسخة.'
+          : 'حدث خطأ أثناء حفظ التعديلات';
+      _showMessage(msg, isError: true);
     } catch (e) {
       if (!mounted) return;
 
@@ -258,6 +278,7 @@ class _EditPropertyScreenState extends State<EditPropertyScreen> {
 
       _showMessage(
         'حدث خطأ أثناء حفظ التعديلات',
+        isError: true,
       );
     }
   }
@@ -266,13 +287,15 @@ class _EditPropertyScreenState extends State<EditPropertyScreen> {
   // الرسائل
   // =========================
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        backgroundColor: isError ? const Color(0xFFDC2626) : null,
+        duration: Duration(seconds: isError ? 5 : 3),
         content: Text(
           message,
           textAlign: TextAlign.right,

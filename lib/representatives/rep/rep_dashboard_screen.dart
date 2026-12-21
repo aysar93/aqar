@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2145,6 +2146,33 @@ class _RepresentativeDashboardScreenState
                       ),
                     ),
                     const SizedBox(height: 10),
+                    if (rep.assignedAreas.isNotEmpty) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: rep.assignedAreas.contains(areaId)
+                            ? areaId
+                            : rep.assignedAreas.first,
+                        dropdownColor: p.surface,
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          color: p.textPrimary,
+                        ),
+                        decoration: p.inputDecoration(label: 'المنطقة'),
+                        items: rep.assignedAreas
+                            .map(
+                              (a) => DropdownMenuItem(
+                                value: a,
+                                child: Text(a),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null && v.isNotEmpty) {
+                            setS(() => areaId = v);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     TextFormField(
                       controller: addressCtrl,
                       style: TextStyle(
@@ -2152,6 +2180,8 @@ class _RepresentativeDashboardScreenState
                         color: p.textPrimary,
                       ),
                       decoration: p.inputDecoration(label: 'العنوان / المنطقة'),
+                      validator: (v) =>
+                          (v == null || v.trim().isEmpty) ? 'العنوان مطلوب' : null,
                     ),
                     const SizedBox(height: 10),
                     TextFormField(
@@ -2206,6 +2236,30 @@ class _RepresentativeDashboardScreenState
                                     );
                                   }
                                 } catch (e) {
+                                  final isNonRetryable = e is FirebaseFunctionsException &&
+                                      const [
+                                        'invalid-argument',
+                                        'already-exists',
+                                        'failed-precondition',
+                                        'permission-denied',
+                                        'resource-exhausted',
+                                        'unauthenticated',
+                                      ].contains(e.code);
+                                  if (isNonRetryable) {
+                                    setS(() => saving = false);
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          backgroundColor: const Color(0xFFDC2626),
+                                          content: Text(
+                                            e.message ?? 'تعذر حفظ العميل المحتمل',
+                                            style: const TextStyle(fontFamily: 'Cairo'),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    return;
+                                  }
                                   await RepresentativeService.saveOfflineDraft(
                                     kind: 'lead',
                                     payload: payload,

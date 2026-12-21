@@ -360,3 +360,165 @@ test('4. Disputes Freeze Approval, Resolve Without Duplicate Commission, & Finan
   assert.equal((await db.doc(`users/${uids.rep2}`).get()).data().isRepresentative, false);
   assert.equal((await db.doc(`representative_commissions/${commId}`).get()).data().status, 'Paid');
 });
+
+test('5. G21 Security & Consistency: Stranger Dispute Blocked, Self-Referral Rejected, Post-Publish Verify Reassign/Reject Syncs Commission', async () => {
+  const venueId = U('chalet_g21');
+  await db.doc(`booking_venues/${venueId}`).set({
+    ownerId: uids.owner1,
+    name: 'شاليه النخيل',
+    category: 'chalet',
+    verificationStatus: 'verified',
+    active: true,
+  });
+  const strangerUid = U('stranger_1');
+  await db.doc(`users/${strangerUid}`).set({ name: 'غريب', isAdmin: false, isBlocked: false, isRepresentative: false });
+
+  // Stranger cannot open dispute on someone else's venue
+  await assert.rejects(
+    call('openRepresentativeDispute', strangerUid, {
+      activityType: 'chalet',
+      activityId: venueId,
+      reason: 'محاولة تجميد عمولة بدون صفة',
+    }),
+    e => e.code === 'permission-denied',
+  );
+
+  // Representative cannot resolve their own referral code
+  const selfResolve = await call('resolveReferralCode', uids.rep1, { referralCode: rep1Code });
+  assert.equal(selfResolve.valid, false);
+  assert.equal(selfResolve.selfReferral, true);
+
+  // Method B attribution after publication -> commission created -> reject syncs commission to Rejected
+  await call('adminVerifyAttribution', uids.admin, {
+    activityType: 'chalet',
+    activityId: venueId,
+    decision: 'approve',
+    representativeId: uids.rep1,
+    reason: 'إسناد مبدئي للمندوب الأول',
+  });
+  const commPath = `representative_commissions/venue_${venueId}`;
+  assert.equal((await db.doc(commPath).get()).data().representativeId, uids.rep1);
+
+  await call('adminVerifyAttribution', uids.admin, {
+    activityType: 'chalet',
+    activityId: venueId,
+    decision: 'reject',
+    reason: 'ثبوت عدم أهلية الإسناد',
+  });
+  assert.equal((await db.doc(commPath).get()).data().status, 'Rejected');
+
+  // Consecutive scheduled future tariffs increment version monotonically without collision
+  const future1 = Date.now() + 3600 * 1000;
+  const future2 = Date.now() + 7200 * 1000;
+  const s1 = await call('updateRepresentativeSettings', uids.admin, {
+    commissionRates: { hall: 13000 },
+    effectiveFromMs: future1,
+    reason: 'جدولة أولى',
+  });
+  const s2 = await call('updateRepresentativeSettings', uids.admin, {
+    commissionRates: { hall: 14000 },
+    effectiveFromMs: future2,
+    reason: 'جدولة ثانية',
+  });
+  assert.notEqual(s1.rateVersion, s2.rateVersion);
+});
+
+test('5. G23-B: Join application server-side rejection, audit log, notification, duplicate guard & concurrent approve/reject race', async () => {
+  const applicant1 = U('applicant_rej');
+  const applicant2 = U('applicant_race');
+  await db.doc(`users/${applicant1}`).set({ name: 'متقدم مرفوض', isAdmin: false, isBlocked: false, isRepresentative: false });
+  await db.doc(`users/${applicant2}`).set({ name: 'متقدم متزامن', isAdmin: false, isBlocked: false, isRepresentative: false });
+
+  await db.doc(`representative_applications/${applicant1}`).set({
+    uid: applicant1,
+    fullName: 'متقدم مرفوض',
+    phone: '07801110001',
+    city: 'الرمادي',
+    status: 'pending',
+  });
+  await db.doc(`representative_applications/${applicant2}`).set({
+    uid: applicant2,
+    fullName: 'متقدم متزامن',
+    phone: '07801110002',
+    city: 'الفلوجة',
+    status: 'pending',
+  });
+
+  // Non-admin cannot reject
+  await assert.rejects(
+    call('rejectRepresentativeApplication', uids.regular, { userId: applicant1, reason: 'اختبار غير مصرح' }),
+    e => e.code === 'permission-denied',
+  );
+
+  // Admin rejects applicant1 -> status updated, audit log created, notification queued
+  const rejRes = await call('rejectRepresentativeApplication', uids.admin, {
+    userId: applicant1,
+    reason: 'خبرة غير مكتملة حالياً',
+  });
+  assert.equal(rejRes.ok, true);
+  assert.equal(rejRes.previousStatus, 'pending');
+  assert.equal(rejRes.status, 'rejected');
+  assert.equal(rejRes.reviewedByUid, uids.admin);
+
+  const app1Snap = (await db.doc(`representative_applications/${applicant1}`).get()).data();
+  assert.equal(app1Snap.status, 'rejected');
+  assert.equal(app1Snap.rejectionReason, 'خبرة غير مكتملة حالياً');
+  assert.equal(app1Snap.reviewedByUid, uids.admin);
+
+  const auditSnap = await db
+    .collection('representative_audit_logs')
+    .where('entityId', '==', applicant1)
+    .where('action', '==', 'rep_application_rejected')
+    .get();
+  assert.equal(auditSnap.size, 1);
+  assert.equal(auditSnap.docs[0].data().actorUid, uids.admin);
+  assert.equal(auditSnap.docs[0].data().oldValue.status, 'pending');
+  assert.equal(auditSnap.docs[0].data().newValue.status, 'rejected');
+
+  const notifSnap = await db
+    .collection('notifications')
+    .where('userId', '==', applicant1)
+    .where('type', '==', 'representative_application_rejected')
+    .get();
+  assert.equal(notifSnap.size, 1);
+  assert.match(notifSnap.docs[0].data().message, /خبرة غير مكتملة حالياً/);
+
+  // Duplicate reject blocked without creating second audit or notification
+  await assert.rejects(
+    call('rejectRepresentativeApplication', uids.admin, { userId: applicant1, reason: 'تكرار' }),
+    e => e.code === 'failed-precondition',
+  );
+  const auditAfter = await db
+    .collection('representative_audit_logs')
+    .where('entityId', '==', applicant1)
+    .where('action', '==', 'rep_application_rejected')
+    .get();
+  assert.equal(auditAfter.size, 1);
+
+  // Concurrent approve (fromJoinRequest: true) vs reject on applicant2 -> STRICTLY one wins, one fails!
+  const [raceApprove, raceReject] = await Promise.allSettled([
+    call('promoteUserToRepresentative', uids.admin, {
+      userId: applicant2,
+      assignedAreas: ['fallujah'],
+      fromJoinRequest: true,
+    }),
+    call('rejectRepresentativeApplication', uids.admin, {
+      userId: applicant2,
+      reason: 'رفض متزامن',
+    }),
+  ]);
+  const fulfilled = [raceApprove, raceReject].filter(x => x.status === 'fulfilled');
+  const rejected = [raceApprove, raceReject].filter(x => x.status === 'rejected');
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+
+  const finalApp2 = (await db.doc(`representative_applications/${applicant2}`).get()).data();
+  const finalRep2 = await db.doc(`representatives/${applicant2}`).get();
+  if (raceApprove.status === 'fulfilled') {
+    assert.equal(finalApp2.status, 'approved');
+    assert.equal(finalRep2.exists, true);
+  } else {
+    assert.equal(finalApp2.status, 'rejected');
+    assert.equal(finalRep2.exists, false);
+  }
+});

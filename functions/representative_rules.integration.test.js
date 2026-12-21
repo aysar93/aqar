@@ -211,3 +211,50 @@ test('Storage Rules: rep uploads own visit proof, cannot access other rep proofs
   assert.equal(await stRead(payoutPath, 'r_rep1'), 200);
   assert.equal(await stRead(payoutPath, 'r_rep2'), 403);
 });
+
+test('G23-B Firestore Rules: client cannot write rejection/review fields directly on representative_applications', async () => {
+  await adminDb.doc('representative_applications/r_user').set({
+    uid: 'r_user',
+    fullName: 'متقدم اختبار القواعد',
+    phone: '07801119999',
+    city: 'الرمادي',
+    status: 'pending',
+  });
+
+  // Applicant cannot write rejectionReason or reviewedByUid directly
+  assert.equal(
+    await fsPatch('representative_applications/r_user', 'r_user', {
+      status: { stringValue: 'approved' },
+    }),
+    403,
+  );
+  assert.equal(
+    await fsPatch('representative_applications/r_user', 'r_user', {
+      rejectionReason: { stringValue: 'تزوير' },
+    }),
+    403,
+  );
+
+  // Even Admin CANNOT reject or write rejectionReason / reviewedByUid directly from client SDK (must use Cloud Function)
+  assert.equal(
+    await fsPatch('representative_applications/r_user', 'r_admin', {
+      status: { stringValue: 'rejected' },
+      rejectionReason: { stringValue: 'رفض مباشر مرفوض بالقواعد' },
+    }),
+    403,
+  );
+  assert.equal(
+    await fsPatch('representative_applications/r_user', 'r_admin', {
+      status: { stringValue: 'approved' },
+      reviewedByUid: { stringValue: 'r_admin' },
+    }),
+    403,
+  );
+  // Also Admin cannot approve in rules unless representatives/{uid} already exists
+  assert.equal(
+    await fsPatch('representative_applications/r_user', 'r_admin', {
+      status: { stringValue: 'approved' },
+    }),
+    403,
+  );
+});

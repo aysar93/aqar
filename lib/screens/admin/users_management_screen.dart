@@ -1,5 +1,6 @@
 import '../../widgets/media_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import '../../core/data/paged_query.dart';
 
@@ -310,15 +311,15 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
             ),
             title: Text(
               value ? 'تعيين كمدير' : 'إزالة صلاحية المدير',
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: _onSurface,
                 fontWeight: FontWeight.w800,
               ),
             ),
             content: Text(
               '$action\n\n${name.isEmpty ? 'هذا المستخدم' : name}',
-              style: const TextStyle(
-                color: Colors.white70,
+              style: TextStyle(
+                color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
                 height: 1.5,
               ),
             ),
@@ -415,18 +416,18 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
             ),
-            title: const Text(
+            title: Text(
               'حذف المستخدم',
               style: TextStyle(
-                color: Colors.white,
+                color: _onSurface,
                 fontWeight: FontWeight.w800,
               ),
             ),
             content: Text(
               'هل أنت متأكد من حذف ${name.isEmpty ? 'هذا المستخدم' : name}؟\n\n'
               'سيتم حذف سجل المستخدم من Firestore',
-              style: const TextStyle(
-                color: Colors.white70,
+              style: TextStyle(
+                color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
                 height: 1.5,
               ),
             ),
@@ -453,14 +454,25 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
     setState(() => _busy = true);
 
     try {
-      await user.reference.delete();
+      await FirebaseFunctions.instance
+          .httpsCallable('deleteUserAccount')
+          .call({'targetUid': user.id});
       _refreshTotals();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text('تم حذف المستخدم بنجاح'),
+          content: Text('تم حذف المستخدم وفهارس الدخول المرتبطة بنجاح'),
+        ),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.red.shade900,
+          content: Text('تعذر حذف المستخدم: ${e.message ?? e.code}'),
         ),
       );
     } on FirebaseException catch (e) {

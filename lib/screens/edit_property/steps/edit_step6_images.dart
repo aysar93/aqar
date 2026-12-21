@@ -1,9 +1,11 @@
 import '../../../widgets/media_image.dart';
+import '../../../widgets/property_video_preview_dialog.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../reels/services/reel_service.dart';
 import '../models/edit_property_data.dart';
 
 class EditStep6Images extends StatefulWidget {
@@ -22,6 +24,18 @@ class EditStep6Images extends StatefulWidget {
 
 class _EditStep6ImagesState extends State<EditStep6Images> {
   final ImagePicker picker = ImagePicker();
+  ReelSettingsModel _settings = ReelSettingsModel.defaults;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadReelSettings();
+  }
+
+  Future<void> _loadReelSettings() async {
+    final s = await ReelService.instance.getSettings();
+    if (mounted) setState(() => _settings = s);
+  }
 
   int get totalImages =>
       widget.property.existingImages.length + widget.property.newImages.length;
@@ -77,15 +91,37 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
 
   Future<void> pickVideo() async {
     try {
+      final settings =
+          await ReelService.instance.getSettings(forceRefresh: true);
+      if (mounted) setState(() => _settings = settings);
+      if (!settings.uploadsEnabled) {
+        _showMessage(
+          'تم إيقاف رفع الفيديوهات مؤقتاً من لوحة إدارة التطبيق.',
+          isError: true,
+        );
+        return;
+      }
       final picked = await picker.pickVideo(
         source: ImageSource.gallery,
-        maxDuration: const Duration(minutes: 2),
+        maxDuration: Duration(seconds: settings.maxDurationSeconds),
       );
       if (picked == null) return;
       final file = File(picked.path);
-      final size = await file.length();
-      if (size > 100 * 1024 * 1024) {
-        _showMessage('حجم الفيديو كبير جداً. الحد الأقصى 100 ميغابايت');
+      final candidateName =
+          picked.name.isNotEmpty ? picked.name : picked.path;
+      try {
+        await settings.assertValidVideoFile(
+          file: file,
+          fileName: candidateName,
+          scope: 'property',
+        );
+      } catch (_) {
+        await ReelService.cleanupTempVideoFile(file);
+        rethrow;
+      }
+      final previous = widget.property.newVideo;
+      if (!mounted) {
+        await ReelService.cleanupTempVideoFile(file);
         return;
       }
       setState(() {
@@ -93,27 +129,49 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
         widget.property.removeVideo = false;
       });
       widget.onChanged();
+      if (previous != null && previous.path != file.path) {
+        await ReelService.cleanupTempVideoFile(previous);
+      }
+    } on ReelUploadException catch (e) {
+      _showMessage(e.messageAr, isError: true);
     } catch (e) {
-      _showMessage('تعذر اختيار الفيديو: $e');
+      _showMessage('تعذر اختيار الفيديو: $e', isError: true);
     }
   }
 
+  void cancelNewVideo() {
+    final removed = widget.property.newVideo;
+    setState(() {
+      widget.property.newVideo = null;
+      if (widget.property.initialVideoUrl != null) {
+        widget.property.videoUrl = widget.property.initialVideoUrl;
+        widget.property.removeVideo = false;
+      }
+    });
+    widget.onChanged();
+    ReelService.cleanupTempVideoFile(removed);
+  }
+
   void removeVideo() {
+    final removed = widget.property.newVideo;
     setState(() {
       widget.property.newVideo = null;
       widget.property.videoUrl = null;
       widget.property.removeVideo = true;
     });
     widget.onChanged();
+    ReelService.cleanupTempVideoFile(removed);
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {bool isError = false}) {
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        backgroundColor: isError ? const Color(0xFFDC2626) : null,
+        duration: Duration(seconds: isError ? 5 : 3),
         content: Text(
           message,
           textAlign: TextAlign.right,
@@ -217,7 +275,7 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'فيديو جديد جاهز للرفع (${(widget.property.newVideo!.lengthSync() / (1024 * 1024)).toStringAsFixed(1)} ميغابايت)',
+                      'فيديو جديد جاهز للرفع (${_safeVideoSizeMb(widget.property.newVideo!)})',
                       style: TextStyle(
                         color: onSurface,
                         fontSize: 13,
@@ -225,17 +283,40 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
                       ),
                     ),
                   ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showPropertyVideoPreviewDialog(
+                      context,
+                      file: widget.property.newVideo,
+                    ),
+                    icon: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Color(0xffC5A16B),
+                      size: 20,
+                    ),
+                    label: const Text(
+                      'معاينة',
+                      style: TextStyle(
+                        color: Color(0xffC5A16B),
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded, color: Colors.red),
-                    onPressed: removeVideo,
+                    onPressed: cancelNewVideo,
                     tooltip: 'إلغاء الفيديو',
                   ),
                 ],
               ),
             )
-          else if (widget.property.videoUrl != null && !widget.property.removeVideo)
+          else if (widget.property.hasExistingVideo)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: const Color(0xffC5A16B).withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(16),
@@ -244,26 +325,63 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
               child: Row(
                 children: [
                   const Icon(Icons.videocam_rounded, color: Color(0xffC5A16B)),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'العقار يحتوي على فيديو حالي',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: onSurface,
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-                    onPressed: removeVideo,
-                    tooltip: 'حذف الفيديو',
+                  Wrap(
+                    spacing: 0,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => showPropertyVideoPreviewDialog(
+                          context,
+                          networkUrl: widget.property.videoUrl,
+                        ),
+                        child: const Text(
+                          'معاينة',
+                          style: TextStyle(
+                            color: Color(0xffC5A16B),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(),
+                        icon: const Icon(Icons.swap_horiz_rounded,
+                            color: Color(0xffC5A16B)),
+                        onPressed: pickVideo,
+                        tooltip: 'استبدال الفيديو',
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(),
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            color: Colors.red),
+                        onPressed: removeVideo,
+                        tooltip: 'حذف الفيديو',
+                      ),
+                    ],
                   ),
                 ],
               ),
             )
-          else
+          else ...[
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -291,6 +409,17 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
                 ),
               ),
             ),
+            const SizedBox(height: 6),
+            Text(
+              _settings.uploadsEnabled
+                  ? 'الحد الأقصى ${_settings.propertyMaxSizeMb} MB • المدة حتى ${_settings.maxDurationSeconds} ثانية • الصيغ: ${_settings.allowedExtensionsLabel}'
+                  : 'رفع الفيديوهات متوقف مؤقتاً من الإدارة',
+              style: TextStyle(
+                color: onSurface.withValues(alpha: 0.65),
+                fontSize: 11.5,
+              ),
+            ),
+          ],
           const SizedBox(height: 22),
           if (totalImages == 0)
             Expanded(
@@ -414,7 +543,9 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
         fit: StackFit.expand,
         children: [
           Container(
-            color: const Color(0xff1E293B),
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xff1E293B)
+                : const Color(0xFFE2E8F0),
             child: child,
           ),
           Positioned(
@@ -462,5 +593,13 @@ class _EditStep6ImagesState extends State<EditStep6Images> {
         ],
       ),
     );
+  }
+
+  String _safeVideoSizeMb(File file) {
+    try {
+      return '${(file.lengthSync() / (1024 * 1024)).toStringAsFixed(1)} ميغابايت';
+    } catch (_) {
+      return 'جاهز';
+    }
   }
 }

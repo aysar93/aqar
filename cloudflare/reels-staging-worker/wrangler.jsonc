@@ -1,0 +1,18 @@
+{
+  "$schema": "../reels-worker/node_modules/wrangler/config-schema.json",
+  "name": "aqar-reels-staging-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-09-01",
+  "r2_buckets": [
+    {
+      "binding": "REELS_BUCKET",
+      "bucket_name": "aqar-reels-staging"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "staging",
+    "FIREBASE_PROJECT_ID": "aqar-bookings-test-20261009",
+    "FIREBASE_WEB_API_KEY": "AIzaSyAs1onba-zxK3pCp4Zbuo0SOAUCc4qql5g",
+    "R2_PUBLIC_BASE_URL": "https://pub-c5af6f3edd504d9397eeb6921056b9f8.r2.dev"
+  }
+}

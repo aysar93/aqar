@@ -20,6 +20,7 @@ import 'content_reports_screen.dart';
 import 'payment_account_settings_screen.dart';
 import '../../bookings/admin/booking_admin_dashboard_screen.dart';
 import '../../bookings/admin/booking_reels_admin_screen.dart';
+import '../../campaigns/admin/admin_campaigns_dashboard_screen.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({
@@ -90,6 +91,22 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ),
             const SizedBox(height: 25),
+            StreamBuilder<QuerySnapshot>(
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection('promo_campaigns')
+                    .where('status', isEqualTo: 'published'),
+              ),
+              builder: (context, snapshot) => adminButton(
+                context,
+                icon: Icons.auto_stories_rounded,
+                title: 'إدارة القصص والحملات',
+                subtitle: 'إنشاء وجدولة ومعاينة القصص الترويجية والدعوات التوجيهية',
+                color: const Color(0xffC5A16B),
+                page: const AdminCampaignsDashboardScreen(),
+                badgeCount: snapshot.data?.docs.length ?? 0,
+              ),
+            ),
             adminButton(
               context,
               icon: Icons.flag_rounded,

@@ -25,6 +25,9 @@ import 'all_properties_screen.dart';
 import '../features/property_map/screens/property_map_screen.dart';
 import '../widgets/home/property_requests/property_requests_section.dart';
 import '../core/design/aqar_spacing.dart';
+import '../campaigns/models/campaign_model.dart';
+import '../campaigns/services/campaign_service.dart';
+import '../campaigns/widgets/interactive_story_campaign_card.dart';
 
 const String adminEmail = "aysar.aliraqe@gmail.com";
 
@@ -37,6 +40,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   StreamSubscription<User?>? _auth;
+  StreamSubscription<List<CampaignModel>>? _campaignsSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _viewerProfileSub;
+  final CampaignService _campaignService = CampaignService();
+  List<CampaignModel> _publishedCampaigns = const [];
+  Map<String, int> _campaignImpCounts = const {};
+  Map<String, DateTime> _campaignLastSeen = const {};
+  CampaignViewerContext _viewerContext = const CampaignViewerContext();
   String? _actor;
   Stream<DocumentSnapshot<Map<String, dynamic>>>? _headerUser;
   Stream<QuerySnapshot<Map<String, dynamic>>>? _notifications;
@@ -45,15 +55,79 @@ class _HomeScreenState extends State<HomeScreen> {
   void _setHeaderActor(String? uid) {
     _actor = uid;
     _headerOffices.clear();
+    _viewerProfileSub?.cancel();
+    _viewerContext = CampaignViewerContext(uid: uid);
     _headerUser = uid == null
         ? null
         : FirebaseFirestore.instance.collection('users').doc(uid).snapshots();
     _notifications = uid == null ? null : TrustedInbox.forUser(uid).snapshots();
+    if (uid != null) {
+      _viewerProfileSub = FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .snapshots()
+          .listen((doc) {
+        final d = doc.data() ?? const <String, dynamic>{};
+        final officeId = (d['officeId'] ?? '').toString().trim();
+        final role = (d['role'] ?? '').toString().trim().toLowerCase();
+        final venueIds = d['bookingVenueIds'];
+        final isOfficeOwner = officeId.isNotEmpty ||
+            d['isOffice'] == true ||
+            d['isOfficeOwner'] == true ||
+            role == 'office';
+        final isVenueOwner = d['isVenueOwner'] == true ||
+            d['hasBookingVenues'] == true ||
+            (venueIds is List && venueIds.isNotEmpty);
+        final isRepresentative = d['isRepresentative'] == true;
+        final region = (d['city'] ?? d['region'] ?? d['governorate'] ?? '')
+            .toString()
+            .trim();
+        if (!mounted) return;
+        setState(() {
+          _viewerContext = CampaignViewerContext(
+            uid: uid,
+            isOfficeOwner: isOfficeOwner,
+            isVenueOwner: isVenueOwner,
+            isRepresentative: isRepresentative,
+            region: region,
+          );
+        });
+      }, onError: (_) {});
+    }
+  }
+
+  void _subscribeCampaigns() {
+    _campaignsSub?.cancel();
+    _campaignsSub = _campaignService.watchPublishedCampaigns().listen(
+      (list) async {
+        final caps = await _campaignService
+            .readLocalFrequencyCaps(list.map((c) => c.id));
+        if (!mounted) return;
+        setState(() {
+          _publishedCampaigns = list;
+          _campaignImpCounts = caps.counts;
+          _campaignLastSeen = caps.lastSeen;
+        });
+      },
+      onError: (_) {},
+    );
+  }
+
+  Widget _campaignSlot(CampaignPlacement placement) {
+    return HomeCampaignPlacementSlot(
+      placement: placement,
+      viewer: _viewerContext,
+      prefetchedCampaigns: _publishedCampaigns,
+      impressionCounts: _campaignImpCounts,
+      lastSeenMap: _campaignLastSeen,
+    );
   }
 
   @override
   void dispose() {
     _auth?.cancel();
+    _campaignsSub?.cancel();
+    _viewerProfileSub?.cancel();
     searchController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -81,6 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
     featuredStream = PropertyService.featuredProperties();
     latestStream = PropertyService.latestProperties();
     mostViewedStream = PropertyService.mostViewedProperties();
+    _subscribeCampaigns();
   }
 
   Future<void> _refreshHome() async {
@@ -284,12 +359,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
 
+            _campaignSlot(CampaignPlacement.afterCategories),
+
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: AqarSpacing.screen(context),
               ),
               child: const KeepAliveSection(child: BannerSlider()),
             ),
+
+            _campaignSlot(CampaignPlacement.afterBanners),
 
             Padding(
               padding: EdgeInsets.symmetric(
@@ -312,6 +391,8 @@ class _HomeScreenState extends State<HomeScreen> {
               )),
             ),
 
+            _campaignSlot(CampaignPlacement.afterFeaturedProperties),
+
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: AqarSpacing.screen(context),
@@ -332,6 +413,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               )),
             ),
+
+            _campaignSlot(CampaignPlacement.afterLatestProperties),
 
             Padding(
               padding: EdgeInsets.symmetric(
@@ -354,6 +437,8 @@ class _HomeScreenState extends State<HomeScreen> {
               )),
             ),
 
+            _campaignSlot(CampaignPlacement.afterMostViewed),
+
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: AqarSpacing.screen(context),
@@ -361,12 +446,20 @@ class _HomeScreenState extends State<HomeScreen> {
               child: const KeepAliveSection(child: PropertyRequestsSection()),
             ),
 
+            _campaignSlot(CampaignPlacement.afterPropertyRequests),
+
             Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: AqarSpacing.screen(context),
               ),
               child: const KeepAliveSection(child: FeaturedOfficesSection()),
             ),
+
+            _campaignSlot(CampaignPlacement.afterFeaturedOffices),
+
+            _campaignSlot(CampaignPlacement.dedicatedSection),
+
+            _campaignSlot(CampaignPlacement.beforeWhyAqar),
 
             Padding(
               padding: EdgeInsets.symmetric(

@@ -1,11 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../core/widgets/admin_section_nav_bar.dart';
 import '../../screens/admin/users_management_screen.dart';
 import '../models/representative_models.dart';
 import '../services/representative_export_service.dart';
 import '../services/representative_service.dart';
 import '../widgets/rep_ui_kit.dart';
 import 'admin_audit_logs_tab.dart';
+import 'admin_join_requests_tab.dart';
 import 'admin_rep_detail_screen.dart';
 import 'admin_tariff_tab.dart';
 
@@ -37,7 +39,10 @@ class _AdminRepresentativesDashboardState
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 7, vsync: this);
+    _tabCtrl = TabController(length: 8, vsync: this);
+    _tabCtrl.addListener(() {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
@@ -82,46 +87,117 @@ class _AdminRepresentativesDashboardState
             style: TextStyle(
               fontFamily: 'Cairo',
               fontWeight: FontWeight.bold,
-              fontSize: 16,
+              fontSize: 15.5,
+              color: Colors.white,
             ),
-          ),
-          bottom: TabBar(
-            controller: _tabCtrl,
-            isScrollable: true,
-            indicatorColor: RepBrandColors.gold,
-            indicatorWeight: 3,
-            labelColor: RepBrandColors.goldLight,
-            unselectedLabelColor: const Color(0xFFCBD5E1),
-            labelStyle: const TextStyle(
-              fontFamily: 'Cairo',
-              fontWeight: FontWeight.bold,
-              fontSize: 12.5,
-            ),
-            tabs: const [
-              Tab(text: 'المؤشرات والتقارير'),
-              Tab(text: 'المندوبون'),
-              Tab(text: 'العملاء والإسناد'),
-              Tab(text: 'العمولات والمالية'),
-              Tab(text: 'إعدادات التعرفة'),
-              Tab(text: 'المناطق والتوزيع'),
-              Tab(text: 'سجل التدقيق'),
-            ],
           ),
         ),
-        body: TabBarView(
-          controller: _tabCtrl,
+        body: Column(
           children: [
-            _buildOverviewTab(),
-            _buildRepsListTab(),
-            _buildLeadsTab(),
-            _buildCommissionsTab(),
-            AdminTariffTab(service: _service),
-            _buildAreasAndDisputesTab(),
-            AdminAuditLogsTab(service: _service),
+            _buildSectionsNavBar(),
+            Expanded(
+              child: TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  _buildOverviewTab(),
+                  AdminJoinRequestsTab(service: _service),
+                  _buildRepsListTab(),
+                  _buildLeadsTab(),
+                  _buildCommissionsTab(),
+                  AdminTariffTab(service: _service),
+                  _buildAreasAndDisputesTab(),
+                  AdminAuditLogsTab(service: _service),
+                ],
+              ),
+            ),
           ],
         ),
       ),
       ),
+    );
+  }
+
+  Widget _buildSectionsNavBar() {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('representative_applications')
+          .where('status', isEqualTo: 'pending')
+          .snapshots(),
+      builder: (context, pendingSnap) {
+        final pendingCount = pendingSnap.data?.docs.length ?? 0;
+        final items = <AdminSectionNavItem>[
+          const AdminSectionNavItem(
+            id: '0',
+            itemKey: Key('rep_admin_nav_0'),
+            icon: Icons.insights_outlined,
+            activeIcon: Icons.insights_rounded,
+            title: 'المؤشرات',
+          ),
+          AdminSectionNavItem(
+            id: '1',
+            itemKey: const Key('rep_admin_nav_1'),
+            icon: Icons.person_add_alt_1_outlined,
+            activeIcon: Icons.person_add_alt_1_rounded,
+            title: 'طلبات الانضمام',
+            badgeCount: pendingCount,
+            alertBadge: pendingCount > 0,
+          ),
+          const AdminSectionNavItem(
+            id: '2',
+            itemKey: Key('rep_admin_nav_2'),
+            icon: Icons.groups_outlined,
+            activeIcon: Icons.groups_rounded,
+            title: 'المندوبون',
+          ),
+          const AdminSectionNavItem(
+            id: '3',
+            itemKey: Key('rep_admin_nav_3'),
+            icon: Icons.handshake_outlined,
+            activeIcon: Icons.handshake_rounded,
+            title: 'العملاء والإسناد',
+          ),
+          const AdminSectionNavItem(
+            id: '4',
+            itemKey: Key('rep_admin_nav_4'),
+            icon: Icons.account_balance_wallet_outlined,
+            activeIcon: Icons.account_balance_wallet_rounded,
+            title: 'العمولات والمالية',
+          ),
+          const AdminSectionNavItem(
+            id: '5',
+            itemKey: Key('rep_admin_nav_5'),
+            icon: Icons.tune_outlined,
+            activeIcon: Icons.tune_rounded,
+            title: 'التعرفة',
+          ),
+          const AdminSectionNavItem(
+            id: '6',
+            itemKey: Key('rep_admin_nav_6'),
+            icon: Icons.map_outlined,
+            activeIcon: Icons.map_rounded,
+            title: 'المناطق والنزاعات',
+          ),
+          const AdminSectionNavItem(
+            id: '7',
+            itemKey: Key('rep_admin_nav_7'),
+            icon: Icons.history_outlined,
+            activeIcon: Icons.history_rounded,
+            title: 'سجل العمليات',
+          ),
+        ];
+
+        return AdminSectionNavBar(
+          key: const Key('reps_section_nav_bar'),
+          items: items,
+          selectedId: '${_tabCtrl.index}',
+          onSelected: (id) {
+            final idx = int.tryParse(id);
+            if (idx != null && idx >= 0 && idx < 8) {
+              _tabCtrl.animateTo(idx);
+            }
+          },
+        );
+      },
     );
   }
 
@@ -1437,8 +1513,10 @@ class _AdminRepresentativesDashboardState
   Future<void> _rejectCommissionDialog(RepresentativeCommission c) async {
     final p = RepPalette.of(context);
     final reasonCtrl = TextEditingController();
+    String reason = '';
     final ok = await showRepDialog<bool>(
       context: context,
+      controllers: [reasonCtrl],
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
@@ -1469,7 +1547,10 @@ class _AdminRepresentativesDashboardState
                 backgroundColor: RepBrandColors.danger,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                reason = reasonCtrl.text.trim();
+                Navigator.pop(ctx, true);
+              },
               child: const Text(
                 'تأكيد الرفض',
                 style: TextStyle(fontFamily: 'Cairo'),
@@ -1479,8 +1560,6 @@ class _AdminRepresentativesDashboardState
         ),
       ),
     );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
     if (ok == true && reason.isNotEmpty) {
       await _reviewCommission(c, 'Rejected', reason: reason);
     }
@@ -1490,8 +1569,11 @@ class _AdminRepresentativesDashboardState
     final p = RepPalette.of(context);
     final refCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
+    String refText = '';
+    String notesText = '';
     final ok = await showRepDialog<bool>(
       context: context,
+      controllers: [refCtrl, notesCtrl],
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
@@ -1534,7 +1616,11 @@ class _AdminRepresentativesDashboardState
                 backgroundColor: RepBrandColors.success,
                 foregroundColor: Colors.white,
               ),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                refText = refCtrl.text.trim();
+                notesText = notesCtrl.text.trim();
+                Navigator.pop(ctx, true);
+              },
               child: const Text(
                 'تأكيد الصرف',
                 style: TextStyle(
@@ -1547,10 +1633,6 @@ class _AdminRepresentativesDashboardState
         ),
       ),
     );
-    final refText = refCtrl.text.trim();
-    final notesText = notesCtrl.text.trim();
-    refCtrl.dispose();
-    notesCtrl.dispose();
     if (ok != true || refText.isEmpty) return;
     try {
       await _service.recordPayout(
@@ -1739,9 +1821,15 @@ class _AdminRepresentativesDashboardState
     final notesCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     String decision = 'approve';
+    String actId = '';
+    String repId = '';
+    String evidence = '';
+    String adminNotes = '';
+    String reason = '';
 
     final ok = await showRepDialog<bool>(
       context: context,
+      controllers: [actCtrl, repCtrl, evidenceCtrl, notesCtrl, reasonCtrl],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => Directionality(
           textDirection: TextDirection.rtl,
@@ -1852,7 +1940,14 @@ class _AdminRepresentativesDashboardState
                   backgroundColor: RepBrandColors.navy,
                   foregroundColor: RepBrandColors.gold,
                 ),
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () {
+                  actId = actCtrl.text.trim();
+                  repId = repCtrl.text.trim();
+                  evidence = evidenceCtrl.text.trim();
+                  adminNotes = notesCtrl.text.trim();
+                  reason = reasonCtrl.text.trim();
+                  Navigator.pop(ctx, true);
+                },
                 child: const Text(
                   'تنفيذ القرار',
                   style: TextStyle(fontFamily: 'Cairo'),
@@ -1863,16 +1958,6 @@ class _AdminRepresentativesDashboardState
         ),
       ),
     );
-    final actId = actCtrl.text.trim();
-    final repId = repCtrl.text.trim();
-    final evidence = evidenceCtrl.text.trim();
-    final adminNotes = notesCtrl.text.trim();
-    final reason = reasonCtrl.text.trim();
-    actCtrl.dispose();
-    repCtrl.dispose();
-    evidenceCtrl.dispose();
-    notesCtrl.dispose();
-    reasonCtrl.dispose();
     if (ok != true || actId.isEmpty || reason.isEmpty) return;
     try {
       await _service.adminVerifyAttribution(
@@ -1914,8 +1999,11 @@ class _AdminRepresentativesDashboardState
     final p = RepPalette.of(context);
     final idCtrl = TextEditingController();
     final arCtrl = TextEditingController();
+    String idVal = '';
+    String arVal = '';
     final ok = await showRepDialog<bool>(
       context: context,
+      controllers: [idCtrl, arCtrl],
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
@@ -1963,17 +2051,17 @@ class _AdminRepresentativesDashboardState
                 backgroundColor: RepBrandColors.navy,
                 foregroundColor: RepBrandColors.gold,
               ),
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () {
+                idVal = idCtrl.text.trim().toLowerCase();
+                arVal = arCtrl.text.trim();
+                Navigator.pop(ctx, true);
+              },
               child: const Text('حفظ', style: TextStyle(fontFamily: 'Cairo')),
             ),
           ],
         ),
       ),
     );
-    final idVal = idCtrl.text.trim().toLowerCase();
-    final arVal = arCtrl.text.trim();
-    idCtrl.dispose();
-    arCtrl.dispose();
     if (ok != true || idVal.isEmpty || arVal.isEmpty) return;
     await _service.manageArea(
       action: 'upsert',
@@ -1988,8 +2076,11 @@ class _AdminRepresentativesDashboardState
     final reasonCtrl = TextEditingController();
     final newRepCtrl = TextEditingController();
     String decision = 'resolved_original';
+    String reason = '';
+    String newRep = '';
     final ok = await showRepDialog<bool>(
       context: context,
+      controllers: [reasonCtrl, newRepCtrl],
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => Directionality(
           textDirection: TextDirection.rtl,
@@ -2059,7 +2150,11 @@ class _AdminRepresentativesDashboardState
                   backgroundColor: RepBrandColors.navy,
                   foregroundColor: RepBrandColors.gold,
                 ),
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () {
+                  reason = reasonCtrl.text.trim();
+                  newRep = newRepCtrl.text.trim();
+                  Navigator.pop(ctx, true);
+                },
                 child: const Text(
                   'اعتماد القرار',
                   style: TextStyle(fontFamily: 'Cairo'),
@@ -2070,10 +2165,6 @@ class _AdminRepresentativesDashboardState
         ),
       ),
     );
-    final reason = reasonCtrl.text.trim();
-    final newRep = newRepCtrl.text.trim();
-    reasonCtrl.dispose();
-    newRepCtrl.dispose();
     if (ok != true || reason.isEmpty) return;
     await _service.resolveDispute(
       disputeId: disputeId,

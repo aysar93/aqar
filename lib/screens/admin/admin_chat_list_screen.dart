@@ -9,7 +9,12 @@ import 'chat_settings_screen.dart';
 import '../my_properties_screen.dart';
 
 class AdminChatListScreen extends StatefulWidget {
-  const AdminChatListScreen({super.key});
+  const AdminChatListScreen({
+    super.key,
+    this.testChatsStream,
+  });
+
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? testChatsStream;
 
   @override
   State<AdminChatListScreen> createState() => _AdminChatListScreenState();
@@ -36,7 +41,7 @@ class _AdminChatListScreenState extends State<AdminChatListScreen> {
   @override
   void initState() {
     super.initState();
-    _chatsStream = _chatsQuery.snapshots();
+    _chatsStream = widget.testChatsStream ?? _chatsQuery.snapshots();
   }
 
   Future<Map<String, Map<String, dynamic>>> _loadUsers(
@@ -804,24 +809,29 @@ class _ChatTile extends StatelessWidget {
     );
   }
 
-  Widget _menuRow(IconData icon, String title, {Color color = Colors.white70}) {
-    return Row(
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 9),
-        Flexible(
-          child: Text(
-            title,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+  Widget _menuRow(IconData icon, String title, {Color? color}) {
+    return Builder(builder: (context) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final resolved = color ??
+          (isDark ? Colors.white70 : const Color(0xFF0F172A));
+      return Row(
+        children: [
+          Icon(icon, size: 18, color: resolved),
+          const SizedBox(width: 9),
+          Flexible(
+            child: Text(
+              title,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: resolved,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
-      ],
-    );
+        ],
+      );
+    });
   }
 
   Future<void> _handleAction(BuildContext context, String action) async {
@@ -867,28 +877,31 @@ class _ChatTile extends StatelessWidget {
     required String confirm,
     bool destructive = false,
   }) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? _card : Colors.white;
+    final onSurface = isDark ? Colors.white : const Color(0xFF0F172A);
+    final muted = isDark ? Colors.white70 : const Color(0xFF475569);
     final result = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          backgroundColor: _card,
+          backgroundColor: cardBg,
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           title: Text(
             title,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w900),
+            style: TextStyle(
+                color: onSurface, fontWeight: FontWeight.w900),
           ),
           content: Text(
             message,
-            style: const TextStyle(color: Colors.white70, height: 1.5),
+            style: TextStyle(color: muted, height: 1.5),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child:
-                  const Text('إلغاء', style: TextStyle(color: Colors.white54)),
+              child: Text('إلغاء', style: TextStyle(color: muted)),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
@@ -914,12 +927,13 @@ class _UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: 54,
       height: 54,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: const Color(0xff0F172A),
+        color: isDark ? const Color(0xff0F172A) : const Color(0xFFF1F5F9),
         border: Border.all(
           color: const Color(0xffC5A16B).withValues(alpha: .35),
         ),

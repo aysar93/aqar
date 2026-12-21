@@ -538,6 +538,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
         }
       }
 
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("جاري رفع الصور..."),
@@ -652,6 +653,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
 
       // Upload optional property video AFTER creating the property document so the
       // R2 Worker can verify server-side property ownership against Firestore.
+      bool videoUploadFailed = false;
       if (property.selectedVideo != null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -660,28 +662,72 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
             ),
           );
         }
+        String? uploadedVideoUrl;
         try {
-          final videoBytes = await property.selectedVideo!.readAsBytes();
-          final fileName = 'prop_${DateTime.now().millisecondsSinceEpoch}.mp4';
-          final url = await ReelService.instance.uploadVideo(
-            bytes: videoBytes,
+          final videoFile = property.selectedVideo!;
+          final ext = ReelSettingsModel.extractExtension(videoFile.path);
+          final safeExt = ext.isNotEmpty ? ext : 'mp4';
+          final fileName =
+              'prop_${DateTime.now().millisecondsSinceEpoch}.$safeExt';
+          final url = await ReelService.instance.uploadVideoFile(
+            file: videoFile,
             fileName: fileName,
-            contentType: 'video/mp4',
+            contentType: ReelSettingsModel.resolveVideoContentType(fileName),
             scope: 'property',
             propertyId: propertyReference.id,
           );
+          uploadedVideoUrl = url;
           property.videoUrl = url;
           await propertyReference.update({
             "videoUrl": url,
             "updatedAt": FieldValue.serverTimestamp(),
           });
+          await ReelService.instance.confirmUploadForUrl(url);
+          await ReelService.cleanupTempVideoFile(videoFile);
+        } on ReelUploadException catch (e) {
+          videoUploadFailed = true;
+          if (uploadedVideoUrl != null) {
+            property.videoUrl = null;
+            try {
+              await ReelService.instance.deleteUnlinkedVideo(
+                uploadedVideoUrl,
+                propertyId: propertyReference.id,
+              );
+            } catch (_) {}
+          }
+          debugPrint('Video upload rejected during add: ${e.code}');
+          if (mounted) {
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                backgroundColor: const Color(0xFFDC2626),
+                duration: const Duration(seconds: 6),
+                content: Text(
+                  "تم حفظ العقار، ولكن تعذر رفع الفيديو: ${e.messageAr}",
+                ),
+              ),
+            );
+          }
         } catch (e) {
+          videoUploadFailed = true;
+          if (uploadedVideoUrl != null) {
+            property.videoUrl = null;
+            try {
+              await ReelService.instance.deleteUnlinkedVideo(
+                uploadedVideoUrl,
+                propertyId: propertyReference.id,
+              );
+            } catch (_) {}
+          }
           debugPrint('Video upload warning during add: $e');
           if (mounted) {
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
+              SnackBar(
+                backgroundColor: const Color(0xFFDC2626),
+                duration: const Duration(seconds: 6),
                 content: Text(
-                  "تم حفظ العقار، ولكن تعذر رفع الفيديو حالياً. يمكنك إضافته لاحقاً من تعديل العقار.",
+                  "تم حفظ العقار، ولكن تعذر رفع الفيديو: $e",
                 ),
               ),
             );
@@ -703,17 +749,19 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isVerifiedOffice
-                ? "تم نشر العقار بنجاح، وسيظهر مباشرة لمستخدمي التطبيق"
-                : "تم إرسال العقار للمراجعة بنجاح",
+      if (!videoUploadFailed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isVerifiedOffice
+                  ? "تم نشر العقار بنجاح، وسيظهر مباشرة لمستخدمي التطبيق"
+                  : "تم إرسال العقار للمراجعة بنجاح",
+            ),
           ),
-        ),
-      );
+        );
+      }
 
-      await Future.delayed(const Duration(seconds: 1));
+      await Future.delayed(Duration(seconds: videoUploadFailed ? 2 : 1));
 
       if (mounted) {
         setState(() {
@@ -747,7 +795,9 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final onSurface = isDark ? Colors.white : const Color(0xFF0F172A);
     final bgColor = isDark ? const Color(0xff0F172A) : const Color(0xFFF8FAFC);
-    return Scaffold(
+    return PopScope(
+      canPop: !isPublishing,
+      child: Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
         elevation: 0,
@@ -909,6 +959,7 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }

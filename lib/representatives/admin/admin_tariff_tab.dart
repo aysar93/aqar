@@ -338,6 +338,9 @@ class _AdminTariffTabState extends State<AdminTariffTab> {
         final version = (data['rateVersion'] is num)
             ? (data['rateVersion'] as num).toInt()
             : 1;
+        final pendingTariff = data['pendingTariff'] is Map
+            ? Map<String, dynamic>.from(data['pendingTariff'] as Map)
+            : null;
         final history = (data['tariffHistory'] is List)
             ? (data['tariffHistory'] as List)
                 .whereType<Map>()
@@ -383,6 +386,29 @@ class _AdminTariffTabState extends State<AdminTariffTab> {
                 ],
               ),
             ),
+            if (pendingTariff != null) ...[
+              const SizedBox(height: 12),
+              RepCard(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Icon(Icons.schedule_rounded, color: p.goldText, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'يوجد تعديل تعرفة مجدول (v${pendingTariff['rateVersion'] ?? '-'}) يسري بتاريخ ${formatRepDate(pendingTariff['effectiveFromMs'])}.',
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             _rateRow('office', 'مكتب عقاري', Icons.business_outlined, _officeCtrl, p),
             _rateRow('chalet', 'شاليه', Icons.villa_outlined, _chaletCtrl, p),

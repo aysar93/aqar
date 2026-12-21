@@ -768,15 +768,47 @@ class RepThemeScope extends StatelessWidget {
   }
 }
 
+class RepControllersScope extends StatefulWidget {
+  const RepControllersScope({
+    super.key,
+    required this.controllers,
+    required this.builder,
+  });
+
+  final List<ChangeNotifier> controllers;
+  final WidgetBuilder builder;
+
+  @override
+  State<RepControllersScope> createState() => _RepControllersScopeState();
+}
+
+class _RepControllersScopeState extends State<RepControllersScope> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
+}
+
 Future<T?> showRepDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  List<ChangeNotifier> controllers = const [],
 }) {
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    builder: (ctx) => RepThemeScope(child: builder(ctx)),
+    builder: (ctx) => RepThemeScope(
+      child: controllers.isEmpty
+          ? builder(ctx)
+          : RepControllersScope(controllers: controllers, builder: builder),
+    ),
   );
 }
 

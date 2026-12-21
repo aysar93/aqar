@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'change_availability_sheet.dart';
 import '../../../services/notification_service.dart';
+import '../../../reels/services/reel_service.dart';
 
 class AdminActionMenu extends StatelessWidget {
   final DocumentSnapshot document;
@@ -112,7 +113,14 @@ class AdminActionMenu extends StatelessWidget {
             break;
 
           case "delete":
-            await document.reference.delete();
+            await ReelService.instance.deletePropertyWithVideoCleanup(
+              propertyRef: document.reference
+                  .withConverter<Map<String, dynamic>>(
+                    fromFirestore: (snap, _) => snap.data() ?? {},
+                    toFirestore: (val, _) => val,
+                  ),
+              videoUrl: data["videoUrl"]?.toString(),
+            );
             break;
         }
         if (context.mounted) {
