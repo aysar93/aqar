@@ -50,7 +50,26 @@ function isAdminUser(u) {
 }
 
 function isFinanceAdminUser(u) {
-  return u?.isAdmin === true || u?.canReviewBookingPayments === true || u?.canManageRepresentativeFinance === true;
+  return u?.isAdmin === true || u?.canManageRepresentativeFinance === true;
+}
+
+async function persistDeniedAudit(entry) {
+  try {
+    await writeAudit(null, {
+      actorUid: entry.actorUid || 'unknown',
+      actorName: entry.actorName || '',
+      actorRole: entry.actorRole || 'admin',
+      category: 'security',
+      action: entry.action || 'admin_action_denied',
+      entityType: entry.entityType || 'representative',
+      entityId: entry.entityId || 'unknown',
+      oldValue: entry.oldValue ?? null,
+      newValue: entry.newValue ?? null,
+      reason: entry.reason || 'رفض إجراء غير مصرح',
+    });
+  } catch (_) {
+    // Non-blocking audit persistence; primary error still throws
+  }
 }
 
 async function loadSettings(tx) {
@@ -157,9 +176,31 @@ async function seedDefaultsIfNeeded() {
 
 exports.promoteUserToRepresentative = onCall(async r => {
   const pre = await loadActor(r);
-  if (!isAdminUser(pre)) deny('صلاحية الإدارة مطلوبة لترقية مندوب');
+  if (!isAdminUser(pre)) {
+    await persistDeniedAudit({
+      actorUid: pre.uid,
+      actorName: actorDisplayName(pre),
+      actorRole: 'user',
+      action: 'rep_promote_unauthorized_denied',
+      entityType: 'representative',
+      entityId: String(r.data?.userId || 'unknown'),
+      reason: 'محاولة ترقية مندوب دون صلاحية إدارة',
+    });
+    deny('صلاحية الإدارة مطلوبة لترقية مندوب');
+  }
 
   const targetUid = reqId(r.data?.userId, 'معرف المستخدم مطلوب');
+  if (targetUid === pre.uid) {
+    await persistDeniedAudit({
+      actorUid: pre.uid,
+      actorName: actorDisplayName(pre),
+      action: 'rep_self_promote_denied',
+      entityType: 'representative',
+      entityId: targetUid,
+      reason: 'محاولة المدير ترقية حسابه الشخصي إلى مندوب',
+    });
+    deny('لا يمكن للمدير ترقية حسابه الشخصي إلى مندوب');
+  }
   const assignedAreas = Array.isArray(r.data?.assignedAreas)
     ? r.data.assignedAreas.map(a => String(a).trim()).filter(Boolean).slice(0, 20)
     : [];
@@ -197,15 +238,52 @@ exports.promoteUserToRepresentative = onCall(async r => {
   const workScope = optText(r.data?.workScope, 300);
   const initialStatus = r.data?.status === 'pending_activation' ? 'pending_activation' : 'active';
   const fromJoinRequest = r.data?.fromJoinRequest === true;
+  let deniedOutcome = null;
 
   await db.runTransaction(async tx => {
     const adminUser = await loadActor(r, tx);
-    if (!isAdminUser(adminUser)) deny('صلاحية الإدارة مطلوبة');
+    if (!isAdminUser(adminUser)) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        actorRole: 'user',
+        action: 'rep_promote_unauthorized_denied',
+        entityType: 'representative',
+        entityId: targetUid,
+        reason: 'صلاحية الإدارة مطلوبة',
+        message: 'صلاحية الإدارة مطلوبة',
+      };
+      return;
+    }
+    if (targetUid === adminUser.uid) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'rep_self_promote_denied',
+        entityType: 'representative',
+        entityId: targetUid,
+        reason: 'محاولة المدير ترقية حسابه الشخصي إلى مندوب',
+        message: 'لا يمكن للمدير ترقية حسابه الشخصي إلى مندوب',
+      };
+      return;
+    }
     const settings = await loadSettings(tx);
     const userRef = db.doc(`users/${targetUid}`);
     const userSnap = await tx.get(userRef);
     const targetUser = userSnap.data();
     if (!targetUser || targetUser.isBlocked === true) fail('المستخدم غير موجود أو محظور');
+    if (targetUser.isAdmin === true) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'rep_promote_admin_target_denied',
+        entityType: 'representative',
+        entityId: targetUid,
+        reason: 'محاولة تحويل حساب مدير آخر إلى مندوب',
+        message: 'حسابات الإدارة محمية ولا يمكن تحويل حساب مدير إلى مندوب',
+      };
+      return;
+    }
 
     const appRef = db.doc(`representative_applications/${targetUid}`);
     const appSnap = fromJoinRequest ? await tx.get(appRef) : null;
@@ -227,6 +305,9 @@ exports.promoteUserToRepresentative = onCall(async r => {
     finalCode = existingRep?.representativeCode || repCode;
     const effectiveTarget = monthlyTarget ?? existingRep?.monthlyTarget ?? settings.defaultMonthlyTarget;
     const referralLink = `${settings.referralBaseUrl}?code=${finalCode}`;
+    const resolvedAreas = [...new Set([primaryArea, ...secondaryAreas, ...assignedAreas].filter(Boolean))];
+    const areaRefs = resolvedAreas.map(a => db.doc(`representative_areas/${a.toLowerCase()}`));
+    const areaSnaps = await Promise.all(areaRefs.map(ref => tx.get(ref)));
 
     const repDoc = {
       uid: targetUid,
@@ -242,7 +323,7 @@ exports.promoteUserToRepresentative = onCall(async r => {
       governorate: existingRep?.governorate || governorate,
       primaryArea: primaryArea || existingRep?.primaryArea || '',
       secondaryAreas,
-      assignedAreas: [...new Set([primaryArea, ...secondaryAreas, ...assignedAreas].filter(Boolean))],
+      assignedAreas: resolvedAreas,
       workScope: workScope || existingRep?.workScope || '',
       startedAt: existingRep?.startedAt || FieldValue.serverTimestamp(),
       startedAtMs: existingRep?.startedAtMs || nowMs,
@@ -280,6 +361,17 @@ exports.promoteUserToRepresentative = onCall(async r => {
       representativeStatus: initialStatus,
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    for (let i = 0; i < areaSnaps.length; i++) {
+      const aSnap = areaSnaps[i];
+      if (!aSnap.exists) continue;
+      const aData = aSnap.data() || {};
+      const nextAssigned = [...new Set([...(Array.isArray(aData.assignedRepIds) ? aData.assignedRepIds : []), targetUid])];
+      tx.update(aSnap.ref, {
+        assignedRepIds: nextAssigned,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     if (!targetSnap.exists) {
       tx.set(targetRef, {
@@ -327,6 +419,11 @@ exports.promoteUserToRepresentative = onCall(async r => {
       });
     }
   });
+
+  if (deniedOutcome) {
+    await persistDeniedAudit(deniedOutcome);
+    deny(deniedOutcome.message);
+  }
 
   return { ok: true, uid: targetUid, representativeCode: finalCode };
 });
@@ -434,15 +531,52 @@ exports.updateRepresentative = onCall(async r => {
     fail('حالة المندوب غير صالحة');
   }
   const reason = optText(r.data?.reason, 500);
+  let deniedOutcome = null;
 
   await db.runTransaction(async tx => {
     const adminUser = await loadActor(r, tx);
-    if (!isAdminUser(adminUser)) deny('صلاحية الإدارة مطلوبة');
+    if (!isAdminUser(adminUser)) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        actorRole: 'user',
+        action: 'rep_update_unauthorized_denied',
+        entityType: 'representative',
+        entityId: repUid,
+        reason: 'محاولة تعديل مندوب دون صلاحية إدارة',
+        message: 'صلاحية الإدارة مطلوبة',
+      };
+      return;
+    }
+    if (repUid === adminUser.uid) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'rep_self_update_denied',
+        entityType: 'representative',
+        entityId: repUid,
+        reason: 'محاولة المدير تعديل بياناته أو حالته كمندوب بنفسه',
+        message: 'لا يمكن للمدير تعديل ملفه أو صلاحياته كمندوب بنفسه',
+      };
+      return;
+    }
 
     const repRef = db.doc(`representatives/${repUid}`);
     const userRef = db.doc(`users/${repUid}`);
-    const repSnap = await tx.get(repRef);
+    const [repSnap, userSnap] = await Promise.all([tx.get(repRef), tx.get(userRef)]);
     if (!repSnap.exists) fail('ملف المندوب غير موجود');
+    if (userSnap.exists && userSnap.data()?.isAdmin === true) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'rep_update_admin_target_denied',
+        entityType: 'representative',
+        entityId: repUid,
+        reason: 'محاولة تعديل حساب مدير عبر إدارة المندوبين',
+        message: 'حسابات الإدارة محمية ولا يمكن تعديلها عبر مسار المندوبين',
+      };
+      return;
+    }
     const prev = repSnap.data();
 
     const patch = { updatedAt: FieldValue.serverTimestamp(), updatedBy: adminUser.uid };
@@ -517,7 +651,41 @@ exports.updateRepresentative = onCall(async r => {
     const targetRef = db.doc(`representative_targets/${repUid}_${monthKey}`);
     const targetSnap = patch.monthlyTarget !== undefined ? await tx.get(targetRef) : null;
 
+    // Section 9: Synchronize representative_areas.assignedRepIds whenever assignedAreas or status='terminated' changes
+    const prevAreaIds = Array.isArray(prev.assignedAreas)
+      ? prev.assignedAreas.map(a => String(a).trim().toLowerCase()).filter(Boolean)
+      : [];
+    const nextAreaIds = nextStatus === 'terminated'
+      ? []
+      : (patch.assignedAreas !== undefined
+          ? patch.assignedAreas.map(a => String(a).trim().toLowerCase()).filter(Boolean)
+          : prevAreaIds);
+    const affectedAreaIds = (patch.assignedAreas !== undefined || nextStatus === 'terminated')
+      ? [...new Set([...prevAreaIds, ...nextAreaIds])]
+      : [];
+    const affectedAreaSnaps = await Promise.all(
+      affectedAreaIds.map(aid => tx.get(db.doc(`representative_areas/${aid}`))),
+    );
+
     tx.update(repRef, patch);
+
+    for (let i = 0; i < affectedAreaIds.length; i++) {
+      const aid = affectedAreaIds[i];
+      const aSnap = affectedAreaSnaps[i];
+      if (!aSnap.exists) continue;
+      const aData = aSnap.data() || {};
+      const curSet = new Set(Array.isArray(aData.assignedRepIds) ? aData.assignedRepIds : []);
+      if (nextAreaIds.includes(aid)) curSet.add(repUid);
+      else curSet.delete(repUid);
+      const areaPatch = {
+        assignedRepIds: [...curSet],
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (!nextAreaIds.includes(aid) && aData.primaryRepId === repUid) {
+        areaPatch.primaryRepId = '';
+      }
+      tx.update(aSnap.ref, areaPatch);
+    }
 
     if (nextStatus !== null) {
       // Terminated: restore regular user access, hide rep dashboard, keep ALL historical records & UID!
@@ -572,6 +740,11 @@ exports.updateRepresentative = onCall(async r => {
       });
     }
   });
+
+  if (deniedOutcome) {
+    await persistDeniedAudit(deniedOutcome);
+    deny(deniedOutcome.message);
+  }
 
   return { ok: true };
 });
@@ -1410,13 +1583,43 @@ exports.adminVerifyAttribution = onCall(async r => {
   const refRef = db.doc(`representative_referrals/${entityKey}`);
 
   let shouldTryCommission = false;
+  let deniedOutcome = null;
 
   await db.runTransaction(async tx => {
     const adminUser = await loadActor(r, tx);
-    if (!isAdminUser(adminUser)) deny('صلاحية الإدارة مطلوبة للتحقق من الإسناد');
+    if (!isAdminUser(adminUser)) {
+      deniedOutcome = {
+        kind: 'deny',
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        actorRole: 'user',
+        action: 'attribution_verify_unauthorized_denied',
+        entityType: 'representative_attribution',
+        entityId: attrRef.id,
+        reason: 'محاولة التحقق من الإسناد دون صلاحية إدارة',
+        message: 'صلاحية الإدارة مطلوبة للتحقق من الإسناد',
+      };
+      return;
+    }
 
     const attrSnap = await tx.get(attrRef);
     const prevAttr = attrSnap.exists ? attrSnap.data() : null;
+
+    // H-4: Admin cannot verify/reassign an attribution belonging to themselves or assign to themselves
+    if ((newRepId && newRepId === adminUser.uid) || prevAttr?.representativeId === adminUser.uid) {
+      deniedOutcome = {
+        kind: 'deny',
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'attribution_self_action_denied',
+        entityType: 'representative_attribution',
+        entityId: attrRef.id,
+        newValue: { decision, newRepId },
+        reason: 'محاولة المدير اعتماد أو تعديل إسناد يخصه شخصياً',
+        message: 'لا يمكن للمدير اعتماد أو تعديل إسناد يكون طرفاً فيه',
+      };
+      return;
+    }
 
     // Fetch target activity owner to enforce anti-self-referral & check publish state
     const activityDocSnap = activityType === 'office'
@@ -1441,9 +1644,165 @@ exports.adminVerifyAttribution = onCall(async r => {
       ? (activityDocSnap.exists && actData.status === 'active')
       : (activityDocSnap.exists && actData.active === true && actData.verificationStatus === 'verified' && actData.deleted !== true);
 
+    const targetLeadId = leadId || prevAttr?.leadId || null;
+    const leadRef = targetLeadId ? db.doc(`representative_leads/${targetLeadId}`) : null;
+    const linkedLeadQuery = (!targetLeadId && newRepId)
+      ? db.collection('representative_leads')
+          .where('representativeId', '==', newRepId)
+          .where('linkedActivityId', '==', activityId)
+          .limit(1)
+      : null;
+    const visitsQuery = newRepId
+      ? db.collection('representative_visits').where('representativeId', '==', newRepId)
+      : null;
+
     // Firestore requires all transaction reads BEFORE any writes
     const commRef = db.doc(`representative_commissions/${entityKey}`);
-    const commSnap = await tx.get(commRef);
+    const [commSnap, leadSnap, linkedLeadSnap, visitsSnap] = await Promise.all([
+      tx.get(commRef),
+      leadRef ? tx.get(leadRef) : Promise.resolve(null),
+      linkedLeadQuery ? tx.get(linkedLeadQuery) : Promise.resolve(null),
+      visitsQuery ? tx.get(visitsQuery) : Promise.resolve(null),
+    ]);
+
+    if (decision === 'approve' || decision === 'reassign') {
+      if (!evidenceSummary || evidenceSummary.trim().length < 10) {
+        deniedOutcome = {
+          kind: 'fail',
+          actorUid: adminUser.uid,
+          actorName: actorDisplayName(adminUser),
+          action: 'attribution_missing_evidence_summary_denied',
+          entityType: 'representative_attribution',
+          entityId: attrRef.id,
+          newValue: { decision, newRepId },
+          reason: 'رفض اعتماد إسناد يدوي لغياب ملخص الدليل (evidenceSummary)',
+          message: 'ملخص دليل الاستقطاب (10 أحرف على الأقل) إلزامي عند الاعتماد الإداري',
+        };
+        return;
+      }
+
+      const toVisitMs = (val) => {
+        if (!val) return 0;
+        if (typeof val.toMillis === 'function') return val.toMillis();
+        if (typeof val === 'number' && Number.isFinite(val)) return val;
+        return 0;
+      };
+      const repVisits = visitsSnap
+        ? visitsSnap.docs
+            .map(d => ({ ...(d.data() || {}), visitId: d.id }))
+            .sort((a, b) => {
+              const bMs = Math.max(toVisitMs(b.visitDateMs ?? b.visitDate), toVisitMs(b.createdAtMs ?? b.createdAt));
+              const aMs = Math.max(toVisitMs(a.visitDateMs ?? a.visitDate), toVisitMs(a.createdAtMs ?? a.createdAt));
+              return bMs - aMs;
+            })
+        : [];
+      let hasVerifiedAcquisitionProof = false;
+
+      if (targetLeadId) {
+        if (!leadSnap || !leadSnap.exists) {
+          deniedOutcome = {
+            kind: 'fail',
+            actorUid: adminUser.uid,
+            actorName: actorDisplayName(adminUser),
+            action: 'attribution_invalid_lead_denied',
+            entityType: 'representative_attribution',
+            entityId: attrRef.id,
+            newValue: { decision, newRepId, leadId: targetLeadId },
+            reason: 'رفض اعتماد إسناد لعدم وجود سجل leadId',
+            message: 'سجل الاستقطاب (leadId) غير موجود ولا يمكن اعتماد الإسناد بدونه',
+          };
+          return;
+        }
+        const leadData = leadSnap.data() || {};
+        if (['rejected', 'expired'].includes(String(leadData.leadStatus || ''))) {
+          deniedOutcome = {
+            kind: 'fail',
+            actorUid: adminUser.uid,
+            actorName: actorDisplayName(adminUser),
+            action: 'attribution_lead_status_invalid_denied',
+            entityType: 'representative_attribution',
+            entityId: attrRef.id,
+            newValue: { decision, newRepId, leadId: targetLeadId, leadStatus: leadData.leadStatus },
+            reason: `رفض اعتماد إسناد لحالة سجل غير مؤهلة (${leadData.leadStatus})`,
+            message: 'سجل الاستقطاب مرفوض أو منتهي الصلاحية ولا يصلح دليلاً للاعتماد',
+          };
+          return;
+        }
+        if (leadData.representativeId !== newRepId && decision === 'approve') {
+          deniedOutcome = {
+            kind: 'fail',
+            actorUid: adminUser.uid,
+            actorName: actorDisplayName(adminUser),
+            action: 'attribution_lead_owner_mismatch_denied',
+            entityType: 'representative_attribution',
+            entityId: attrRef.id,
+            newValue: { decision, newRepId, leadId: targetLeadId, leadRep: leadData.representativeId },
+            reason: 'رفض اعتماد إسناد لأن سجل الاستقطاب لا يخص المندوب المستهدف',
+            message: 'سجل الاستقطاب (leadId) لا يخص هذا المندوب',
+          };
+          return;
+        }
+        const hasLeadVisit =
+          Number(leadData.visitsCount || 0) >= 1 ||
+          (typeof leadData.lastVisitResult === 'string' && leadData.lastVisitResult.trim().length > 0) ||
+          (Array.isArray(leadData.visitProofPhotos) && leadData.visitProofPhotos.length > 0) ||
+          Boolean(leadData.nextFollowUpAtMs) ||
+          repVisits.some(v => v.leadId === targetLeadId && typeof v.result === 'string' && v.result.trim().length > 0);
+        if (!hasLeadVisit) {
+          deniedOutcome = {
+            kind: 'fail',
+            actorUid: adminUser.uid,
+            actorName: actorDisplayName(adminUser),
+            action: 'attribution_no_visit_followup_denied',
+            entityType: 'representative_attribution',
+            entityId: attrRef.id,
+            newValue: { decision, newRepId, leadId: targetLeadId },
+            reason: 'رفض اعتماد إسناد لغياب زيارة أو متابعة ميدانية موثقة',
+            message: 'لا توجد زيارة ميدانية أو متابعة موثقة في سجل الاستقطاب لإثبات استحقاق العمولة',
+          };
+          return;
+        }
+        hasVerifiedAcquisitionProof = true;
+      } else {
+        const hasActivityVisit = repVisits.some(
+          v =>
+            (v.activityId === activityId || v.linkedActivityId === activityId) &&
+            typeof v.result === 'string' &&
+            v.result.trim().length > 0,
+        );
+        const linkedLeadDoc = linkedLeadSnap && !linkedLeadSnap.empty ? linkedLeadSnap.docs[0] : null;
+        const linkedLeadData = linkedLeadDoc ? (linkedLeadDoc.data() || {}) : null;
+        const hasLinkedLeadProof =
+          linkedLeadData &&
+          !['rejected', 'expired'].includes(String(linkedLeadData.leadStatus || '')) &&
+          (Number(linkedLeadData.visitsCount || 0) >= 1 ||
+            (typeof linkedLeadData.lastVisitResult === 'string' && linkedLeadData.lastVisitResult.trim().length > 0) ||
+            (Array.isArray(linkedLeadData.visitProofPhotos) && linkedLeadData.visitProofPhotos.length > 0) ||
+            Boolean(linkedLeadData.nextFollowUpAtMs) ||
+            repVisits.some(v => v.leadId === linkedLeadDoc.id && typeof v.result === 'string' && v.result.trim().length > 0));
+        const isConfirmedForRep =
+          prevAttr?.attributionStatus === 'owner_confirmed' &&
+          prevAttr?.representativeId === newRepId;
+        if (hasActivityVisit || hasLinkedLeadProof || (decision === 'approve' && isConfirmedForRep)) {
+          hasVerifiedAcquisitionProof = true;
+        }
+      }
+
+      if (!hasVerifiedAcquisitionProof) {
+        deniedOutcome = {
+          kind: 'fail',
+          actorUid: adminUser.uid,
+          actorName: actorDisplayName(adminUser),
+          action: 'attribution_missing_acquisition_proof_denied',
+          entityType: 'representative_attribution',
+          entityId: attrRef.id,
+          newValue: { decision, newRepId },
+          reason: 'رفض اعتماد إسناد لعدم وجود leadId مؤكد أو سجل زيارة للمندوب',
+          message: 'يتعذر الاعتماد دون دليل استقطاب موثق (leadId مع زيارة/متابعة أو سجل زيارة أو تأكيد مالك معتمد)',
+        };
+        return;
+      }
+    }
 
     if (decision === 'reject' || decision === 'needs_info' || decision === 'dispute') {
       if (decision === 'reject' && commSnap.exists && commSnap.data().status === 'Paid') {
@@ -1464,6 +1823,7 @@ exports.adminVerifyAttribution = onCall(async r => {
         verifiedByName: actorDisplayName(adminUser),
         verifiedAt: FieldValue.serverTimestamp(),
         verificationReason: reason,
+        adminReason: reason,
         evidenceSummary: evidenceSummary || prevAttr?.evidenceSummary || '',
         adminNotes: adminNotes || prevAttr?.adminNotes || '',
         updatedAt: FieldValue.serverTimestamp(),
@@ -1506,6 +1866,7 @@ exports.adminVerifyAttribution = onCall(async r => {
         verifiedByName: actorDisplayName(adminUser),
         verifiedAt: FieldValue.serverTimestamp(),
         verificationReason: reason,
+        adminReason: reason,
         evidenceSummary: evidenceSummary || prevAttr?.evidenceSummary || '',
         adminNotes: adminNotes || prevAttr?.adminNotes || '',
         createdAt: prevAttr?.createdAt || FieldValue.serverTimestamp(),
@@ -1573,6 +1934,12 @@ exports.adminVerifyAttribution = onCall(async r => {
       });
     }
   });
+
+  if (deniedOutcome) {
+    await persistDeniedAudit(deniedOutcome);
+    if (deniedOutcome.kind === 'deny') deny(deniedOutcome.message);
+    fail(deniedOutcome.message);
+  }
 
   // If the activity is ALREADY published and admin just verified attribution (Method B),
   // trigger idempotent commission issuance now!
@@ -1711,9 +2078,23 @@ exports.resolveRepresentativeDispute = onCall(async r => {
     ? reqId(d.newRepresentativeId, 'معرف المندوب الجديد مطلوب')
     : null;
 
+  let deniedOutcome = null;
+
   await db.runTransaction(async tx => {
     const adminUser = await loadActor(r, tx);
-    if (!isAdminUser(adminUser)) deny('صلاحية الإدارة مطلوبة لحل النزاعات');
+    if (!isAdminUser(adminUser)) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        actorRole: 'user',
+        action: 'dispute_resolve_unauthorized_denied',
+        entityType: 'representative_dispute',
+        entityId: disputeId,
+        reason: 'محاولة حل نزاع دون صلاحية إدارة',
+        message: 'صلاحية الإدارة مطلوبة لحل النزاعات',
+      };
+      return;
+    }
 
     const disputeRef = db.doc(`representative_disputes/${disputeId}`);
     const disputeSnap = await tx.get(disputeRef);
@@ -1726,6 +2107,26 @@ exports.resolveRepresentativeDispute = onCall(async r => {
     const [attrSnap, commSnap] = await Promise.all([tx.get(attrRef), tx.get(commRef)]);
     const attr = attrSnap.exists ? attrSnap.data() : null;
     const comm = commSnap.exists ? commSnap.data() : null;
+
+    if (
+      disp.filedByUid === adminUser.uid ||
+      disp.currentRepresentativeId === adminUser.uid ||
+      attr?.representativeId === adminUser.uid ||
+      attr?.ownerUid === adminUser.uid ||
+      (targetRepId && targetRepId === adminUser.uid)
+    ) {
+      deniedOutcome = {
+        actorUid: adminUser.uid,
+        actorName: actorDisplayName(adminUser),
+        action: 'dispute_self_resolve_denied',
+        entityType: 'representative_dispute',
+        entityId: disputeId,
+        newValue: { decision, targetRepId },
+        reason: 'محاولة المدير البت في نزاع يكون طرفاً فيه أو يخصه',
+        message: 'لا يمكن للمدير البت في نزاع يكون طرفاً فيه أو يخص حسابه',
+      };
+      return;
+    }
 
     if (targetRepId) {
       const repSnap = await tx.get(db.doc(`representatives/${targetRepId}`));
@@ -1745,6 +2146,8 @@ exports.resolveRepresentativeDispute = onCall(async r => {
     if (attr) {
       const attrPatch = {
         openDisputeId: null,
+        verificationReason: reason,
+        adminReason: reason,
         updatedAt: FieldValue.serverTimestamp(),
       };
       if (decision === 'resolved_reassigned' && targetRepId) {
@@ -1801,6 +2204,11 @@ exports.resolveRepresentativeDispute = onCall(async r => {
       });
     }
   });
+
+  if (deniedOutcome) {
+    await persistDeniedAudit(deniedOutcome);
+    deny(deniedOutcome.message);
+  }
 
   return { ok: true };
 });

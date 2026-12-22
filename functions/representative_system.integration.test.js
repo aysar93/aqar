@@ -266,8 +266,19 @@ test('3. Referral Method A, Anti-Self-Referral, Published-Only Commission Engine
   assert.equal((await db.doc(`representative_commissions/venue_${hallId}`).get()).data().commissionAmount, 10000);
   assert.equal((await db.doc(`representative_commissions/venue_${hallId}`).get()).data().commissionRateVersion, 1);
 
-  // New hall published after tariff update gets v2 (12,000 IQD) via Method B Admin Verification!
+  // New hall published after tariff update gets v2 (12,000 IQD) via Method B Admin Verification (with verified lead/visit + evidenceSummary)!
   const hall2Id = U('hall_2');
+  const hall2LeadId = U('lead_hall_2');
+  await db.doc(`representative_leads/${hall2LeadId}`).set({
+    leadId: hall2LeadId,
+    representativeId: uids.rep2,
+    activityType: 'hall',
+    activityName: 'قاعة الفلوجة الذهبية',
+    ownerPhoneNormalized: '+9647705554433',
+    visitsCount: 1,
+    lastVisitResult: 'زيارة ميدانية وموافقة شفهية من المالك',
+    leadStatus: 'under_admin_review',
+  });
   await db.doc(`booking_venues/${hall2Id}`).set({
     ownerId: uids.owner2,
     name: 'قاعة الفلوجة الذهبية',
@@ -280,6 +291,8 @@ test('3. Referral Method A, Anti-Self-Referral, Published-Only Commission Engine
     activityId: hall2Id,
     decision: 'approve',
     representativeId: uids.rep2,
+    leadId: hall2LeadId,
+    evidenceSummary: 'تم التحقق بالاتصال بصاحب القاعة ومطابقة سجل الزيارة الميدانية رقم 1',
     reason: 'تم التحقق بالاتصال بصاحب القاعة ومطابقة سجل الزيارة',
   });
   assert.equal(verifyRes.ok, true);
@@ -388,12 +401,20 @@ test('5. G21 Security & Consistency: Stranger Dispute Blocked, Self-Referral Rej
   assert.equal(selfResolve.valid, false);
   assert.equal(selfResolve.selfReferral, true);
 
-  // Method B attribution after publication -> commission created -> reject syncs commission to Rejected
+  // Method B attribution after publication (with visit evidence + evidenceSummary) -> commission created -> reject syncs commission to Rejected
+  await db.doc(`representative_visits/${U('visit_g21')}`).set({
+    visitId: U('visit_g21'),
+    representativeId: uids.rep1,
+    activityId: venueId,
+    result: 'توثيق زيارة ميدانية لموقع شاليه النخيل',
+    visitDateMs: Date.now(),
+  });
   await call('adminVerifyAttribution', uids.admin, {
     activityType: 'chalet',
     activityId: venueId,
     decision: 'approve',
     representativeId: uids.rep1,
+    evidenceSummary: 'تم التوثيق بناءً على سجل الزيارة الميدانية المربوطة بالنشاط',
     reason: 'إسناد مبدئي للمندوب الأول',
   });
   const commPath = `representative_commissions/venue_${venueId}`;

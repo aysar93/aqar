@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/widgets/admin_section_nav_bar.dart';
 import '../../screens/admin/users_management_screen.dart';
@@ -17,6 +18,36 @@ import 'admin_tariff_tab.dart';
 /// Areas / Tariff / Disputes, and Immutable Audit Logs.
 class AdminRepresentativesDashboard extends StatefulWidget {
   const AdminRepresentativesDashboard({super.key});
+
+  /// Client-side pre-check matching `adminVerifyAttribution` evidence & self-action rules.
+  static String? validateManualAttributionDecision({
+    required String activityId,
+    required String decision,
+    required String reason,
+    required String evidenceSummary,
+    String? representativeId,
+    String? currentActorUid,
+  }) {
+    if (activityId.trim().isEmpty) {
+      return 'يرجى إدخال معرّف النشاط (ID).';
+    }
+    if (reason.trim().isEmpty) {
+      return 'السبب الإداري إلزامي قبل تنفيذ القرار.';
+    }
+    if (decision == 'approve' || decision == 'reassign') {
+      final rep = (representativeId ?? '').trim();
+      if (rep.isEmpty) {
+        return 'يرجى إدخال معرّف المندوب المستهدف (UID).';
+      }
+      if (currentActorUid != null && rep == currentActorUid) {
+        return 'لا يمكن للمدير اعتماد أو إسناد استقطاب لحسابه الشخصي.';
+      }
+      if (evidenceSummary.trim().length < 10) {
+        return 'يجب كتابة ملخص دليل استقطاب واضح (10 أحرف على الأقل) قبل اعتماد أو إعادة إسناد الإحالة.';
+      }
+    }
+    return null;
+  }
 
   @override
   State<AdminRepresentativesDashboard> createState() =>
@@ -1907,7 +1938,17 @@ class _AdminRepresentativesDashboardState
                     controller: evidenceCtrl,
                     style: TextStyle(fontFamily: 'Cairo', color: p.textPrimary),
                     decoration: p.inputDecoration(
-                      label: 'ملخص دليل الاستقطاب (زيارة/متابعة/موافقة مالك)',
+                      label:
+                          'ملخص دليل الاستقطاب (إلزامي للاعتماد: زيارة/متابعة/موافقة مالك)',
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'ملاحظة: يجب توفر سجل استقطاب (Lead) بزيارة/متابعة موثقة أو تأكيد المالك، مع كتابة دليل واضح لا يقل عن 10 أحرف قبل الاعتماد.',
+                    style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 11,
+                      color: p.textMuted,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1958,7 +1999,29 @@ class _AdminRepresentativesDashboardState
         ),
       ),
     );
-    if (ok != true || actId.isEmpty || reason.isEmpty) return;
+    if (ok != true) return;
+    final validationError =
+        AdminRepresentativesDashboard.validateManualAttributionDecision(
+      activityId: actId,
+      decision: decision,
+      reason: reason,
+      evidenceSummary: evidence,
+      representativeId: repId,
+      currentActorUid: FirebaseAuth.instance.currentUser?.uid,
+    );
+    if (validationError != null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              validationError,
+              style: const TextStyle(fontFamily: 'Cairo'),
+            ),
+          ),
+        );
+      }
+      return;
+    }
     try {
       await _service.adminVerifyAttribution(
         activityType: lead.activityType,

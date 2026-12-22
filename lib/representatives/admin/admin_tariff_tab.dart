@@ -396,7 +396,7 @@ class _AdminTariffTabState extends State<AdminTariffTab> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'يوجد تعديل تعرفة مجدول (v${pendingTariff['rateVersion'] ?? '-'}) يسري بتاريخ ${formatRepDate(pendingTariff['effectiveFromMs'])}.',
+                        'يوجد تعديل تعرفة مجدول (v${pendingTariff['rateVersion'] ?? '-'}) يسري بتاريخ ${formatRepDateValue(pendingTariff['effectiveFromMs'] ?? pendingTariff['effectiveFrom'] ?? pendingTariff['effectiveAt'], fallback: 'غير محدد')}.',
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: 12,
@@ -509,7 +509,9 @@ class _AdminTariffTabState extends State<AdminTariffTab> {
                 final r = h['commissionRates'] is Map
                     ? Map<String, dynamic>.from(h['commissionRates'] as Map)
                     : const <String, dynamic>{};
-                final dt = parseRepDate(h['createdAtMs']);
+                final dt = parseRepDate(
+                  h['createdAtMs'] ?? h['createdAt'] ?? h['effectiveFromMs'],
+                );
                 return RepCard(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.all(12),
@@ -536,7 +538,7 @@ class _AdminTariffTabState extends State<AdminTariffTab> {
                             ),
                           ),
                           Text(
-                            formatRepDate(dt),
+                            formatRepDateValue(dt, fallback: 'غير محدد'),
                             style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 11,

@@ -1164,10 +1164,14 @@ class _RepresentativeDashboardScreenState
             else
               ...docs.map((d) {
                 final v = d.data();
-                final dt = parseRepDate(v['visitDate'] ?? v['createdAtMs']);
+                final dt = parseRepDate(
+                  v['visitDateMs'] ?? v['visitDate'] ?? v['createdAtMs'],
+                );
                 final result = (v['result'] ?? 'زيارة ميدانية').toString();
                 final notes = (v['notes'] ?? '').toString();
-                final nextDt = parseRepDate(v['nextFollowUpAt']);
+                final nextDt = parseRepDate(
+                  v['nextFollowUpAtMs'] ?? v['nextFollowUpAt'],
+                );
                 return RepCard(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: Column(
@@ -1469,7 +1473,10 @@ class _RepresentativeDashboardScreenState
                 final status = (a['attributionStatus'] ?? 'pending').toString();
                 final type = (a['activityType'] ?? '').toString();
                 final actId = (a['activityId'] ?? d.id).toString();
-                final reason = (a['adminReason'] ?? a['rejectionReason'] ?? '')
+                final reason = (a['verificationReason'] ??
+                        a['adminReason'] ??
+                        a['rejectionReason'] ??
+                        '')
                     .toString();
                 final statusLabel = switch (status) {
                   'owner_confirmed' => 'مؤكدة من المالك',

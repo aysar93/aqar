@@ -20,8 +20,31 @@ DateTime? parseRepDate(dynamic value) {
   if (value == null) return null;
   if (value is Timestamp) return value.toDate();
   if (value is DateTime) return value;
-  if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
-  if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  if (value is int) {
+    if (value <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(value);
+  }
+  if (value is num) {
+    if (!value.isFinite || value <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  }
+  if (value is String) {
+    final s = value.trim();
+    if (s.isEmpty) return null;
+    final asInt = int.tryParse(s);
+    if (asInt != null && asInt > 0) {
+      return DateTime.fromMillisecondsSinceEpoch(asInt);
+    }
+    return DateTime.tryParse(s);
+  }
+  if (value is Map) {
+    final sec = value['_seconds'] ?? value['seconds'];
+    if (sec is num && sec.isFinite && sec > 0) {
+      final nano = value['_nanoseconds'] ?? value['nanoseconds'] ?? 0;
+      final nanoMs = (nano is num && nano.isFinite) ? (nano ~/ 1000000) : 0;
+      return DateTime.fromMillisecondsSinceEpoch(sec.toInt() * 1000 + nanoMs);
+    }
+  }
   return null;
 }
 
@@ -42,6 +65,12 @@ String formatRepDate(DateTime? dt) {
   final m = dt.month.toString().padLeft(2, '0');
   final d = dt.day.toString().padLeft(2, '0');
   return '$y/$m/$d';
+}
+
+String formatRepDateValue(dynamic value, {String fallback = 'غير محدد'}) {
+  final dt = parseRepDate(value);
+  if (dt == null) return fallback;
+  return formatRepDate(dt);
 }
 
 String activityTypeLabelAr(String? type) {
