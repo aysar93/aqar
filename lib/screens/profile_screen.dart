@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'my_properties_screen.dart';
 import 'admin/admin_dashboard.dart';
 import '../representatives/rep/rep_dashboard_screen.dart';
+import '../bookings/admin/booking_finance_reviewer_dashboard_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'settings_screen.dart';
 import '../bottom_sheets/terms_sheet.dart';
@@ -20,6 +21,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool isAdmin = false;
+  bool canReviewBookingPayments = false;
   bool isRepresentative = false;
   bool loading = true;
   String phone = "";
@@ -41,6 +43,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       if (doc.exists) {
         isAdmin = doc.data()?['isAdmin'] == true;
+        canReviewBookingPayments = doc.data()?['canReviewBookingPayments'] == true;
         isRepresentative = doc.data()?['isRepresentative'] == true &&
             doc.data()?['representativeStatus'] != 'terminated';
         phone = doc.data()?['phone'] ?? "";
@@ -187,6 +190,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     context,
                     MaterialPageRoute(
                       builder: (_) => const RepresentativeDashboardScreen(),
+                    ),
+                  );
+                },
+              ),
+
+            if (canReviewBookingPayments || isAdmin)
+              menuItem(
+                context,
+                Icons.fact_check_outlined,
+                "بوابة المراجع المالي للحجوزات",
+                () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const BookingFinanceReviewerDashboardScreen(),
                     ),
                   );
                 },

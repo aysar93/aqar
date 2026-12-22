@@ -112,7 +112,18 @@ test('owner management, closures, private availability, transfer, QR and complet
   const settled=(await bookingRef.get()).data();
   assert.equal(settled.ownerSettled,19000);assert.equal(settled.platformCommission,1000);
   await assert.rejects(call('actOnBooking','xreviewer',{bookingId:'xqr',action:'settleOwner',settlementReference:'r'}));
-  const draft=await call('saveBookingVenue','xowner',{...payload,active:false});
+  await db.doc('settings/booking_categories_public').set({
+    chalet: { name: 'شاليه', deposit: 20000 },
+    farm: { name: 'مزرعة', deposit: 35000 },
+    hall: { name: 'قاعة', deposit: 100000 },
+    other: { name: 'أخرى', deposit: 25000 },
+  });
+  let draft;
+  try {
+    draft=await call('saveBookingVenue','xowner',{...payload,active:false});
+  } finally {
+    await db.doc('settings/booking_categories_public').delete().catch(()=>null);
+  }
   await assert.rejects(call('saveBookingVenue','xadmin',{...payload,id:draft.id,active:true}));
   const proofPath=`booking_ownership_documents/${draft.id}/xowner/proof.jpg`;
   await getStorage().bucket().file(proofPath).save(Buffer.from('fixture'),{resumable:false,metadata:{contentType:'image/jpeg'}});

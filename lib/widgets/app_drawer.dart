@@ -32,6 +32,7 @@ import '../office/screens/office_dashboard.dart';
 import '../office/services/office_service.dart';
 import '../office/models/office_model.dart';
 import '../representatives/rep/rep_dashboard_screen.dart';
+import '../bookings/admin/booking_finance_reviewer_dashboard_screen.dart';
 
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
@@ -758,6 +759,22 @@ class _AppDrawerState extends State<AppDrawer> {
                                 MaterialPageRoute(
                                   builder: (_) =>
                                       const RepresentativeDashboardScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ]),
+                      if (userProvider.canReviewBookingPayments || isAdmin)
+                        compactSection([
+                          drawerItem(
+                            Icons.fact_check_outlined,
+                            "بوابة المراجع المالي للحجوزات",
+                            () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const BookingFinanceReviewerDashboardScreen(),
                                 ),
                               );
                             },

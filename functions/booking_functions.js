@@ -834,16 +834,47 @@ exports.setVenueFeatured = onCall(async r => {
   return { ok: true, venueId, isFeatured };
 });
 
+async function resolveCategoryDeposit(tx, category) {
+  if (!category || typeof category !== 'string') return null;
+  const readCatDeposit = (catData) => {
+    const conf = catData && catData[category];
+    if (conf && Number.isSafeInteger(conf.deposit) && conf.deposit > 0) return conf.deposit;
+    if (Number.isSafeInteger(conf) && conf > 0) return conf;
+    return null;
+  };
+  const pubCatDoc = await tx.get(db.doc('settings/booking_categories_public'));
+  if (pubCatDoc.exists) {
+    const v = readCatDeposit(pubCatDoc.data());
+    if (v) return v;
+  }
+  const catDoc = await tx.get(db.doc('settings/booking_categories'));
+  if (catDoc.exists) {
+    const v = readCatDeposit(catDoc.data());
+    if (v) return v;
+  }
+  const payDoc = await tx.get(db.doc('settings/payment_configuration'));
+  if (payDoc.exists) {
+    const conf = payDoc.data()?.categoryDeposits?.[category];
+    if (Number.isSafeInteger(conf) && conf > 0) return conf;
+  }
+  return null;
+}
+
 exports.rescheduleBooking = onCall(async r => {
   const bookingId = id(r.data.bookingId);
   const newStart = Number(r.data.start);
   const newEnd = Number(r.data.end);
   const reason = text(r.data.reason, 1000);
-  if (!Number.isSafeInteger(newStart) || !Number.isSafeInteger(newEnd) || newStart <= Date.now() || newEnd <= newStart || newEnd - newStart > 31 * 86400000) {
+  const requestedShiftId = typeof r.data.shiftId === 'string' && r.data.shiftId.trim()
+    ? r.data.shiftId.trim()
+    : null;
+  const now = Date.now();
+  if (!Number.isSafeInteger(newStart) || !Number.isSafeInteger(newEnd) || newStart <= now || newEnd <= newStart || newEnd - newStart > 31 * 86400000) {
     fail('موعد إعادة الجدولة غير صالح');
   }
 
   const ref = db.doc(`bookings/${bookingId}`);
+  let resultPayload = { ok: true, bookingId, start: newStart, end: newEnd };
   await db.runTransaction(async tx => {
     const platformDoc = await tx.get(db.doc('booking_settings/platform_controls'));
     if (platformDoc.exists) {
@@ -862,9 +893,34 @@ exports.rescheduleBooking = onCall(async r => {
     if (!['requested', 'held', 'payment_review', 'confirmed'].includes(b.status)) {
       fail('لا يمكن إعادة جدولة حجز مكتمل أو ملغى');
     }
+    if (b.status === 'held' && (!Number.isSafeInteger(b.holdUntil) || b.holdUntil <= now)) {
+      fail('انتهت مهلة هذا الحجز ولا يمكن إعادة جدولته');
+    }
 
-    const venue = (await tx.get(db.doc(`booking_venues/${b.venueId}`))).data();
+    const existingShiftId = b.shiftId || b.pricing?.id || b.pricing?.kind || null;
+    const targetShiftId = requestedShiftId || existingShiftId;
+
+    // Idempotent retry: identical schedule & shift returns cleanly without duplicate audit/notifications.
+    if (b.start === newStart && b.end === newEnd && (!requestedShiftId || targetShiftId === existingShiftId)) {
+      resultPayload = {
+        ok: true,
+        idempotent: true,
+        bookingId,
+        start: b.start,
+        end: b.end,
+        total: b.total,
+        remaining: b.remaining,
+        priceDelta: 0,
+      };
+      return;
+    }
+
+    const venueRef = db.doc(`booking_venues/${b.venueId}`);
+    const venue = (await tx.get(venueRef)).data();
     if (!venue) fail('المكان غير موجود');
+    if (venue.active !== true && u.isAdmin !== true) {
+      fail('هذا المكان غير متاح لإعادة الجدولة حالياً');
+    }
 
     const closures = await tx.get(db.collection('booking_closures').where('venueId', '==', b.venueId));
     if (closures.docs.some(s => s.data().active && overlaps({ start: newStart, end: newEnd }, s.data()))) {
@@ -872,41 +928,127 @@ exports.rescheduleBooking = onCall(async r => {
     }
 
     const occupied = await tx.get(db.collection('bookings').where('venueId', '==', b.venueId));
-    if (occupied.docs.some(s => s.id !== bookingId && blocks(s.data(), Date.now()) && overlaps({ start: newStart, end: newEnd }, s.data()))) {
+    if (occupied.docs.some(s => s.id !== bookingId && blocks(s.data(), now) && overlaps({ start: newStart, end: newEnd }, s.data()))) {
       fail('الموعد الجديد محجوز بالفعل');
     }
+
+    // Preserve historical approved deposit on this booking when recalculating total for the new slot.
+    const historicalDeposit = Number.isSafeInteger(b.deposit) && b.deposit > 0
+      ? b.deposit
+      : policy(() => venueDeposit(venue));
+    const pricedVenue = venue.pricing && venue.pricing.version === 2
+      ? { ...venue, deposit: historicalDeposit, pricing: { ...venue.pricing, deposit: historicalDeposit } }
+      : { ...venue, deposit: historicalDeposit };
+
+    const priced = policy(() => quote(pricedVenue, {
+      ...b,
+      ...(targetShiftId ? { shiftId: targetShiftId, kind: targetShiftId } : {}),
+      start: newStart,
+      end: newEnd,
+    }));
+
+    const oldTotal = Number.isSafeInteger(b.total) ? b.total : priced.total;
+    const newTotal = priced.total;
+    const paid = Number.isSafeInteger(b.paid) && b.paid >= 0 ? b.paid : 0;
+    const priceDelta = newTotal - oldTotal;
+    const newRemaining = Math.max(0, newTotal - paid);
+    const rescheduleCreditDue = paid > newTotal ? paid - newTotal : 0;
+    const nextVer = nextVersion(b);
 
     const previousSchedule = {
       start: b.start,
       end: b.end,
-      pricing: b.pricing,
+      total: oldTotal,
+      remaining: b.remaining,
+      deposit: b.deposit,
+      paid,
+      pricing: b.pricing || null,
+      shiftId: existingShiftId,
     };
 
-    const priced = policy(() => quote(venue, { ...b, start: newStart, end: newEnd }));
+    const afterSchedule = {
+      start: newStart,
+      end: newEnd,
+      total: newTotal,
+      remaining: newRemaining,
+      deposit: b.deposit,
+      paid,
+      pricing: priced.pricing,
+      shiftId: targetShiftId,
+      priceDelta,
+      rescheduleCreditDue,
+    };
 
     tx.update(ref, {
       start: newStart,
       end: newEnd,
+      total: newTotal,
+      remaining: newRemaining,
       pricing: priced.pricing,
-      version: nextVersion(b),
+      ...(targetShiftId ? { shiftId: targetShiftId } : {}),
+      rescheduleCreditDue,
+      lastReschedule: {
+        previousTotal: oldTotal,
+        newTotal,
+        priceDelta,
+        rescheduleCreditDue,
+        reason,
+        actorUid: u.uid,
+        at: now,
+      },
+      version: nextVer,
       updatedAt: FieldValue.serverTimestamp(),
     });
+
+    // Serialize concurrent schedule mutations on this venue via bookingRevision.
+    tx.update(venueRef, { bookingRevision: FieldValue.increment(1) });
 
     tx.create(db.collection('booking_action_audit').doc(), {
       bookingId,
       actorUid: u.uid,
       action: 'reschedule',
-      version: nextVersion(b),
+      version: nextVer,
       before: previousSchedule,
-      after: {
-        start: newStart,
-        end: newEnd,
-      },
+      after: afterSchedule,
       reason,
       createdAt: FieldValue.serverTimestamp(),
     });
+
+    // Deterministic idempotent notifications to affected parties (excluding actor).
+    const notifyTargets = [...new Set([b.customerId, b.ownerId].filter(uid => uid && uid !== u.uid))];
+    for (const recipientUid of notifyTargets) {
+      const notifId = `booking_reschedule_${bookingId}_v${nextVer}_${recipientUid}`;
+      tx.set(db.doc(`notifications/${notifId}`), {
+        userId: recipientUid,
+        type: 'booking',
+        bookingId,
+        venueId: b.venueId,
+        target: 'user',
+        title: 'تمت إعادة جدولة الحجز',
+        message: priceDelta > 0
+          ? `تم تعديل موعد الحجز لـ ${b.venueName || 'المكان'} (فرق السعر +${priceDelta} د.ع).`
+          : priceDelta < 0
+            ? `تم تعديل موعد الحجز لـ ${b.venueName || 'المكان'} (فرق السعر ${priceDelta} د.ع).`
+            : `تم تعديل موعد الحجز لـ ${b.venueName || 'المكان'}.`,
+        isRead: false,
+        createdAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+
+    resultPayload = {
+      ok: true,
+      bookingId,
+      start: newStart,
+      end: newEnd,
+      total: newTotal,
+      remaining: newRemaining,
+      deposit: b.deposit,
+      paid,
+      priceDelta,
+      rescheduleCreditDue,
+    };
   });
-  return { ok: true, bookingId, start: newStart, end: newEnd };
+  return resultPayload;
 });
 
 exports.addBookingAdminNote = onCall(async r => {
@@ -944,6 +1086,50 @@ exports.addBookingAdminNote = onCall(async r => {
       actorUid: u.uid,
       action: 'adminNote',
       after: { noteId, note: noteText },
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+  return { ok: true, bookingId, noteId };
+});
+
+exports.addBookingFinanceNote = onCall(async r => {
+  const bookingId = id(r.data.bookingId);
+  const noteText = text(r.data.note, 2000);
+  const ref = db.doc(`bookings/${bookingId}`);
+
+  let noteId;
+  await db.runTransaction(async tx => {
+    const u = await actor(r, tx);
+    const bSnap = await tx.get(ref);
+    if (!bSnap.exists) fail('الحجز غير موجود');
+    const b = bSnap.data();
+    const venue = (await tx.get(db.doc(`booking_venues/${b.venueId}`))).data();
+    const staff = (await tx.get(db.doc(`booking_venue_staff/${b.venueId}_${u.uid}`))).data();
+    const staffActive = staff?.ownerId === venue?.ownerId && staff?.scopes?.length > 0;
+    requireBookingFinanceAuthority(u, b, staffActive);
+
+    const noteRef = db.collection(`bookings/${bookingId}/finance_notes`).doc();
+    noteId = noteRef.id;
+
+    const entry = {
+      id: noteId,
+      bookingId,
+      reviewerUid: u.uid,
+      reviewerName: displayNameOf(u, u.isAdmin === true ? 'الإدارة' : 'المراجع المالي'),
+      reviewerRole: u.isAdmin === true ? 'admin' : 'finance_reviewer',
+      note: noteText,
+      createdAt: Date.now(),
+    };
+
+    tx.set(noteRef, entry);
+    tx.update(ref, {
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(db.collection('booking_action_audit').doc(), {
+      bookingId,
+      actorUid: u.uid,
+      action: 'financeNote',
+      after: { noteId, note: noteText, reviewerRole: entry.reviewerRole },
       createdAt: FieldValue.serverTimestamp(),
     });
   });
@@ -1103,12 +1289,7 @@ exports.saveBookingVenue = onCall(async r => {
   const ownerId = id(d.ownerId), owner = (await db.doc(`users/${ownerId}`).get()).data();
   if (!owner || owner.isBlocked) fail('حساب المالك غير متاح');
   const ownerDetails = person(owner);
-  // Admin-only deposit enforcement
-  const requestedDeposit = (u.isAdmin === true && (d.deposit ?? d.pricing?.deposit) != null) ? (d.deposit ?? d.pricing?.deposit) : undefined;
-  const initialDeposit = requestedDeposit !== undefined ? policy(() => venueDeposit({ ...d, deposit: requestedDeposit })) : 50000;
-  const pricing = policy(()=>pricingConfig({ ...d, deposit: initialDeposit }));
   const cancellation = policy(()=>cancellationPolicy(d.cancellationPolicy));
-  const basePrice = pricing.pricingMode==='shifts' ? pricing.shifts[0].price : pricing.pricingMode==='hourly' ? pricing.hourlyPrice : d.price;
   const geo={};
   if(d.latitude != null || d.longitude != null) {
     if(typeof d.latitude!=='number' || !Number.isFinite(d.latitude) || d.latitude < -90 || d.latitude > 90 || typeof d.longitude!=='number' || !Number.isFinite(d.longitude) || d.longitude < -180 || d.longitude > 180) fail('إحداثيات غير صالحة');
@@ -1126,16 +1307,49 @@ exports.saveBookingVenue = onCall(async r => {
     const currentOwner = (await tx.get(db.doc(`users/${ownerId}`))).data();
     if (!currentOwner || currentOwner.isBlocked) fail('حساب المالك غير متاح');
     if (previous && previous.ownerId !== ownerId) fail('استخدم طلب نقل الملكية المعتمد');
-    const effectiveDeposit = currentActor.isAdmin === true && requestedDeposit !== undefined
-      ? initialDeposit
-      : (previous?.deposit ?? (requestedDeposit !== undefined ? initialDeposit : 50000));
+
+    // Admin-controlled dynamic deposit resolution (no hardcoded 50000 override on owner venues).
+    const requestedDeposit = (currentActor.isAdmin === true && (d.deposit ?? d.pricing?.deposit) != null)
+      ? (d.deposit ?? d.pricing?.deposit)
+      : undefined;
+    const categoryDeposit = await resolveCategoryDeposit(tx, d.category);
+    let effectiveDeposit;
+    let depositOverride = previous?.depositOverride === true;
+    let depositSource = previous?.depositSource || 'category';
+
+    if (currentActor.isAdmin === true && requestedDeposit !== undefined) {
+      effectiveDeposit = policy(() => venueDeposit({ ...d, deposit: requestedDeposit }));
+      depositOverride = true;
+      depositSource = 'venue_override';
+    } else if (previous?.depositOverride === true && Number.isSafeInteger(previous.deposit) && previous.deposit > 0) {
+      effectiveDeposit = previous.deposit;
+      depositOverride = true;
+      depositSource = 'venue_override';
+    } else if (categoryDeposit !== null) {
+      effectiveDeposit = categoryDeposit;
+      depositOverride = false;
+      depositSource = 'category';
+    } else if (Number.isSafeInteger(previous?.deposit) && previous.deposit > 0) {
+      effectiveDeposit = previous.deposit;
+      depositOverride = false;
+      depositSource = 'legacy_venue';
+    } else {
+      console.error('booking_missing_deposit_policy_on_save', { venueId: ref.id, category: d.category });
+      fail('يجب على الإدارة ضبط قيمة العربون لهذه الفئة قبل إضافة المكان');
+    }
+
+    const pricingInput = d.pricing && typeof d.pricing === 'object' && d.pricing.version === 2
+      ? { ...d, deposit: effectiveDeposit, pricing: { ...d.pricing, deposit: effectiveDeposit } }
+      : { ...d, deposit: effectiveDeposit };
+    const pricing = policy(() => pricingConfig(pricingInput));
+    const basePrice = pricing.pricingMode==='shifts' ? pricing.shifts[0].price : pricing.pricingMode==='hourly' ? pricing.hourlyPrice : d.price;
     if (!money(basePrice, effectiveDeposit)) fail('سعر أو عربون غير صالح');
     const clearLegacyDraft = !(d.pricing && typeof d.pricing === 'object' && d.pricing.version === 2)
       ? { pricing: FieldValue.delete(), pricingDraft: FieldValue.delete() }
       : {};
     tx.set(ref, {ownerId, ownerName: ownerDetails.name, name: text(d.name,200), location: text(d.location,500), category:d.category,
-      ...clearLegacyDraft, ...pricing, ...geo, ...policy(()=>discovery.metadata(d, previous)), ...(!previous && currentActor.isAdmin!==true?{verificationStatus:'pending'}:{}), commissionBps, cancellationPolicy:cancellation, price:basePrice, deposit:effectiveDeposit, terms:text(d.terms,5000), active:d.active === true, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
-    tx.create(db.collection('booking_venue_audit').doc(),{venueId:ref.id,actorUid:u.uid,before:previous || null,after:{...pricing,cancellationPolicy:cancellation,price:basePrice,deposit:effectiveDeposit,terms:d.terms,active:d.active === true},createdAt:FieldValue.serverTimestamp()});
+      ...clearLegacyDraft, ...pricing, ...geo, ...policy(()=>discovery.metadata(d, previous)), ...(!previous && currentActor.isAdmin!==true?{verificationStatus:'pending'}:{}), commissionBps, cancellationPolicy:cancellation, price:basePrice, deposit:effectiveDeposit, depositOverride, depositSource, terms:text(d.terms,5000), active:d.active === true, updatedAt:FieldValue.serverTimestamp()}, {merge:true});
+    tx.create(db.collection('booking_venue_audit').doc(),{venueId:ref.id,actorUid:u.uid,before:previous || null,after:{...pricing,cancellationPolicy:cancellation,price:basePrice,deposit:effectiveDeposit,depositOverride,depositSource,terms:d.terms,active:d.active === true},createdAt:FieldValue.serverTimestamp()});
   });
   return {id:ref.id};
 });
@@ -1158,40 +1372,21 @@ exports.requestBooking = onCall(async r => {
     const existing = await tx.get(ref); if (existing.exists) return;
     const venue = (await tx.get(venueRef)).data();
     if (!venue?.cancellationPolicy) fail('يجب على الإدارة تهيئة سياسة الإلغاء للمكان');
-    let categoryDeposit = null;
-    try {
-      const readCatDeposit = (catData) => {
-        const conf = catData && catData[venue.category];
-        if (conf && Number.isSafeInteger(conf.deposit) && conf.deposit > 0) return conf.deposit;
-        if (Number.isSafeInteger(conf) && conf > 0) return conf;
-        return null;
-      };
-      const pubCatDoc = await tx.get(db.doc('settings/booking_categories_public'));
-      if (pubCatDoc.exists) {
-        categoryDeposit = readCatDeposit(pubCatDoc.data());
-      }
-      if (!categoryDeposit) {
-        const catDoc = await tx.get(db.doc('settings/booking_categories'));
-        if (catDoc.exists) {
-          categoryDeposit = readCatDeposit(catDoc.data());
-        }
-      }
-      if (!categoryDeposit) {
-        const payDoc = await tx.get(db.doc('settings/payment_configuration'));
-        if (payDoc.exists) {
-          const payData = payDoc.data();
-          const conf = payData?.categoryDeposits?.[venue.category];
-          if (Number.isSafeInteger(conf) && conf > 0) {
-            categoryDeposit = conf;
-          }
-        }
-      }
-    } catch (_) {}
-    const expectedDeposit = policy(() => venueDeposit(venue)) || categoryDeposit || 50000;
+    const categoryDeposit = await resolveCategoryDeposit(tx, venue.category);
+    const explicitVenueDeposit = policy(() => venueDeposit(venue));
+    const expectedDeposit = venue.depositOverride === true && explicitVenueDeposit !== null
+      ? explicitVenueDeposit
+      : (categoryDeposit ?? explicitVenueDeposit);
+    if (!expectedDeposit) {
+      console.error('booking_missing_deposit_policy_on_request', { venueId: venueRef.id, category: venue.category });
+      fail('يجب على الإدارة ضبط قيمة العربون لهذه الفئة قبل قبول الحجوزات');
+    }
     if (!venue?.active) fail('هذا المكان غير متاح للحجز حالياً');
     if (venue.ownerId === u.uid) fail('لا يمكنك حجز مكانك الخاص');
-    if (!expectedDeposit || String(d.acceptedTerms ?? '').trim() !== String(venue.terms ?? '').trim() || d.deposit !== expectedDeposit) fail('راجع الأسعار والشروط الحالية');
-    const pricedVenue = venueDeposit(venue) != null ? venue : { ...venue, deposit: expectedDeposit };
+    if (String(d.acceptedTerms ?? '').trim() !== String(venue.terms ?? '').trim() || d.deposit !== expectedDeposit) fail('راجع الأسعار والشروط الحالية');
+    const pricedVenue = venue.pricing && typeof venue.pricing === 'object' && venue.pricing.version === 2
+      ? { ...venue, deposit: expectedDeposit, pricing: { ...venue.pricing, deposit: expectedDeposit } }
+      : { ...venue, deposit: expectedDeposit };
     const priced = policy(() => quote(pricedVenue, { ...d, start, end }));
     if (d.price !== priced.total || d.cancellationPolicy?.freeCancellationHours !== venue.cancellationPolicy?.freeCancellationHours || d.cancellationPolicy?.lateRefundPercent !== venue.cancellationPolicy?.lateRefundPercent) fail('راجع السعر وسياسة الإلغاء');
     const owner = (await tx.get(db.doc(`users/${venue.ownerId}`))).data();
@@ -1201,10 +1396,11 @@ exports.requestBooking = onCall(async r => {
     const closures = await tx.get(db.collection('booking_closures').where('venueId','==',venueRef.id));
     if (closures.docs.some(s=>s.data().active && overlaps({start,end},s.data()))) fail('الموعد غير متاح');
     if (occupied.docs.some(s => blocks(s.data(),Date.now()) && overlaps({start,end},s.data()))) fail('الموعد محجوز');
+    const shiftIdValue = priced.pricing?.id || priced.pricing?.kind || (typeof d.shiftId === 'string' ? d.shiftId : null);
     tx.create(ref, {venueId:venueRef.id, venueName:venue.name, category:venue.category, location:venue.location,
       ownerId:venue.ownerId, ownerName:ownerDetails.name,
       customerId:u.uid, customerName:validatedGuest.customerName, customerPhone:validatedGuest.customerPhone, guestCount:validatedGuest.guestCount,
-      start,end,total:priced.total,pricing:priced.pricing,commissionBps:venue.commissionBps || 0,commissionBasis:'deposit',cancellationPolicy:venue.cancellationPolicy || null,deposit:expectedDeposit,paid:0,remaining:priced.total,terms:venue.terms,
+      start,end,total:priced.total,pricing:priced.pricing,...(shiftIdValue ? { shiftId: shiftIdValue } : {}),commissionBps:venue.commissionBps || 0,commissionBasis:'deposit',cancellationPolicy:venue.cancellationPolicy || null,deposit:expectedDeposit,paid:0,remaining:priced.total,terms:venue.terms,
       notes:typeof d.notes === 'string' ? d.notes.slice(0,1000) : '', status:'requested', version:0,
       createdAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
     tx.create(db.collection('booking_action_audit').doc(),{bookingId:ref.id,actorUid:u.uid,action:'request',version:0,before:null,after:{status:'requested',total:priced.total,deposit:expectedDeposit},createdAt:FieldValue.serverTimestamp()});

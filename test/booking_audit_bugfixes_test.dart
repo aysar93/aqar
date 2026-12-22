@@ -404,12 +404,13 @@ void main() {
       expect(find.widgetWithText(TextField, '1450'), findsOneWidget);
     });
 
-    testWidgets('BookingRequestScreen resolves categoryDeposit for legacy venue and falls back to 50000 when absent',
+    testWidgets('BookingRequestScreen enforces G48 dynamic category deposit and fail-closed policy (no 50000 fallback)',
         (tester) async {
+      // 1. Valid category policy resolves to the admin-approved deposit (75,000).
       await tester.pumpWidget(
         _wrapRtl(
           BookingRequestScreen(
-            key: const ValueKey('legacy_cat_75k'),
+            key: const ValueKey('g48_valid_cat_75k'),
             venueId: 'farm_legacy',
             venue: const {
               'name': 'مزرعة قديمة',
@@ -429,11 +430,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('75,000'), findsWidgets);
+      expect(find.textContaining('50,000'), findsNothing);
 
+      // 2. Missing category policy fails closed (0) and never falls back to legacy 50,000.
       await tester.pumpWidget(
         _wrapRtl(
           BookingRequestScreen(
-            key: const ValueKey('legacy_default_50k'),
+            key: const ValueKey('g48_missing_policy_fail_closed'),
             venueId: 'other_legacy',
             venue: const {
               'name': 'مكان قديم',
@@ -452,7 +455,66 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('50,000'), findsWidgets);
+      expect(find.textContaining('50,000'), findsNothing);
+      expect(find.textContaining('العربون 0'), findsWidgets);
+
+      // 3. Invalid / non-positive category policy (0 or negative) never adopts a fallback deposit.
+      await tester.pumpWidget(
+        _wrapRtl(
+          BookingRequestScreen(
+            key: const ValueKey('g48_invalid_policy_fail_closed'),
+            venueId: 'invalid_policy_venue',
+            venue: const {
+              'name': 'مكان بسياسة غير صالحة',
+              'location': 'الرمادي',
+              'category': 'chalet',
+              'pricingMode': 'fixed',
+              'price': 200000,
+              'terms': 'شروط',
+              'active': true,
+            },
+            intentStore: MemoryIntentStore(),
+            currentUserId: () => 'cust_1',
+            resolveCategoryDeposit: (_) async => -10000,
+            call: (name, data) async => {'slots': []},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('50,000'), findsNothing);
+      expect(find.textContaining('-10,000'), findsNothing);
+      expect(find.textContaining('العربون 0'), findsWidgets);
+
+      // 4. Non-override venue deposit cannot bypass admin category policy (75,000 wins over spoofed 10,000).
+      await tester.pumpWidget(
+        _wrapRtl(
+          BookingRequestScreen(
+            key: const ValueKey('g48_admin_policy_overrides_spoofed'),
+            venueId: 'spoofed_venue',
+            venue: const {
+              'name': 'مزرعة مقيّدة بالسياسة',
+              'location': 'الرمادي',
+              'category': 'farm',
+              'pricingMode': 'fixed',
+              'price': 300000,
+              'deposit': 10000,
+              'depositOverride': false,
+              'terms': 'شروط',
+              'active': true,
+            },
+            intentStore: MemoryIntentStore(),
+            currentUserId: () => 'cust_1',
+            resolveCategoryDeposit: (cat) async => cat == 'farm' ? 75000 : null,
+            call: (name, data) async => {'slots': []},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // BookingRequestScreen's effective deposit bar resolves to the admin category policy (75,000),
+      // never to the non-override spoofed venue deposit (10,000) or legacy 50,000.
+      expect(find.textContaining('العربون 75,000'), findsWidgets);
+      expect(find.textContaining('العربون 10,000'), findsNothing);
+      expect(find.textContaining('50,000'), findsNothing);
     });
   });
 }

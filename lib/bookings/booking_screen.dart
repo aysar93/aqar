@@ -1413,20 +1413,29 @@ class _BookingRequestScreenState extends State<BookingRequestScreen> {
   int? _resolvedCategoryDeposit;
 
   int _effectiveVenueDeposit(Map<String, dynamic> v) {
+    final isOverride = v['depositOverride'] == true;
+    if (isOverride) {
+      try {
+        final explicit = BookingPricingDraft.venueDeposit(v);
+        if (explicit != null && explicit > 0) return explicit;
+      } catch (_) {}
+    }
+    if (_resolvedCategoryDeposit != null && _resolvedCategoryDeposit! > 0) {
+      return _resolvedCategoryDeposit!;
+    }
     try {
       final explicit = BookingPricingDraft.venueDeposit(v);
       if (explicit != null && explicit > 0) return explicit;
     } catch (_) {}
-    if (_resolvedCategoryDeposit != null && _resolvedCategoryDeposit! > 0) {
-      return _resolvedCategoryDeposit!;
-    }
-    return BookingPricingDraft.safeVenueDeposit(v, fallback: 50000);
+    return BookingPricingDraft.safeVenueDeposit(v, fallback: 0);
   }
 
   Future<void> _loadCategoryDepositIfNeeded() async {
-    try {
-      if (BookingPricingDraft.venueDeposit(widget.venue) != null) return;
-    } catch (_) {}
+    if (widget.venue['depositOverride'] == true) {
+      try {
+        if (BookingPricingDraft.venueDeposit(widget.venue) != null) return;
+      } catch (_) {}
+    }
     final category = widget.venue['category']?.toString().trim() ?? '';
     if (category.isEmpty) return;
     int? resolved;

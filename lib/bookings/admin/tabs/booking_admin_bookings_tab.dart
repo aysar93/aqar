@@ -1591,13 +1591,31 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
       setState(() => _busy = true);
       try {
         final duration = currentEnd > currentStart ? (currentEnd - currentStart) : 86400000;
-        final newStart = DateTime(pickedDate.year, pickedDate.month, pickedDate.day, 14, 0).millisecondsSinceEpoch;
+        // Preserve original Baghdad (UTC+3) time-of-day so shift bookings stay aligned with shift check-in.
+        int startMinuteBaghdad = 14 * 60;
+        if (currentStart > 0) {
+          final baghdadOrig = DateTime.fromMillisecondsSinceEpoch(
+            currentStart + 180 * 60000,
+            isUtc: true,
+          );
+          startMinuteBaghdad = baghdadOrig.hour * 60 + baghdadOrig.minute;
+        }
+        final newStart = DateTime.utc(
+          pickedDate.year,
+          pickedDate.month,
+          pickedDate.day,
+          startMinuteBaghdad ~/ 60,
+          startMinuteBaghdad % 60,
+        ).millisecondsSinceEpoch - 180 * 60000;
         final newEnd = newStart + duration;
+        final pricingMap = data['pricing'] is Map ? data['pricing'] as Map : null;
+        final shiftId = (data['shiftId'] ?? pricingMap?['id'] ?? pricingMap?['kind'])?.toString();
 
         await bookingCall('rescheduleBooking', {
           'bookingId': widget.bookingId,
           'start': newStart,
           'end': newEnd,
+          if (shiftId != null && shiftId.trim().isNotEmpty) 'shiftId': shiftId.trim(),
           'reason': reasonCtrl.text.trim(),
         });
         if (mounted) {

@@ -5,10 +5,10 @@ const amount = n => Number.isSafeInteger(n) && n > 0;
 function validate(p) {
  if(!p||p.version!==2||p.timeZone!=='Asia/Baghdad'||!amount(p.deposit))fail('سياسة غير صالحة');
  if(!Array.isArray(p.weekendDays)||p.weekendDays.some(d=>!Number.isInteger(d)||d<0||d>6)||new Set(p.weekendDays).size!==p.weekendDays.length)fail('أيام عطلة غير صالحة');
- if(!Array.isArray(p.shifts)||p.shifts.length!==3)fail('ثلاثة تعريفات مطلوبة');
+ if(!Array.isArray(p.shifts)||p.shifts.length<3||p.shifts.length>4)fail('تعريفات الفترات غير صالحة');
  const kinds=new Set();let active=0;
  for(const s of p.shifts) {
-  if(!['morning','evening','full_day'].includes(s.kind)||kinds.has(s.kind)||typeof s.enabled!=='boolean')fail('نوع فترة غير صالح');kinds.add(s.kind);
+  if(!['morning','evening','night','full_day'].includes(s.kind)||kinds.has(s.kind)||typeof s.enabled!=='boolean')fail('نوع فترة غير صالح');kinds.add(s.kind);
   if(!s.enabled)continue;active++;
   if(!Number.isInteger(s.startMinute)||s.startMinute<0||s.startMinute>=1440||!Number.isInteger(s.endMinute)||s.endMinute<0||s.endMinute>=1440||![0,1].includes(s.endDayOffset))fail('وقت غير صالح');
   const duration=s.endMinute+s.endDayOffset*1440-s.startMinute;

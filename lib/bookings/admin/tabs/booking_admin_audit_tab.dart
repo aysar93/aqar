@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../booking_admin_theme.dart';
+import '../../booking_error_messages.dart';
 
 class BookingAdminAuditTab extends StatefulWidget {
   final Stream<QuerySnapshot<Map<String, dynamic>>>? auditStream;
@@ -40,6 +42,10 @@ class _BookingAdminAuditTabState extends State<BookingAdminAuditTab>
       children: [
         // بطاقة صلاحيات المستخدم الحالي (SaaS Current Admin Identity)
         _buildUserPermissionsCard(uid),
+        const SizedBox(height: 16),
+
+        // إدارة تعيين وإلغاء تعيين المراجعين الماليين (للإدارة فقط)
+        _buildFinancialReviewersManagementCard(uid),
         const SizedBox(height: 16),
 
         // ضوابط وقواعد الأمان المشددة (Security Controls)
@@ -279,6 +285,324 @@ class _BookingAdminAuditTabState extends State<BookingAdminAuditTab>
         );
       },
     );
+  }
+
+  Widget _buildFinancialReviewersManagementCard(String? currentUid) {
+    if (Firebase.apps.isEmpty || currentUid == null) {
+      return const SizedBox.shrink();
+    }
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('users').doc(currentUid).snapshots(),
+      builder: (context, actorSnap) {
+        if (actorSnap.data?.data()?['isAdmin'] != true) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BookingAdminTheme.cardDecoration(
+            context: context,
+            borderColor: BookingAdminTheme.gold.withValues(alpha: 0.35),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.account_balance_outlined, size: 20, color: BookingAdminTheme.gold),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'إدارة المراجعين الماليين للحجوزات',
+                      style: TextStyle(
+                        color: BookingAdminTheme.text(context),
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Cairo',
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _openAssignReviewerDialog(currentUid),
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 16, color: BookingAdminTheme.gold),
+                    label: const Text(
+                      'تعيين مراجع',
+                      style: TextStyle(color: BookingAdminTheme.gold, fontFamily: 'Cairo', fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('users')
+                    .where('canReviewBookingPayments', isEqualTo: true)
+                    .limit(30)
+                    .snapshots(),
+                builder: (context, revSnap) {
+                  final reviewers = revSnap.data?.docs ?? const [];
+                  if (reviewers.isEmpty) {
+                    return Text(
+                      'لا يوجد مراجعون ماليون معينون حالياً.',
+                      style: TextStyle(
+                        color: BookingAdminTheme.textMute(context),
+                        fontSize: 12,
+                        fontFamily: 'Cairo',
+                      ),
+                    );
+                  }
+                  return Column(
+                    children: reviewers.map((doc) {
+                      final d = doc.data();
+                      final isSelf = doc.id == currentUid;
+                      final grantedBy = (d['bookingFinanceGrantedBy'] ?? '—').toString();
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: BookingAdminTheme.surfaceSecondary(context),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${d['name'] ?? d['email'] ?? doc.id}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: BookingAdminTheme.text(context),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                      fontFamily: 'Cairo',
+                                    ),
+                                  ),
+                                  Text(
+                                    '${d['phone'] ?? d['email'] ?? doc.id} · بواسطة: $grantedBy',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: BookingAdminTheme.textMute(context),
+                                      fontSize: 11,
+                                      fontFamily: 'Cairo',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!isSelf)
+                              TextButton(
+                                onPressed: () => _toggleFinanceReviewer(doc.id, false),
+                                child: const Text(
+                                  'إلغاء التعيين',
+                                  style: TextStyle(
+                                    color: Color(0xFFEF4444),
+                                    fontFamily: 'Cairo',
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 6),
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('booking_finance_audit')
+                    .orderBy('createdAt', descending: true)
+                    .limit(5)
+                    .snapshots(),
+                builder: (context, auditSnap) {
+                  final logs = auditSnap.data?.docs ?? const [];
+                  if (logs.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'آخر تعديلات دور المراجع المالي:',
+                        style: TextStyle(
+                          color: BookingAdminTheme.textMute(context),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      ...logs.map((l) {
+                        final ld = l.data();
+                        final action = ld['after'] == true ? 'تعيين' : 'إلغاء';
+                        return Text(
+                          '• $action للمستخدم ${ld['targetUid'] ?? '—'} بواسطة ${ld['actorUid'] ?? '—'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: BookingAdminTheme.textMute(context),
+                            fontSize: 11,
+                            fontFamily: 'Cairo',
+                          ),
+                        );
+                      }),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _toggleFinanceReviewer(String targetUid, bool enabled) async {
+    try {
+      await FirebaseFunctions.instance
+          .httpsCallable('setBookingPaymentReviewer')
+          .call({
+        'userId': targetUid,
+        'enabled': enabled,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled ? 'تم تعيين المراجع المالي بنجاح' : 'تم إلغاء تعيين المراجع المالي بنجاح',
+            style: const TextStyle(fontFamily: 'Cairo'),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            bookingActionErrorMessage(e),
+            style: const TextStyle(fontFamily: 'Cairo'),
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openAssignReviewerDialog(String currentUid) async {
+    final queryCtrl = TextEditingController();
+    String? errorMsg;
+    bool busy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: BookingAdminTheme.surface(context),
+            title: const Text(
+              'تعيين مراجع مالي موجود',
+              style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'أدخل معرّف المستخدم (UID) أو رقم الهاتف أو البريد الإلكتروني لحساب موجود مسبقاً (دون إنشاء UID جديد):',
+                  style: TextStyle(fontFamily: 'Cairo', fontSize: 12, color: BookingAdminTheme.textMute(context)),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: queryCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'UID أو البريد أو رقم الهاتف...',
+                  ),
+                ),
+                if (errorMsg != null) ...[
+                  const SizedBox(height: 8),
+                  Text(errorMsg!, style: const TextStyle(fontFamily: 'Cairo', fontSize: 11.5, color: Color(0xFFEF4444))),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: busy ? null : () => Navigator.pop(ctx), child: const Text('إلغاء')),
+              ElevatedButton(
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final raw = queryCtrl.text.trim();
+                        if (raw.isEmpty) return;
+                        setDlg(() {
+                          busy = true;
+                          errorMsg = null;
+                        });
+                        try {
+                          String? foundUid;
+                          final direct = await FirebaseFirestore.instance.collection('users').doc(raw).get();
+                          if (direct.exists) {
+                            foundUid = direct.id;
+                          } else {
+                            final byEmail = await FirebaseFirestore.instance
+                                .collection('users')
+                                .where('email', isEqualTo: raw.toLowerCase())
+                                .limit(1)
+                                .get();
+                            if (byEmail.docs.isNotEmpty) {
+                              foundUid = byEmail.docs.first.id;
+                            } else {
+                              final byPhone = await FirebaseFirestore.instance
+                                  .collection('users')
+                                  .where('phone', isEqualTo: raw)
+                                  .limit(1)
+                                  .get();
+                              if (byPhone.docs.isNotEmpty) foundUid = byPhone.docs.first.id;
+                            }
+                          }
+                          if (foundUid == null) {
+                            setDlg(() {
+                              busy = false;
+                              errorMsg = 'لم يتم العثور على مستخدم مطابق.';
+                            });
+                            return;
+                          }
+                          if (foundUid == currentUid) {
+                            setDlg(() {
+                              busy = false;
+                              errorMsg = 'لا يمكنك تعيين نفسك مراجعاً مالياً.';
+                            });
+                            return;
+                          }
+                          await FirebaseFunctions.instance
+                              .httpsCallable('setBookingPaymentReviewer')
+                              .call({
+                            'userId': foundUid,
+                            'enabled': true,
+                          });
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('تم تعيين المراجع المالي بنجاح', style: TextStyle(fontFamily: 'Cairo')),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          setDlg(() {
+                            busy = false;
+                            errorMsg = bookingActionErrorMessage(e);
+                          });
+                        }
+                      },
+                child: const Text('تعيين'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    queryCtrl.dispose();
   }
 
   Widget _permItem(String label, bool granted) {

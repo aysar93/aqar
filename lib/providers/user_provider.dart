@@ -12,6 +12,7 @@ class UserProvider extends ChangeNotifier {
   String phone = "";
   String photoUrl = "";
   bool isAdmin = false;
+  bool canReviewBookingPayments = false;
   bool isRepresentative = false;
   String representativeCode = "";
   String representativeStatus = "";
@@ -38,6 +39,7 @@ class UserProvider extends ChangeNotifier {
       phone = (data["phone"] ?? "").toString();
       photoUrl = (data["photoUrl"] ?? data["photo"] ?? "").toString();
       isAdmin = data["isAdmin"] == true;
+      canReviewBookingPayments = data["canReviewBookingPayments"] == true;
       isRepresentative = data["isRepresentative"] == true;
       representativeCode = (data["representativeCode"] ?? "").toString();
       representativeStatus = (data["representativeStatus"] ?? "").toString();
@@ -46,6 +48,7 @@ class UserProvider extends ChangeNotifier {
       phone = "";
       photoUrl = "";
       isAdmin = false;
+      canReviewBookingPayments = false;
       isRepresentative = false;
       representativeCode = "";
       representativeStatus = "";
@@ -107,6 +110,7 @@ class UserProvider extends ChangeNotifier {
     phone = "";
     photoUrl = "";
     isAdmin = false;
+    canReviewBookingPayments = false;
     isRepresentative = false;
     representativeCode = "";
     representativeStatus = "";
