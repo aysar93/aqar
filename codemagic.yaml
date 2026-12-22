@@ -75,8 +75,10 @@ workflows:
       vars:
         APPLE_TEAM_ID: "H96JUT8PUM"
         APP_BUNDLE_ID: "com.andalus.aqar"
+        # Single source of truth is pubspec.yaml (`version: X.Y.Z+N`);
+        # Build script verifies parity and resolves build-name/build-number from pubspec.yaml.
         APP_BUILD_NAME: "1.0.9"
-        APP_BUILD_NUMBER: "29"
+        APP_BUILD_NUMBER: "30"
       flutter: 3.44.8
       xcode: latest
 
@@ -120,9 +122,21 @@ workflows:
 
       - name: Build signed IPA
         script: |
+          set -euo pipefail
+          PUBSPEC_VERSION=$(grep -E '^version:' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*//; s/[[:space:]]*$//')
+          PUBSPEC_BUILD_NAME="${PUBSPEC_VERSION%%+*}"
+          PUBSPEC_BUILD_NUMBER="${PUBSPEC_VERSION##*+}"
+          if [ -z "$PUBSPEC_BUILD_NAME" ] || [ -z "$PUBSPEC_BUILD_NUMBER" ] || [ "$PUBSPEC_BUILD_NAME" = "$PUBSPEC_VERSION" ]; then
+            echo "ERROR: Invalid version format in pubspec.yaml: '$PUBSPEC_VERSION' (expected X.Y.Z+N)."
+            exit 1
+          fi
+          if [ "$PUBSPEC_BUILD_NAME" != "$APP_BUILD_NAME" ] || [ "$PUBSPEC_BUILD_NUMBER" != "$APP_BUILD_NUMBER" ]; then
+            echo "ERROR: Version drift detected between pubspec.yaml ($PUBSPEC_BUILD_NAME+$PUBSPEC_BUILD_NUMBER) and codemagic.yaml ($APP_BUILD_NAME+$APP_BUILD_NUMBER)."
+            exit 1
+          fi
           flutter build ipa --release \
-            --build-name="$APP_BUILD_NAME" \
-            --build-number="$APP_BUILD_NUMBER" \
+            --build-name="$PUBSPEC_BUILD_NAME" \
+            --build-number="$PUBSPEC_BUILD_NUMBER" \
             --dart-define-from-file=config/media.production.json \
             --export-options-plist="$HOME/export_options.plist"
 

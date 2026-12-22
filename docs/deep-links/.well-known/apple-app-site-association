@@ -22,6 +22,14 @@
           {
             "/": "/aqar-pages/booking/*",
             "comment": "Booking and venue links"
+          },
+          {
+            "/": "/aqar-anbar/ref*",
+            "comment": "Official representative referral smart links"
+          },
+          {
+            "/": "/aqar-pages/ref*",
+            "comment": "Legacy referral smart links"
           }
         ]
       }
