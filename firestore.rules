@@ -98,6 +98,11 @@ service cloud.firestore {
         allow read: if activeUser() && isAdmin();
         allow write: if false;
       }
+
+      match /finance_notes/{noteId} {
+        allow read: if activeUser() && (isAdmin() || bookingFinance());
+        allow write: if false;
+      }
     }
     match /booking_reports/{reportId} {
       allow read: if isAdmin();
@@ -759,19 +764,8 @@ match /users/{userId} {
       isAdmin()
     );
 
-  // إنشاء حساب المستخدم لنفسه فقط.
-  allow create: if isSignedIn() &&
-    request.auth.uid == userId &&
-    request.resource.data.isAdmin == false &&
-    request.resource.data.get('canReviewBookingPayments', false) == false &&
-    request.resource.data.get('canManagePaymentAccounts', false) == false &&
-    request.resource.data.get('canManageRepresentativeFinance', false) == false &&
-    request.resource.data.get('isRepresentative', false) == false &&
-    !('representativeCode' in request.resource.data) &&
-    !('representativeStatus' in request.resource.data) &&
-    request.resource.data.isBlocked == false &&
-    request.resource.data.accountType == 'user' &&
-    request.resource.data.accountMode == 'user';
+  // إنشاء حساب المستخدم وحذفه محصوران بالخادم (Cloud Functions) لمنع تجاوز الحظر وفحص الهوية:
+  allow create: if false;
 
   // التحديث:
 // 1. المستخدم يستطيع تعديل حسابه.
@@ -837,6 +831,8 @@ allow update: if isSignedIn() &&
 
     (
       isAdmin() &&
+      request.auth.uid != userId &&
+      resource.data.get('isAdmin', false) == false &&
       request.resource.data.diff(resource.data)
         .affectedKeys()
         .hasOnly([
@@ -847,13 +843,9 @@ allow update: if isSignedIn() &&
   );
 
   // الحذف:
-  // المستخدم يستطيع حذف حسابه،
-  // والأدمن يستطيع حذف أي مستخدم.
-  allow delete: if isSignedIn() &&
-    (
-      (request.auth.uid == userId && resource.data.get('isBlocked', false) == false) ||
-      isAdmin()
-    );
+  // حذف الحساب يتم حصراً عبر Cloud Function (`deleteUserAccount`) لضمان حماية الإدارة،
+  // وفحص كل قيود الحظر (بما فيها الحظر المؤقت وdisabled)، وحفظ بصمة الهوية وتنظيف الفهارس.
+  allow delete: if false;
 
   match /consents/{version} {
     allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -890,31 +882,27 @@ allow update: if isSignedIn() &&
 match /phone_login_index/{document=**} {
   allow get: if true;
   allow list: if false;
-  allow create: if isSignedIn() &&
-    (
-      (
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.authEmail == request.auth.token.email
-      ) || isAdmin()
-    );
-  allow update, delete: if isAdmin();
+  allow create, update, delete: if false;
 }
 
 match /email_login_index/{document=**} {
   allow get: if true;
   allow list: if false;
-  allow create: if isSignedIn() &&
-    (
-      (
-        request.resource.data.uid == request.auth.uid &&
-        request.resource.data.authEmail == request.auth.token.email
-      ) || isAdmin()
-    );
-  allow update, delete: if isAdmin();
+  allow create, update, delete: if false;
 }
 
 match /auth_rate_limits/{document=**} {
   allow read, write: if false;
+}
+
+match /account_security_audit/{logId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+
+match /blocked_identity_hashes/{hashId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
 }
 
     // ==================================================
@@ -1487,7 +1475,6 @@ match /user_activity/{visitorId} {
 function isRepresentativeFinance() {
   return activeUser() && (
     isAdmin() ||
-    bookingFinance() ||
     get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('canManageRepresentativeFinance', false) == true
   );
 }

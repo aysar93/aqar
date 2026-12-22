@@ -115,7 +115,7 @@ test('cohort gate: removal after planning cancels FCM and OneSignal claims; old 
   const racing={doc:db.doc.bind(db),collection:db.collection.bind(db),runTransaction:async cb=>{transactions++;if(transactions===2)await db.doc('push_bridge_config/rollout').update({'cohort.userIds':[]});return db.runTransaction(cb);}};
   await dispatchBridge(push,racing);assert.equal(sent.length,0);assert.equal(await accepted(),0);
  }
- const e=await inboxEvent('old-bypass');await handlers.sendNotificationToUser.run({data:e.data.after,params:e.params});assert.equal(sent.length,0);
+ const e=await inboxEvent('old-bypass');assert.equal(handlers.sendNotificationToUser,undefined);await db.doc('push_bridge_config/rollout').set(rollout());assert.equal((await handlers.deliverAqarPushNotification.run(e)).skipped,'deferred_to_bridge');assert.equal(sent.length,0);
 });
 
 

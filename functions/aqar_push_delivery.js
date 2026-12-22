@@ -103,10 +103,17 @@ function shouldDeferToBridge(userId, rollout) {
   return Array.isArray(cohortUsers) && cohortUsers.includes(userId);
 }
 
+function deterministicApnsUuid(eventKey, tokenHash) {
+  const hex = hash(`apns:${eventKey}:${tokenHash}`).slice(0, 32);
+  // Format as valid UUID v4 variant for APNs `apns-id`
+  const v = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16).padStart(2, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${v}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
 /**
  * Builds the FCM v1 payload with complete routing metadata and Android/APNs collapse keys.
  */
-function buildFcmMessage(event, token) {
+function buildFcmMessage(event, token, nowMs = Date.now()) {
   const data = {
     notificationId: String(event.notificationId).slice(0, 128),
     userId: String(event.userId).slice(0, 128),
@@ -121,6 +128,7 @@ function buildFcmMessage(event, token) {
     event.type === 'chat_message' && validId(event.chatId)
       ? hash(`chat:${event.chatId}`).slice(0, 32)
       : event.key.slice(0, 32);
+  const apnsExpSec = Math.floor((nowMs + 24 * 3600 * 1000) / 1000);
 
   return {
     token,
@@ -131,6 +139,7 @@ function buildFcmMessage(event, token) {
     },
     android: {
       priority: 'high',
+      ttl: 24 * 3600 * 1000,
       collapseKey: collapse,
       notification: {
         channelId: 'aqar_notifications',
@@ -143,6 +152,8 @@ function buildFcmMessage(event, token) {
         'apns-push-type': 'alert',
         'apns-priority': '10',
         'apns-collapse-id': collapse,
+        'apns-id': deterministicApnsUuid(event.key, hash(token)),
+        'apns-expiration': String(apnsExpSec),
       },
       payload: {
         aps: {
@@ -248,11 +259,14 @@ async function processAqarPushEvent(event, options = {}) {
   if (!targets.length) return { delivered: 0, skipped: 'no_tokens' };
 
   const results = [];
+  const nowMs = Number.isFinite(options.now) ? options.now : Date.now();
+  const allowUncertainRetry = options.allowUncertainRetry === true;
   for (const target of targets) {
-    const deliveryDocId = hash(`aqar_fcm:${push.key}:${target.tokenHash}`);
+    const idempotencyKey = push.key;
+    const deliveryDocId = hash(`aqar_fcm:${idempotencyKey}:${target.tokenHash}`);
     const deliveryRef = db.doc(`push_deliveries/${deliveryDocId}`);
 
-    const claimed = await db.runTransaction(async (tx) => {
+    const claimOutcome = await db.runTransaction(async (tx) => {
       const [claimSnap, latestUser, latestSettings, latestRollout, latestInbox] = await Promise.all([
         tx.get(deliveryRef),
         tx.get(userRef),
@@ -260,60 +274,159 @@ async function processAqarPushEvent(event, options = {}) {
         tx.get(rolloutRef),
         tx.get(inboxRef),
       ]);
-      if (claimSnap.exists) return false;
-      if (!latestInbox.exists || latestInbox.data()?.userId !== push.userId) return false;
-      const latestReadBy = Array.isArray(latestInbox.data()?.readBy) ? latestInbox.data().readBy : [];
-      if (latestReadBy.includes(push.userId)) return false;
-      if (!latestUser.exists || latestUser.data()?.isBlocked === true || latestUser.data()?.notificationsEnabled === false) {
-        return false;
+      if (claimSnap.exists) {
+        const existing = claimSnap.data() || {};
+        const prevStatus = String(existing.deliveryStatus || existing.status || '');
+        const prevPhase = String(existing.phase || '');
+        if (prevStatus === 'accepted' || prevStatus === 'invalid_token') {
+          return { claimed: false, action: 'skip_finalized' };
+        }
+        if (prevStatus === 'attempting') {
+          const updatedMs = timestampMillis(existing.updatedAt);
+          if (updatedMs <= 0 || nowMs - updatedMs < 120000) {
+            return { claimed: false, action: 'skip_in_flight' };
+          }
+          // 120s lock expired: distinguish crash BEFORE sendFcm ('claimed') vs AFTER/DURING sendFcm ('sending' or legacy unset phase)
+          if (prevPhase !== 'claimed' && !allowUncertainRetry) {
+            tx.update(deliveryRef, {
+              status: 'review_required',
+              deliveryStatus: 'review_required',
+              phase: 'uncertain_after_dispatch',
+              errorCode: 'uncertain_post_dispatch_timeout',
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            return { claimed: false, action: 'quarantined_uncertain' };
+          }
+        } else if (prevStatus === 'review_required') {
+          if (prevPhase === 'uncertain_after_dispatch' && !allowUncertainRetry) {
+            return { claimed: false, action: 'skip_uncertain' };
+          }
+          // 'provider_failed' (or legacy review_required) is safe for retry recovery
+        } else {
+          return { claimed: false, action: 'skip_unknown_status' };
+        }
       }
-      if (latestSettings.data()?.allowNotifications === false) return false;
-      if (shouldDeferToBridge(push.userId, latestRollout.data())) return false;
+      if (!latestInbox.exists || latestInbox.data()?.userId !== push.userId) return { claimed: false, action: 'skip_invalid_inbox' };
+      const latestReadBy = Array.isArray(latestInbox.data()?.readBy) ? latestInbox.data().readBy : [];
+      if (latestReadBy.includes(push.userId)) return { claimed: false, action: 'skip_already_read' };
+      if (!latestUser.exists || latestUser.data()?.isBlocked === true || latestUser.data()?.notificationsEnabled === false) {
+        return { claimed: false, action: 'skip_user_disabled' };
+      }
+      if (latestSettings.data()?.allowNotifications === false) return { claimed: false, action: 'skip_global_disabled' };
+      if (shouldDeferToBridge(push.userId, latestRollout.data())) return { claimed: false, action: 'skip_deferred' };
 
       if (push.type === 'chat_message') {
-        if (latestInbox.data()?.unreadCount === 0) return false;
+        if (latestInbox.data()?.unreadCount === 0) return { claimed: false, action: 'skip_chat_read' };
         if (validId(push.messageId)) {
           const msgSnap = await tx.get(db.doc(`chats/${push.chatId}/messages/${push.messageId}`));
           if (msgSnap.exists && (msgSnap.data()?.deletedAt || msgSnap.data()?.isRead === true || msgSnap.data()?.status === 'read')) {
-            return false;
+            return { claimed: false, action: 'skip_chat_read' };
           }
         }
       }
 
-      tx.create(deliveryRef, {
-        status: 'attempting',
-        pipeline: 'aqar_fcm_v1',
-        uid: push.userId,
-        type: String(push.type || 'general'),
-        eventKey: push.key,
-        notificationId: push.notificationId,
-        tokenHash: target.tokenHash,
-        source: target.source,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      return true;
+      if (claimSnap.exists) {
+        tx.update(deliveryRef, {
+          status: 'attempting',
+          deliveryStatus: 'attempting',
+          phase: 'claimed',
+          provider: 'fcm_v1',
+          recipientUid: push.userId,
+          idempotencyKey,
+          dispatchStartedAtMs: nowMs,
+          attemptCount: Number(claimSnap.data()?.attemptCount || 1) + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        tx.create(deliveryRef, {
+          status: 'attempting',
+          deliveryStatus: 'attempting',
+          phase: 'claimed',
+          pipeline: 'aqar_fcm_v1',
+          provider: 'fcm_v1',
+          uid: push.userId,
+          recipientUid: push.userId,
+          type: String(push.type || 'general'),
+          eventKey: idempotencyKey,
+          idempotencyKey,
+          notificationId: push.notificationId,
+          tokenHash: target.tokenHash,
+          source: target.source,
+          attemptCount: 1,
+          dispatchStartedAtMs: nowMs,
+          deliveredAt: null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      return { claimed: true, action: 'claimed' };
     });
 
-    if (!claimed) {
-      results.push({ tokenHash: target.tokenHash, status: 'skipped_duplicate' });
+    if (!claimOutcome.claimed) {
+      if (claimOutcome.action === 'quarantined_uncertain') {
+        logger.error('aqar_fcm_uncertain_outcome', {
+          deliveryDocId,
+          notificationId: push.notificationId,
+          recipientUid: push.userId,
+          provider: 'fcm_v1',
+          deliveryStatus: 'review_required',
+          phase: 'uncertain_after_dispatch',
+          idempotencyKey,
+          type: push.type,
+        });
+        results.push({
+          tokenHash: target.tokenHash,
+          idempotencyKey,
+          provider: 'fcm_v1',
+          deliveryStatus: 'review_required',
+          status: 'uncertain_after_dispatch',
+          errorCode: 'uncertain_post_dispatch_timeout',
+        });
+      } else {
+        results.push({
+          tokenHash: target.tokenHash,
+          idempotencyKey,
+          deliveryStatus: 'skipped_duplicate',
+          status: 'skipped_duplicate',
+        });
+      }
       continue;
     }
 
     try {
-      const message = buildFcmMessage(push, target.token);
+      // Mark transition into external FCM dispatch BEFORE sendFcm so post-send crashes can be separated from pre-send crashes
+      await deliveryRef.update({
+        phase: 'sending',
+        sendAttemptedAtMs: nowMs,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      const message = buildFcmMessage(push, target.token, nowMs);
       const messageId = await sendFcm(message);
       await deliveryRef.update({
         status: 'accepted',
+        deliveryStatus: 'accepted',
+        phase: 'completed',
+        deliveredAt: FieldValue.serverTimestamp(),
         providerMessageId: String(messageId || '').slice(0, 256),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      results.push({ tokenHash: target.tokenHash, status: 'accepted', messageId });
+      results.push({
+        tokenHash: target.tokenHash,
+        idempotencyKey,
+        provider: 'fcm_v1',
+        deliveryStatus: 'accepted',
+        status: 'accepted',
+        messageId,
+      });
     } catch (error) {
       const code = String(error?.code || 'provider_unknown').slice(0, 80);
       const isInvalid = PERMANENT_ERRORS.has(code);
+      const nextStatus = isInvalid ? 'invalid_token' : 'review_required';
+      const nextPhase = isInvalid ? 'permanent_failure' : 'provider_failed';
       await deliveryRef.update({
-        status: isInvalid ? 'invalid_token' : 'review_required',
+        status: nextStatus,
+        deliveryStatus: nextStatus,
+        phase: nextPhase,
         errorCode: code,
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -329,9 +442,25 @@ async function processAqarPushEvent(event, options = {}) {
           }).catch(() => {});
         }
       } else {
-        logger.error('aqar_fcm_delivery_failed', { deliveryDocId, code, type: push.type });
+        logger.error('aqar_fcm_delivery_failed', {
+          deliveryDocId,
+          notificationId: push.notificationId,
+          recipientUid: push.userId,
+          provider: 'fcm_v1',
+          deliveryStatus: nextStatus,
+          idempotencyKey,
+          code,
+          type: push.type,
+        });
       }
-      results.push({ tokenHash: target.tokenHash, status: isInvalid ? 'invalid_token' : 'review_required', code });
+      results.push({
+        tokenHash: target.tokenHash,
+        idempotencyKey,
+        provider: 'fcm_v1',
+        deliveryStatus: nextStatus,
+        status: nextStatus,
+        code,
+      });
     }
   }
 

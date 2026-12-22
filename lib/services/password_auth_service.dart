@@ -1,10 +1,12 @@
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'fcm_service.dart';
 import 'iraqi_phone_service.dart';
+import 'user_service.dart';
 import '../analytics/services/app_activity_service.dart';
 
 class AuthFailure implements Exception {
@@ -34,114 +36,127 @@ class PasswordAuthService {
         .replaceAll('=', '');
   }
 
+  /// Registers a password account strictly via Backend `createPasswordAccount`
+  /// so `blocked_identity_hashes` and login indexes are enforced server-side
+  /// before any user document or Firebase Auth record becomes active.
   static Future<UserCredential> register({
     required String name,
     required String phone,
     required String password,
     String? email,
+    Future<String> Function({
+      required String name,
+      required String phone,
+      required String email,
+      required String password,
+    })? createAccountFn,
+    Future<UserCredential> Function(String authEmail, String password)? signInFn,
+    Future<void> Function(User? user)? afterSignInFn,
   }) async {
+    final cleanName = name.trim();
+    if (cleanName.length < 3) {
+      throw const AuthFailure('يرجى إدخال الاسم الكامل (3 أحرف على الأقل)');
+    }
     final normalizedPhone = IraqiPhoneService.normalize(phone);
     if (normalizedPhone == null) {
       throw const AuthFailure('يرجى إدخال رقم هاتف عراقي صحيح');
     }
     final contactEmail = email?.trim().toLowerCase() ?? '';
-    final authEmail = internalEmailForPhone(normalizedPhone);
-    UserCredential? credential;
+    if (contactEmail.isNotEmpty && !_isValidEmail(contactEmail)) {
+      throw const AuthFailure('البريد الإلكتروني غير صحيح');
+    }
+    if (password.length < 6) {
+      throw const AuthFailure('كلمة المرور يجب أن تتضمن 6 أحرف على الأقل');
+    }
 
     try {
-      final phoneIndex = _firestore
-          .collection('phone_login_index')
-          .doc(indexId(normalizedPhone));
-      if ((await phoneIndex.get()).exists) {
-        throw const AuthFailure('رقم الهاتف مستخدم مسبقًا');
+      final authEmail = createAccountFn != null
+          ? await createAccountFn(
+              name: cleanName,
+              phone: normalizedPhone,
+              email: contactEmail,
+              password: password,
+            )
+          : await _callCreatePasswordAccount(
+              name: cleanName,
+              phone: normalizedPhone,
+              email: contactEmail,
+              password: password,
+            );
+
+      final credential = signInFn != null
+          ? await signInFn(authEmail, password)
+          : await _auth.signInWithEmailAndPassword(
+              email: authEmail,
+              password: password,
+            );
+
+      if (afterSignInFn != null) {
+        await afterSignInFn(credential.user);
+      } else {
+        await _afterSignIn(credential.user);
       }
-
-      credential = await _auth.createUserWithEmailAndPassword(
-        email: authEmail,
-        password: password,
-      );
-      await credential.user!.updateDisplayName(name.trim());
-
-      final userRef = _firestore.collection('users').doc(credential.user!.uid);
-      final emailIndex = contactEmail.isEmpty
-          ? null
-          : _firestore
-              .collection('email_login_index')
-              .doc(indexId(contactEmail));
-
-      await _firestore.runTransaction((transaction) async {
-        final phoneSnapshot = await transaction.get(phoneIndex);
-        if (phoneSnapshot.exists) {
-          throw const AuthFailure('رقم الهاتف مستخدم مسبقًا');
-        }
-        if (emailIndex != null) {
-          final emailSnapshot = await transaction.get(emailIndex);
-          if (emailSnapshot.exists) {
-            throw const AuthFailure('البريد الإلكتروني مستخدم مسبقًا');
-          }
-        }
-
-        transaction.set(userRef, {
-          'uid': credential!.user!.uid,
-          'name': name.trim(),
-          'email': contactEmail,
-          'authEmail': authEmail,
-          'phone': normalizedPhone,
-          'phoneNormalized': normalizedPhone,
-          'photo': '',
-          'photoUrl': '',
-          'provider': 'password',
-          'providers': ['password'],
-          'isAdmin': false,
-          'accountType': 'user',
-          'officeId': '',
-          'activeOfficeId': '',
-          'accountMode': 'user',
-          'isVerified': false,
-          'phoneVerified': false,
-          'isBlocked': false,
-          'createdAt': FieldValue.serverTimestamp(),
-          'lastLogin': FieldValue.serverTimestamp(),
-        });
-        transaction.set(phoneIndex, {
-          'uid': credential.user!.uid,
-          'authEmail': authEmail,
-          'normalizedValue': normalizedPhone,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-        if (emailIndex != null) {
-          transaction.set(emailIndex, {
-            'uid': credential.user!.uid,
-            'authEmail': authEmail,
-            'normalizedValue': contactEmail,
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-        }
-      });
-
-      await _afterSignIn(credential.user);
       return credential;
     } on AuthFailure {
-      if (credential?.user != null) {
-        await credential!.user!.delete().catchError((_) {});
-      }
       rethrow;
+    } on FirebaseFunctionsException catch (error) {
+      throw AuthFailure(_functionsMessage(error));
     } on FirebaseAuthException catch (error) {
-      if (credential?.user != null) {
-        await credential!.user!.delete().catchError((_) {});
-      }
       throw AuthFailure(_authMessage(error));
     } catch (_) {
-      if (credential?.user != null) {
-        await credential!.user!.delete().catchError((_) {});
-      }
       throw const AuthFailure('تعذر إنشاء الحساب، يرجى المحاولة مجددًا');
+    }
+  }
+
+  static Future<String> _callCreatePasswordAccount({
+    required String name,
+    required String phone,
+    required String email,
+    required String password,
+  }) async {
+    final res = await FirebaseFunctions.instance
+        .httpsCallable('createPasswordAccount')
+        .call({
+      'name': name,
+      'phone': phone,
+      'email': email,
+      'password': password,
+    });
+    final data = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : const <String, dynamic>{};
+    final authEmail = (data['authEmail'] ?? '').toString().trim();
+    if (authEmail.isEmpty) {
+      return internalEmailForPhone(phone);
+    }
+    return authEmail;
+  }
+
+  static String _functionsMessage(FirebaseFunctionsException error) {
+    final msg = error.message?.trim() ?? '';
+    switch (error.code) {
+      case 'permission-denied':
+        return msg.isNotEmpty
+            ? msg
+            : 'لا يمكن إنشاء الحساب أو إعادة التسجيل بهذه البيانات بسبب قيد حظر سابق';
+      case 'already-exists':
+        return msg.isNotEmpty ? msg : 'رقم الهاتف أو البريد الإلكتروني مستخدم مسبقًا';
+      case 'invalid-argument':
+        return msg.isNotEmpty ? msg : 'البيانات المدخلة غير صحيحة';
+      case 'resource-exhausted':
+        return msg.isNotEmpty ? msg : 'محاولات كثيرة، يرجى الانتظار والمحاولة لاحقًا';
+      case 'failed-precondition':
+        return msg.isNotEmpty ? msg : 'يتعذر إكمال التسجيل حالياً';
+      default:
+        return msg.isNotEmpty ? msg : 'تعذر إنشاء الحساب، يرجى المحاولة مجددًا';
     }
   }
 
   static Future<UserCredential> signIn({
     required String identifier,
     required String password,
+    Future<String?> Function(String phone)? resolvePhoneFn,
+    Future<String?> Function(String email)? resolveEmailFn,
+    Future<UserCredential> Function(String authEmail, String password)? signInFn,
+    Future<void> Function(User? user)? afterSignInFn,
   }) async {
     final input = identifier.trim();
     String authEmail;
@@ -151,9 +166,18 @@ class PasswordAuthService {
       if (phone == null) {
         throw const AuthFailure('يرجى إدخال رقم هاتف عراقي صحيح');
       }
-      final indexed = await _lookupIdentifier('phone_login_index', phone);
-      authEmail = indexed ?? internalEmailForPhone(phone);
-      return _signInAndComplete(authEmail, password);
+      final resolved = resolvePhoneFn != null
+          ? await resolvePhoneFn(phone)
+          : await _resolveServerIdentifier('resolvePhoneLogin', {'phone': phone});
+      authEmail = (resolved != null && resolved.trim().isNotEmpty)
+          ? resolved.trim()
+          : internalEmailForPhone(phone);
+      return _signInAndComplete(
+        authEmail,
+        password,
+        signInFn: signInFn,
+        afterSignInFn: afterSignInFn,
+      );
     }
 
     final email = input.toLowerCase();
@@ -161,31 +185,62 @@ class PasswordAuthService {
       throw const AuthFailure(
           'أدخل رقم هاتف عراقي أو بريدًا إلكترونيًا صحيحًا');
     }
-    final indexed = await _lookupIdentifier('email_login_index', email);
-    authEmail = indexed ?? email;
-    return _signInAndComplete(authEmail, password);
+    final resolved = resolveEmailFn != null
+        ? await resolveEmailFn(email)
+        : await _resolveServerIdentifier('resolveEmailLogin', {'email': email});
+    authEmail = (resolved != null && resolved.trim().isNotEmpty)
+        ? resolved.trim()
+        : email;
+    return _signInAndComplete(
+      authEmail,
+      password,
+      signInFn: signInFn,
+      afterSignInFn: afterSignInFn,
+    );
   }
 
-  static Future<String?> _lookupIdentifier(
-      String collection, String value) async {
+  static Future<String?> _resolveServerIdentifier(
+    String callableName,
+    Map<String, dynamic> payload,
+  ) async {
     try {
-      final snapshot =
-          await _firestore.collection(collection).doc(indexId(value)).get();
-      return snapshot.data()?['authEmail']?.toString();
+      final res = await FirebaseFunctions.instance
+          .httpsCallable(callableName)
+          .call(payload);
+      final data = res.data is Map ? Map<String, dynamic>.from(res.data as Map) : const <String, dynamic>{};
+      final authEmail = (data['authEmail'] ?? '').toString().trim();
+      return authEmail.isNotEmpty ? authEmail : null;
+    } on FirebaseFunctionsException catch (error) {
+      if (error.code == 'resource-exhausted') {
+        throw AuthFailure(_functionsMessage(error));
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
   static Future<UserCredential> _signInAndComplete(
-      String email, String password) async {
+    String email,
+    String password, {
+    Future<UserCredential> Function(String authEmail, String password)? signInFn,
+    Future<void> Function(User? user)? afterSignInFn,
+  }) async {
     try {
-      final credential = await _auth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      await _afterSignIn(credential.user);
+      final credential = signInFn != null
+          ? await signInFn(email, password)
+          : await _auth.signInWithEmailAndPassword(
+              email: email,
+              password: password,
+            );
+      if (afterSignInFn != null) {
+        await afterSignInFn(credential.user);
+      } else {
+        await _afterSignIn(credential.user);
+      }
       return credential;
+    } on AuthFailure {
+      rethrow;
     } on FirebaseAuthException catch (error) {
       throw AuthFailure(_authMessage(error));
     }
@@ -195,9 +250,9 @@ class PasswordAuthService {
     if (user == null) return;
     final reference = _firestore.collection('users').doc(user.uid);
     final snapshot = await reference.get();
-    if (snapshot.exists && snapshot.data()?['isBlocked'] == true) {
+    if (!snapshot.exists || UserService.isAccountRestrictedData(snapshot.data())) {
       await AppActivityService.instance.signOut();
-      throw const AuthFailure('تم إيقاف هذا الحساب، يرجى التواصل مع الإدارة');
+      throw const AuthFailure('تم إيقاف أو تقييد هذا الحساب، يرجى التواصل مع الإدارة');
     }
     await reference.set(
       {'lastLogin': FieldValue.serverTimestamp()},

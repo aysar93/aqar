@@ -8,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../login_screen.dart';
 import '../main_shell.dart';
 import 'onboarding_screen.dart';
+import '../../services/user_service.dart';
 import 'package:audioplayers/audioplayers.dart';
 import '../../app_updates/app_update_gate.dart';
 
@@ -184,7 +185,8 @@ class _AuthGateState extends State<AuthGate> {
                   body: Center(child: CircularProgressIndicator()),
                 );
               }
-              if (userSnapshot.data?['isBlocked'] == true) {
+              if (userSnapshot.data == null ||
+                  UserService.isAccountRestrictedData(userSnapshot.data)) {
                 if (!_signingOutBlocked) {
                   _signingOutBlocked = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {

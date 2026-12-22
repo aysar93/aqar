@@ -1,6 +1,7 @@
 import '../../widgets/media_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../../core/data/paged_query.dart';
 
@@ -9,6 +10,30 @@ import '../../representatives/services/representative_service.dart';
 
 class UsersManagementScreen extends StatefulWidget {
   const UsersManagementScreen({super.key});
+
+  /// Central UI defense check synced with Firestore Rules & Backend (`account_functions.js`).
+  static String? validateTargetAction({
+    required String action,
+    required String targetUid,
+    required bool targetIsAdmin,
+    String? actorUid,
+  }) {
+    if (actorUid != null && targetUid == actorUid) {
+      return switch (action) {
+        'delete' => 'لا يمكن حذف حسابك الإداري من هذه الشاشة',
+        'promote_rep' => 'لا يمكن للمدير ترقية حسابه الشخصي إلى مندوب',
+        _ => 'لا يمكن تعديل صلاحيات حسابك الإداري بنفسك',
+      };
+    }
+    if (targetIsAdmin) {
+      return switch (action) {
+        'delete' => 'حسابات الإدارة محمية ولا يمكن حذف حساب مدير آخر',
+        'promote_rep' => 'حسابات الإدارة محمية ولا يمكن تحويلها إلى مندوب',
+        _ => 'حسابات الإدارة محمية ولا يمكن تغيير صلاحيتها عبر الإدارة الاعتيادية',
+      };
+    }
+    return null;
+  }
 
   @override
   State<UsersManagementScreen> createState() => _UsersManagementScreenState();
@@ -19,10 +44,27 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _completeUsers;
   ({int total, int admins})? _totals;
   final _pageKey = GlobalKey<PagedQueryBuilderState<Map<String, dynamic>>>();
+  String? get _currentUid => FirebaseAuth.instance.currentUser?.uid;
+
   Future<void> _promoteToRepresentative(
     QueryDocumentSnapshot<Map<String, dynamic>> user,
   ) async {
     final data = user.data();
+    final denial = UsersManagementScreen.validateTargetAction(
+      action: 'promote_rep',
+      targetUid: user.id,
+      targetIsAdmin: data['isAdmin'] == true,
+      actorUid: _currentUid,
+    );
+    if (denial != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(denial),
+        ),
+      );
+      return;
+    }
     final name = (data['name'] ?? data['email'] ?? user.id).toString();
     final targetCtrl = TextEditingController(text: '30');
     final areasCtrl = TextEditingController(text: 'ramadi');
@@ -296,6 +338,22 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
     if (_busy) return;
 
     final data = user.data() as Map<String, dynamic>? ?? {};
+    final targetIsAdmin = data['isAdmin'] == true;
+    final denial = UsersManagementScreen.validateTargetAction(
+      action: 'set_admin',
+      targetUid: user.id,
+      targetIsAdmin: targetIsAdmin,
+      actorUid: _currentUid,
+    );
+    if (denial != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(denial),
+        ),
+      );
+      return;
+    }
     final name = _userName(data);
     final action = value ? 'تعيين هذا المستخدم كمدير؟' : 'إزالة صلاحية المدير؟';
 
@@ -404,6 +462,21 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
     if (_busy) return;
 
     final data = user.data() as Map<String, dynamic>? ?? {};
+    final denial = UsersManagementScreen.validateTargetAction(
+      action: 'delete',
+      targetUid: user.id,
+      targetIsAdmin: data['isAdmin'] == true,
+      actorUid: _currentUid,
+    );
+    if (denial != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(denial),
+        ),
+      );
+      return;
+    }
     final name = _userName(data);
 
     final confirmed = await showDialog<bool>(
@@ -821,73 +894,78 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
                                           _deleteUser(user);
                                         }
                                       },
-                                      itemBuilder: (context) => [
-                                        const PopupMenuItem(
-                                          value: 'promote_rep',
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                Icons.badge_outlined,
-                                                color: _gold,
-                                                size: 19,
+                                      itemBuilder: (context) {
+                                        final isSelf =
+                                            _currentUid != null &&
+                                            user.id == _currentUid;
+                                        final isProtectedAdmin =
+                                            isAdmin || isSelf;
+                                        return [
+                                          if (!isProtectedAdmin)
+                                            const PopupMenuItem(
+                                              value: 'promote_rep',
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.badge_outlined,
+                                                    color: _gold,
+                                                    size: 19,
+                                                  ),
+                                                  SizedBox(width: 9),
+                                                  Text('ترقية إلى مندوب'),
+                                                ],
                                               ),
-                                              SizedBox(width: 9),
-                                              Text('ترقية إلى مندوب'),
-                                            ],
-                                          ),
-                                        ),
-                                        PopupMenuItem(
-                                          value: 'admin',
-                                          child: Row(
-                                            children: [
-                                              const Icon(
-                                                Icons
-                                                    .admin_panel_settings_outlined,
-                                                color: _gold,
-                                                size: 19,
-                                              ),
-                                              const SizedBox(width: 9),
-                                              Text(
-                                                isAdmin
-                                                    ? 'المدير مفعل'
-                                                    : 'تعيين كمدير',
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        if (isAdmin)
-                                          const PopupMenuItem(
-                                            value: 'user',
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  Icons.person_remove_outlined,
-                                                  color: Colors.orangeAccent,
-                                                  size: 19,
-                                                ),
-                                                SizedBox(width: 9),
-                                                Text(
-                                                  'إزالة صلاحية المدير',
-                                                ),
-                                              ],
                                             ),
-                                          ),
-                                        const PopupMenuDivider(),
-                                        const PopupMenuItem(
-                                          value: 'delete',
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                Icons.delete_outline_rounded,
-                                                color: Colors.redAccent,
-                                                size: 19,
+                                          if (!isProtectedAdmin)
+                                            const PopupMenuItem(
+                                              value: 'admin',
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .admin_panel_settings_outlined,
+                                                    color: _gold,
+                                                    size: 19,
+                                                  ),
+                                                  SizedBox(width: 9),
+                                                  Text('تعيين كمدير'),
+                                                ],
                                               ),
-                                              SizedBox(width: 9),
-                                              Text('حذف المستخدم'),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
+                                            ),
+                                          if (isProtectedAdmin)
+                                            const PopupMenuItem(
+                                              enabled: false,
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.shield_outlined,
+                                                    color: _gold,
+                                                    size: 19,
+                                                  ),
+                                                  SizedBox(width: 9),
+                                                  Text('حساب إدارة محمي'),
+                                                ],
+                                              ),
+                                            ),
+                                          if (!isProtectedAdmin)
+                                            const PopupMenuDivider(),
+                                          if (!isProtectedAdmin)
+                                            const PopupMenuItem(
+                                              value: 'delete',
+                                              child: Row(
+                                                children: [
+                                                  Icon(
+                                                    Icons.delete_outline_rounded,
+                                                    color: Colors.redAccent,
+                                                    size: 19,
+                                                  ),
+                                                  SizedBox(width: 9),
+                                                  Text('حذف المستخدم'),
+                                                ],
+                                              ),
+                                            ),
+                                        ];
+                                      },
                                     ),
                                   ],
                                 ),

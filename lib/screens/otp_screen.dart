@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'main_shell.dart';
 import '../analytics/services/app_activity_service.dart';
+import '../services/password_auth_service.dart';
+import '../services/user_service.dart';
 
 class OtpScreen extends StatefulWidget {
   final String verificationId;
@@ -38,9 +40,13 @@ class _OtpScreenState extends State<OtpScreen> {
         smsCode: codeController.text.trim(),
       );
 
-      await FirebaseAuth.instance.signInWithCredential(
+      final credentialResult = await FirebaseAuth.instance.signInWithCredential(
         credential,
       );
+      if (credentialResult.user != null) {
+        await UserService.createOrUpdateSocialUser(credentialResult.user!);
+        await UserService.completeSignIn(credentialResult.user!);
+      }
 
       if (!mounted) return;
 
@@ -51,10 +57,22 @@ class _OtpScreenState extends State<OtpScreen> {
         ),
         (route) => false,
       );
+    } on AuthFailure catch (e) {
+      await AppActivityService.instance.signOut();
+      if (!mounted) return;
+      setState(() {
+        error = e.message;
+      });
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
       setState(() {
         error = e.message ?? "رمز غير صحيح";
+      });
+    } catch (_) {
+      await AppActivityService.instance.signOut();
+      if (!mounted) return;
+      setState(() {
+        error = "تعذر التحقق من الحساب، حاول مجدداً";
       });
     } finally {
       await AppActivityService.instance.finishSignIn();

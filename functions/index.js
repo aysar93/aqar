@@ -1,10 +1,17 @@
-const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getMessaging } = require("firebase-admin/messaging");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
+const {
+  normalizeIraqiPhone,
+  normalizeEmail,
+  sha256Hex,
+  resolveIdentityHmacSecret,
+  identitySecretOptions,
+  evaluateAccountRestriction,
+  findActiveBlockedIdentity,
+} = require("./identity_policy");
 
 initializeApp();
 Object.assign(exports, require('./booking_functions'));
@@ -17,32 +24,28 @@ Object.assign(exports, require('./representative_functions'));
 Object.assign(exports, require('./campaign_functions'));
 Object.assign(exports, require('./account_functions'));
 
-function normalizeIraqiPhone(input) {
-  const localizedDigits = {
-    "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
-    "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9",
-    "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4",
-    "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
-  };
-  let digits = String(input || "")
-    .split("")
-    .map((character) => localizedDigits[character] || character)
-    .join("")
-    .replace(/[^0-9]/g, "");
-
-  if (digits.startsWith("00964")) digits = digits.slice(5);
-  else if (digits.startsWith("964")) digits = digits.slice(3);
-  else if (digits.startsWith("0")) digits = digits.slice(1);
-
-  return /^7\d{9}$/.test(digits) ? `+964${digits}` : null;
-}
-
 function phoneIndexId(phone) {
-  return crypto.createHash("sha256").update(phone).digest("hex");
+  return sha256Hex(phone);
 }
 
 function emailIndexId(email) {
-  return crypto.createHash("sha256").update(email).digest("hex");
+  return sha256Hex(email);
+}
+
+function base64UrlId(value) {
+  return Buffer.from(String(value || "").trim().toLowerCase(), "utf8")
+    .toString("base64url")
+    .replace(/=+$/g, "");
+}
+
+function isUsableLoginIndexData(data) {
+  if (!data || typeof data !== "object") return false;
+  const status = String(data.status || "").trim().toLowerCase();
+  if (status === "reserved" || status === "deleted" || status === "inactive") {
+    return false;
+  }
+  const authEmail = String(data.authEmail || "").trim().toLowerCase();
+  return Boolean(authEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authEmail));
 }
 
 function legacyPhoneForms(phone) {
@@ -50,34 +53,79 @@ function legacyPhoneForms(phone) {
   return [phone, `0${national}`, national, `964${national}`, `00964${national}`];
 }
 
-async function consumeAuthAttempt(request, action) {
-  const ip = request.rawRequest?.ip || "unknown";
-  const key = crypto.createHash("sha256").update(`${action}:${ip}`).digest("hex");
-  const reference = db.collection("auth_rate_limits").doc(key);
-  const now = Date.now();
-  await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(reference);
-    const data = snapshot.data() || {};
-    const windowStartedAt = Number(data.windowStartedAt || 0);
-    const withinWindow = now - windowStartedAt < 15 * 60 * 1000;
-    const count = withinWindow ? Number(data.count || 0) + 1 : 1;
-    if (count > 25) {
+function extractClientIp(request) {
+  const forwarded = String(request.rawRequest?.headers?.["x-forwarded-for"] || "")
+    .split(",")[0]
+    .trim();
+  return String(request.rawRequest?.ip || forwarded || "unknown").trim() || "unknown";
+}
+
+async function consumeAuthAttempt(request, action, firestore = db, options = {}) {
+  const ip = extractClientIp(request);
+  const maxAttempts = Number.isFinite(options.maxAttempts) ? options.maxAttempts : 25;
+  const now = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const bucketKeys = [sha256Hex(`${action}:${ip}`)];
+  const identifierKey = String(options.identifierKey || "").trim();
+  if (identifierKey) {
+    bucketKeys.push(sha256Hex(`${action}:id:${identifierKey}`));
+  }
+  const refs = bucketKeys.map((key) => firestore.collection("auth_rate_limits").doc(key));
+  await firestore.runTransaction(async (transaction) => {
+    const snapshots = await Promise.all(refs.map((reference) => transaction.get(reference)));
+    const nextCounts = snapshots.map((snapshot) => {
+      const data = snapshot.data() || {};
+      const windowStartedAt = Number(data.windowStartedAt || 0);
+      const withinWindow = now - windowStartedAt < 15 * 60 * 1000;
+      const count = withinWindow ? Number(data.count || 0) + 1 : 1;
+      return { withinWindow, windowStartedAt, count };
+    });
+    if (nextCounts.some((entry) => entry.count > maxAttempts)) {
       throw new HttpsError("resource-exhausted", "محاولات كثيرة، حاول لاحقًا");
     }
-    transaction.set(reference, {
-      action,
-      count,
-      windowStartedAt: withinWindow ? windowStartedAt : now,
-      updatedAt: FieldValue.serverTimestamp(),
+    refs.forEach((reference, index) => {
+      const entry = nextCounts[index];
+      transaction.set(reference, {
+        action,
+        count: entry.count,
+        windowStartedAt: entry.withinWindow ? entry.windowStartedAt : now,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     });
   });
 }
 
-exports.createPasswordAccount = onCall(async (request) => {
-  await consumeAuthAttempt(request, "register");
+async function createPasswordAccountCore(request, options = {}) {
+  const firestore = options.firestore || db;
+  const authAdmin = options.authAdmin || getAuth();
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+
+  if (!options.skipRateLimit) {
+    await consumeAuthAttempt(request, "register", firestore);
+  }
+
+  // Prevent an already-restricted/blocked authenticated user (via any restriction field) from creating an alternate account
+  if (request.auth?.uid) {
+    const callerSnap = await firestore.doc(`users/${request.auth.uid}`).get();
+    const callerData = callerSnap.data() || {};
+    if (evaluateAccountRestriction(callerData, null, nowMs).restricted) {
+      throw new HttpsError("permission-denied", "الحساب الحالي مقيد ولا يمكن إنشاء حساب بديل");
+    }
+    if (authAdmin && typeof authAdmin.getUser === "function") {
+      let callerAuthRecord = null;
+      try {
+        callerAuthRecord = await authAdmin.getUser(request.auth.uid);
+      } catch (e) {
+        if (e?.code !== "auth/user-not-found") throw e;
+      }
+      if (evaluateAccountRestriction(callerData, callerAuthRecord, nowMs).restricted) {
+        throw new HttpsError("permission-denied", "الحساب الحالي مقيد ولا يمكن إنشاء حساب بديل");
+      }
+    }
+  }
+
   const name = String(request.data?.name || "").trim();
   const phone = normalizeIraqiPhone(request.data?.phone);
-  const email = String(request.data?.email || "").trim().toLowerCase();
+  const email = normalizeEmail(request.data?.email) || "";
   const password = String(request.data?.password || "");
 
   if (name.length < 3) throw new HttpsError("invalid-argument", "الاسم غير صحيح");
@@ -88,9 +136,23 @@ exports.createPasswordAccount = onCall(async (request) => {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new HttpsError("invalid-argument", "البريد الإلكتروني غير صحيح");
   }
+
+  // Fail closed when HMAC secret is missing or invalid; dual-read checks both HMAC-SHA256 & legacy SHA-256 and honors expiry
+  const hmacSecret = resolveIdentityHmacSecret(options.hmacSecret);
+  const banCheck = await findActiveBlockedIdentity({
+    db: firestore,
+    phones: [phone],
+    emails: email ? [email] : [],
+    secret: hmacSecret,
+    nowMs,
+  });
+  if (banCheck.blocked) {
+    throw new HttpsError("permission-denied", "لا يمكن إعادة التسجيل بهذه البيانات بسبب قيد حظر سابق");
+  }
+
   if (email) {
     try {
-      await getAuth().getUserByEmail(email);
+      await authAdmin.getUserByEmail(email);
       throw new HttpsError("already-exists", "البريد الإلكتروني مستخدم مسبقًا");
     } catch (error) {
       if (error instanceof HttpsError) throw error;
@@ -98,19 +160,19 @@ exports.createPasswordAccount = onCall(async (request) => {
     }
   }
   const [legacyPhone, normalizedPhone] = await Promise.all([
-    db.collection("users").where("phone", "in", legacyPhoneForms(phone)).limit(1).get(),
-    db.collection("users").where("phoneNormalized", "==", phone).limit(1).get(),
+    firestore.collection("users").where("phone", "in", legacyPhoneForms(phone)).limit(1).get(),
+    firestore.collection("users").where("phoneNormalized", "==", phone).limit(1).get(),
   ]);
   if (!legacyPhone.empty || !normalizedPhone.empty) {
     throw new HttpsError("already-exists", "رقم الهاتف مستخدم مسبقًا");
   }
 
-  const indexRef = db.collection("phone_login_index").doc(phoneIndexId(phone));
+  const indexRef = firestore.collection("phone_login_index").doc(phoneIndexId(phone));
   const emailIndexRef = email
-    ? db.collection("email_login_index").doc(emailIndexId(email))
+    ? firestore.collection("email_login_index").doc(emailIndexId(email))
     : null;
   const reservationId = crypto.randomUUID();
-  await db.runTransaction(async (transaction) => {
+  await firestore.runTransaction(async (transaction) => {
     const existing = await transaction.get(indexRef);
     if (existing.exists) throw new HttpsError("already-exists", "رقم الهاتف مستخدم مسبقًا");
     if (emailIndexRef) {
@@ -138,14 +200,14 @@ exports.createPasswordAccount = onCall(async (request) => {
   const authEmail = `phone-${phone.slice(1)}@login.aqar.invalid`;
   let userRecord;
   try {
-    userRecord = await getAuth().createUser({
+    userRecord = await authAdmin.createUser({
       email: authEmail,
       password,
       displayName: name,
       disabled: false,
     });
-    const userRef = db.collection("users").doc(userRecord.uid);
-    await db.runTransaction(async (transaction) => {
+    const userRef = firestore.collection("users").doc(userRecord.uid);
+    await firestore.runTransaction(async (transaction) => {
       const reservation = await transaction.get(indexRef);
       if (!reservation.exists || reservation.data().reservationId !== reservationId) {
         throw new HttpsError("aborted", "تعذر حجز رقم الهاتف");
@@ -154,6 +216,7 @@ exports.createPasswordAccount = onCall(async (request) => {
         uid: userRecord.uid,
         name,
         email,
+        authEmail,
         phone,
         phoneNormalized: phone,
         photo: "",
@@ -198,143 +261,246 @@ exports.createPasswordAccount = onCall(async (request) => {
         );
       }
     });
-    return { authEmail };
+    return { authEmail, uid: userRecord.uid };
   } catch (error) {
-    if (userRecord?.uid) await getAuth().deleteUser(userRecord.uid).catch(() => null);
+    if (userRecord?.uid) await authAdmin.deleteUser(userRecord.uid).catch(() => null);
     await indexRef.delete().catch(() => null);
     if (emailIndexRef) await emailIndexRef.delete().catch(() => null);
     if (error instanceof HttpsError) throw error;
     if (error.code === "auth/email-already-exists") {
-      throw new HttpsError("already-exists", "البريد الإلكتروني مستخدم مسبقًا");
+      throw new HttpsError("already-exists", "رقم الهاتف أو البريد الإلكتروني مستخدم مسبقًا");
     }
     console.error("createPasswordAccount", error);
     throw new HttpsError("internal", "تعذر إنشاء الحساب");
   }
-});
+}
 
-exports.resolveEmailLogin = onCall(async (request) => {
-  await consumeAuthAttempt(request, "login");
-  const email = String(request.data?.email || "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+exports.createPasswordAccount = onCall(identitySecretOptions(), (request) =>
+  createPasswordAccountCore(request),
+);
+exports._createPasswordAccountCore = createPasswordAccountCore;
+
+async function isResolvedAccountRestricted(uid, firestore, authAdmin, nowMs) {
+  const cleanUid = String(uid || "").trim();
+  if (!cleanUid) return false;
+  const userSnap = await firestore.doc(`users/${cleanUid}`).get();
+  if (!userSnap.exists) return true;
+  const userData = userSnap.data() || {};
+  if (evaluateAccountRestriction(userData, null, nowMs).restricted) {
+    return true;
+  }
+  if (authAdmin && typeof authAdmin.getUser === "function") {
+    try {
+      const authRecord = await authAdmin.getUser(cleanUid);
+      if (evaluateAccountRestriction(userData, authRecord, nowMs).restricted) {
+        return true;
+      }
+    } catch (error) {
+      if (error?.code === "auth/user-not-found") return true;
+      throw error;
+    }
+  }
+  return false;
+}
+
+async function resolveEmailLoginCore(request, options = {}) {
+  const firestore = options.firestore || db;
+  const authAdmin = options.authAdmin || getAuth();
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const email = normalizeEmail(request.data?.email);
+  const validEmail = Boolean(email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+
+  if (!options.skipRateLimit) {
+    await consumeAuthAttempt(request, "login", firestore, {
+      identifierKey: validEmail ? `email:${email}` : "",
+      maxAttempts: options.maxAttempts,
+      nowMs,
+    });
+  }
+  if (!validEmail) {
     throw new HttpsError("invalid-argument", "البريد الإلكتروني غير صحيح");
   }
-  const indexed = await db.collection("email_login_index")
-    .doc(emailIndexId(email))
-    .get();
-  if (!indexed.exists || indexed.data().status !== "active") {
-    throw new HttpsError("not-found", "بيانات الدخول غير صحيحة");
-  }
-  return { authEmail: indexed.data().authEmail };
-});
 
-exports.resolvePhoneLogin = onCall(async (request) => {
-  await consumeAuthAttempt(request, "login");
-  const phone = normalizeIraqiPhone(request.data?.phone);
-  if (!phone) throw new HttpsError("invalid-argument", "رقم الهاتف العراقي غير صحيح");
+  const canonicalRef = firestore.collection("email_login_index").doc(emailIndexId(email));
+  const legacyRef = firestore.collection("email_login_index").doc(base64UrlId(email));
+  const [canonicalSnap, legacySnap] = await Promise.all([
+    canonicalRef.get(),
+    legacyRef.get(),
+  ]);
 
-  const indexRef = db.collection("phone_login_index").doc(phoneIndexId(phone));
-  const indexed = await indexRef.get();
-  if (indexed.exists && indexed.data().status === "active") {
-    return { authEmail: indexed.data().authEmail };
-  }
+  let resolvedUid = "";
+  let resolvedAuthEmail = "";
+  let needsBackfill = false;
 
-  const legacy = await db.collection("users")
-    .where("phone", "in", legacyPhoneForms(phone))
-    .limit(2)
-    .get();
-  if (legacy.empty) throw new HttpsError("not-found", "بيانات الدخول غير صحيحة");
-  if (legacy.size > 1) {
-    throw new HttpsError("failed-precondition", "يوجد تعارض في رقم الهاتف، تواصل مع الإدارة");
-  }
-
-  const uid = legacy.docs[0].id;
-  const userRecord = await getAuth().getUser(uid);
-  if (!userRecord.email) {
-    throw new HttpsError("failed-precondition", "هذا الحساب لا يدعم كلمة المرور، استخدم طريقة دخوله الأصلية");
-  }
-  await indexRef.set({
-    uid,
-    authEmail: userRecord.email,
-    phone,
-    status: "active",
-    migratedAt: FieldValue.serverTimestamp(),
-  });
-  await legacy.docs[0].ref.set({ phoneNormalized: phone }, { merge: true });
-  return { authEmail: userRecord.email };
-});
-
-exports.sendNotificationToUser = onDocumentCreated(
-  "notifications/{notificationId}",
-  async (event) => {
-
-    // The coordinated bridge owns all delivery while enabled, including pause.
-    if (process.env.PUSH_BRIDGE_ENABLED === 'true') return null;
-    const data = event.data.data();
-    if (data.pushTransport === 'fcm_v1' || data.deliveryType === 'internal') return null;
-
-    const userId = data.userId;
-    const title = data.title;
-    const message = data.message;
-
-    // إذا كان إشعار عام لا نرسل الآن
-    if (!userId || userId === "all") {
-      return null;
-    }
-
-
-    const userDoc = await db
+  if (canonicalSnap.exists && isUsableLoginIndexData(canonicalSnap.data())) {
+    const data = canonicalSnap.data();
+    resolvedUid = String(data.uid || "").trim();
+    resolvedAuthEmail = String(data.authEmail).trim().toLowerCase();
+  } else if (legacySnap.exists && isUsableLoginIndexData(legacySnap.data())) {
+    const data = legacySnap.data();
+    resolvedUid = String(data.uid || "").trim();
+    resolvedAuthEmail = String(data.authEmail).trim().toLowerCase();
+    needsBackfill = true;
+  } else {
+    const legacyUsers = await firestore
       .collection("users")
-      .doc(userId)
+      .where("email", "==", email)
+      .limit(2)
       .get();
-
-
-    if (!userDoc.exists) {
-      return null;
+    if (legacyUsers.size === 1) {
+      const userDoc = legacyUsers.docs[0];
+      const userData = userDoc.data() || {};
+      resolvedUid = userDoc.id;
+      let candidate = normalizeEmail(userData.authEmail);
+      if (!candidate && authAdmin && typeof authAdmin.getUser === "function") {
+        try {
+          const userRecord = await authAdmin.getUser(resolvedUid);
+          candidate = normalizeEmail(userRecord?.email);
+        } catch (error) {
+          if (error?.code !== "auth/user-not-found") throw error;
+        }
+      }
+      if (candidate) {
+        resolvedAuthEmail = candidate;
+        needsBackfill = true;
+      }
     }
-
-
-    const userData = userDoc.data();
-
-// ==========================
-// احترام إعدادات الإشعارات
-// ==========================
-
-// إذا أوقف المستخدم الإشعارات من داخل التطبيق
-// لا نرسل Push، لكن وثيقة الإشعار تبقى موجودة
-// ويمكنه رؤيتها داخل صفحة الإشعارات.
-if (userData.notificationsEnabled === false || userData.isBlocked === true) {
-  return null;
-}
-
-const token = userData.fcmToken;
-
-if (!token) {
-  return null;
-}
-
-
-    await getMessaging().send({
-
-      token: token,
-      data: require('./notification_push_data').notificationPushData(data, event.params.notificationId),
-
-      notification: {
-        title: title,
-        body: message,
-      },
-
-      android: {
-        notification: {
-          sound: "default",
-        },
-      },
-
-    });
-
-
-    return null;
   }
-);
+
+  if (!resolvedAuthEmail) {
+    return { authEmail: email };
+  }
+  if (resolvedUid && (await isResolvedAccountRestricted(resolvedUid, firestore, authAdmin, nowMs))) {
+    return { authEmail: email };
+  }
+  if (needsBackfill) {
+    await canonicalRef
+      .set(
+        {
+          uid: resolvedUid,
+          authEmail: resolvedAuthEmail,
+          email,
+          status: "active",
+          migratedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      )
+      .catch(() => null);
+  }
+  return { authEmail: resolvedAuthEmail };
+}
+
+async function resolvePhoneLoginCore(request, options = {}) {
+  const firestore = options.firestore || db;
+  const authAdmin = options.authAdmin || getAuth();
+  const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
+  const phone = normalizeIraqiPhone(request.data?.phone);
+
+  if (!options.skipRateLimit) {
+    await consumeAuthAttempt(request, "login", firestore, {
+      identifierKey: phone ? `phone:${phone}` : "",
+      maxAttempts: options.maxAttempts,
+      nowMs,
+    });
+  }
+  if (!phone) {
+    throw new HttpsError("invalid-argument", "رقم الهاتف العراقي غير صحيح");
+  }
+
+  const fallbackAuthEmail = `phone-${phone.slice(1)}@login.aqar.invalid`;
+  const canonicalRef = firestore.collection("phone_login_index").doc(phoneIndexId(phone));
+  const legacyRef = firestore.collection("phone_login_index").doc(base64UrlId(phone));
+  const [canonicalSnap, legacySnap] = await Promise.all([
+    canonicalRef.get(),
+    legacyRef.get(),
+  ]);
+
+  let resolvedUid = "";
+  let resolvedAuthEmail = "";
+  let needsBackfill = false;
+  let legacyUserRef = null;
+
+  if (canonicalSnap.exists && isUsableLoginIndexData(canonicalSnap.data())) {
+    const data = canonicalSnap.data();
+    resolvedUid = String(data.uid || "").trim();
+    resolvedAuthEmail = String(data.authEmail).trim().toLowerCase();
+  } else if (legacySnap.exists && isUsableLoginIndexData(legacySnap.data())) {
+    const data = legacySnap.data();
+    resolvedUid = String(data.uid || "").trim();
+    resolvedAuthEmail = String(data.authEmail).trim().toLowerCase();
+    needsBackfill = true;
+  } else {
+    let legacyUsers = await firestore
+      .collection("users")
+      .where("phone", "in", legacyPhoneForms(phone))
+      .limit(2)
+      .get();
+    if (legacyUsers.empty) {
+      legacyUsers = await firestore
+        .collection("users")
+        .where("phoneNormalized", "==", phone)
+        .limit(2)
+        .get();
+    }
+    if (legacyUsers.size === 1) {
+      const userDoc = legacyUsers.docs[0];
+      const userData = userDoc.data() || {};
+      resolvedUid = userDoc.id;
+      legacyUserRef = userDoc.ref;
+      let candidate = normalizeEmail(userData.authEmail);
+      if (!candidate && authAdmin && typeof authAdmin.getUser === "function") {
+        try {
+          const userRecord = await authAdmin.getUser(resolvedUid);
+          candidate = normalizeEmail(userRecord?.email);
+        } catch (error) {
+          if (error?.code !== "auth/user-not-found") throw error;
+        }
+      }
+      if (candidate) {
+        resolvedAuthEmail = candidate;
+        needsBackfill = true;
+      }
+    }
+  }
+
+  if (!resolvedAuthEmail) {
+    return { authEmail: fallbackAuthEmail };
+  }
+  if (resolvedUid && (await isResolvedAccountRestricted(resolvedUid, firestore, authAdmin, nowMs))) {
+    return { authEmail: fallbackAuthEmail };
+  }
+  if (needsBackfill) {
+    await canonicalRef
+      .set(
+        {
+          uid: resolvedUid,
+          authEmail: resolvedAuthEmail,
+          phone,
+          status: "active",
+          migratedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      )
+      .catch(() => null);
+    if (legacyUserRef) {
+      await legacyUserRef.set({ phoneNormalized: phone }, { merge: true }).catch(() => null);
+    }
+  }
+  return { authEmail: resolvedAuthEmail };
+}
+
+exports.resolveEmailLogin = onCall((request) => resolveEmailLoginCore(request));
+exports._resolveEmailLoginCore = resolveEmailLoginCore;
+
+exports.resolvePhoneLogin = onCall((request) => resolvePhoneLoginCore(request));
+exports._resolvePhoneLoginCore = resolvePhoneLoginCore;
+exports._consumeAuthAttempt = consumeAuthAttempt;
+
+// Retired legacy `sendNotificationToUser` direct FCM trigger:
+// `deliverAqarPushNotification` (aqar_push_delivery.js) is the sole official
+// notifications/{notificationId} push pipeline with transactional idempotency
+// and bridge coordination. Removing this duplicate trigger prevents accidental
+// dual push delivery if deploying all functions from main.
 
 // Server-only office counters; source transitions are atomic and deduplicated.
 const officeCounters = require('./office_counters');

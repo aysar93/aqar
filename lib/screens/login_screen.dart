@@ -146,9 +146,11 @@ class _LoginScreenState extends State<LoginScreen> {
           await AppActivityService.instance.signOut();
           return;
         }
-        await recordEulaConsent();
       }
       await UserService.createOrUpdateSocialUser(result.user!);
+      if (isNewAccount) {
+        await recordEulaConsent();
+      }
       await UserService.completeSignIn(result.user!);
       if (!mounted) return;
       await context.read<UserProvider>().refresh();

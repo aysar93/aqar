@@ -1,38 +1,65 @@
 'use strict';
 
-const crypto = require('crypto');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const {
+  normalizeIraqiPhone,
+  normalizeEmail,
+  sha256Hex,
+  base64UrlId,
+  resolveIdentityHmacSecret,
+  identitySecretOptions,
+  evaluateAccountRestriction,
+  findActiveBlockedIdentity,
+  writeBlockedIdentityHashes,
+} = require('./identity_policy');
 
 const db = getFirestore();
 
-function sha256Hex(value) {
-  return crypto.createHash('sha256').update(String(value)).digest('hex');
-}
-
-function base64UrlId(value) {
-  return Buffer.from(String(value).trim().toLowerCase(), 'utf8')
-    .toString('base64url')
-    .replace(/=/g, '');
-}
-
 function normalizePhoneStrict(raw) {
-  const localizedDigits = {
-    '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
-    '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
-    '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
-    '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
-  };
-  let digits = String(raw || '')
-    .split('')
-    .map((c) => localizedDigits[c] || c)
-    .join('')
-    .replace(/[^0-9]/g, '');
-  if (digits.startsWith('00964')) digits = digits.slice(5);
-  else if (digits.startsWith('964')) digits = digits.slice(3);
-  else if (digits.startsWith('0')) digits = digits.slice(1);
-  return /^7\d{9}$/.test(digits) ? `+964${digits}` : null;
+  return normalizeIraqiPhone(raw);
+}
+
+function isTargetAdmin(userData, authRecord) {
+  return (
+    userData?.isAdmin === true ||
+    authRecord?.customClaims?.admin === true ||
+    authRecord?.customClaims?.isAdmin === true
+  );
+}
+
+function isUserRestrictedFromDeletion(userData, authRecord, nowMs = Date.now()) {
+  return evaluateAccountRestriction(userData, authRecord, nowMs).restricted;
+}
+
+async function recordAccountSecurityAudit(firestore, entry) {
+  try {
+    await firestore.collection('account_security_audit').add({
+      actorUid: entry.actorUid || '',
+      targetUid: entry.targetUid || '',
+      action: entry.action || 'denied',
+      code: entry.code || 'permission-denied',
+      reason: String(entry.reason || '').slice(0, 200),
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (_) {
+    // Non-blocking audit persistence; primary denial still throws
+  }
+}
+
+async function deleteQueryDocsByRef(queryRef, firestore, batchSize = 200) {
+  let deleted = 0;
+  while (true) {
+    const snap = await queryRef.limit(batchSize).get();
+    if (snap.empty) break;
+    const batch = firestore.batch();
+    for (const d of snap.docs) batch.delete(d.ref);
+    await batch.commit();
+    deleted += snap.size;
+    if (snap.size < batchSize) break;
+  }
+  return deleted;
 }
 
 async function deleteCollectionDocsByRef(colRef, firestore, batchSize = 200) {
@@ -112,6 +139,7 @@ async function deleteUserAccountCore({
   nowSec = Math.floor(Date.now() / 1000),
   firestore = db,
   authAdmin = null,
+  hmacSecret,
 }) {
   if (!actorUid) {
     throw new HttpsError('unauthenticated', 'يجب تسجيل الدخول أولاً');
@@ -125,22 +153,17 @@ async function deleteUserAccountCore({
   const isActorAdmin =
     actorSnap.exists &&
     actorSnap.data()?.isAdmin === true &&
-    actorSnap.data()?.isBlocked !== true;
+    !isUserRestrictedFromDeletion(actorSnap.data() || {}, null, nowSec * 1000);
 
   if (actorUid !== cleanTarget && !isActorAdmin) {
+    await recordAccountSecurityAudit(firestore, {
+      actorUid,
+      targetUid: cleanTarget,
+      action: 'delete_user_unauthorized_denied',
+      code: 'permission-denied',
+      reason: 'actor_not_authorized',
+    });
     throw new HttpsError('permission-denied', 'غير مصرح لك بحذف هذا الحساب');
-  }
-
-  if (
-    requireRecentLogin &&
-    actorUid === cleanTarget &&
-    typeof authTimeSec === 'number' &&
-    nowSec - authTimeSec > 30 * 60
-  ) {
-    throw new HttpsError(
-      'failed-precondition',
-      'انتهت صلاحية جلسة التحقق؛ يرجى إعادة تسجيل الدخول والمحاولة مجدداً',
-    );
   }
 
   const userRef = firestore.doc(`users/${cleanTarget}`);
@@ -154,6 +177,55 @@ async function deleteUserAccountCore({
     } catch (e) {
       if (e?.code !== 'auth/user-not-found') throw e;
     }
+  }
+
+  // H-1: Protect all Admin accounts from deletion (by another admin or standard self-delete)
+  if (isTargetAdmin(userData, authRecord)) {
+    const isSelf = actorUid === cleanTarget;
+    await recordAccountSecurityAudit(firestore, {
+      actorUid,
+      targetUid: cleanTarget,
+      action: isSelf ? 'self_delete_admin_denied' : 'admin_delete_admin_denied',
+      code: 'permission-denied',
+      reason: 'admin_account_protected',
+    });
+    throw new HttpsError(
+      'permission-denied',
+      isSelf
+        ? 'لا يمكن حذف حساب المدير عبر مسار حذف الحساب الاعتيادي؛ يتطلب إجراءً إدارياً استثنائياً موثقاً'
+        : 'حسابات الإدارة محمية ولا يمكن حذف حساب مدير بواسطة مدير آخر',
+    );
+  }
+
+  const nowMs = nowSec * 1000;
+  const targetRestriction = evaluateAccountRestriction(userData, authRecord, nowMs);
+  const targetIsRestricted = targetRestriction.restricted;
+
+  // H-2: Blocked / suspended / under-review / temp-blocked / disabled users cannot self-delete to evade restrictions & re-register
+  if (actorUid === cleanTarget && targetIsRestricted) {
+    await recordAccountSecurityAudit(firestore, {
+      actorUid,
+      targetUid: cleanTarget,
+      action: 'self_delete_blocked_user_denied',
+      code: 'permission-denied',
+      reason: 'account_restricted_ban_evasion_prevented',
+    });
+    throw new HttpsError(
+      'permission-denied',
+      'لا يمكن حذف الحساب أثناء الحظر أو التوقيف أو المراجعة الإدارية؛ يرجى مراجعة الإدارة',
+    );
+  }
+
+  if (
+    requireRecentLogin &&
+    actorUid === cleanTarget &&
+    typeof authTimeSec === 'number' &&
+    nowSec - authTimeSec > 30 * 60
+  ) {
+    throw new HttpsError(
+      'failed-precondition',
+      'انتهت صلاحية جلسة التحقق؛ يرجى إعادة تسجيل الدخول والمحاولة مجدداً',
+    );
   }
 
   // Gather candidate emails & phones solely from this account's records
@@ -184,6 +256,21 @@ async function deleteUserAccountCore({
     emailIndexCandidates.add(base64UrlId(e));
   }
 
+  // Preserve non-PII HMAC identity ban hashes (with temporary expiry preserved!) if an Admin deletes a restricted account
+  if (targetIsRestricted && actorUid !== cleanTarget) {
+    const resolvedSecret = resolveIdentityHmacSecret(hmacSecret);
+    await writeBlockedIdentityHashes({
+      db: firestore,
+      phones: [...rawPhones],
+      emails: [...rawEmails],
+      sourceUid: cleanTarget,
+      actorUid,
+      restriction: targetRestriction,
+      secret: resolvedSecret,
+    });
+  }
+
+  // Delete owned login indexes (never touches another user's active index)
   const [deletedPhoneIndexes, deletedEmailIndexes] = await Promise.all([
     deleteOwnedIndexDocs({
       collectionName: 'phone_login_index',
@@ -211,23 +298,17 @@ async function deleteUserAccountCore({
     await deleteCollectionDocsByRef(userRef.collection(sub), firestore);
   }
 
-  // Clean personal auxiliary docs (preserving historical financial/audit records)
+  // Clean personal auxiliary docs in full batches (preserving historical financial/legal/dispute/audit records)
   for (const [col, field] of [
     ['reel_likes', 'userId'],
     ['reel_saves', 'userId'],
     ['push_tokens', 'userId'],
     ['push_installations', 'userId'],
   ]) {
-    const snap = await firestore
-      .collection(col)
-      .where(field, '==', cleanTarget)
-      .limit(200)
-      .get();
-    if (!snap.empty) {
-      const b = firestore.batch();
-      for (const d of snap.docs) b.delete(d.ref);
-      await b.commit();
-    }
+    await deleteQueryDocsByRef(
+      firestore.collection(col).where(field, '==', cleanTarget),
+      firestore,
+    );
   }
 
   await firestore.doc(`push_tokens/${cleanTarget}`).delete().catch(() => {});
@@ -248,14 +329,34 @@ async function deleteUserAccountCore({
       updatedAt: FieldValue.serverTimestamp(),
     });
   }
+  const assignedAreaSnap = await firestore
+    .collection('representative_areas')
+    .where('assignedRepIds', 'array-contains', cleanTarget)
+    .get();
+  if (!assignedAreaSnap.empty) {
+    const areaBatch = firestore.batch();
+    for (const doc of assignedAreaSnap.docs) {
+      const ad = doc.data() || {};
+      const patch = {
+        assignedRepIds: FieldValue.arrayRemove(cleanTarget),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (ad.primaryRepId === cleanTarget) patch.primaryRepId = '';
+      areaBatch.update(doc.ref, patch);
+    }
+    await areaBatch.commit();
+  }
 
   // Delete user doc (retaining nothing personal)
   await userRef.delete().catch(() => {});
 
-  // Delete Firebase Auth account last so retries remain authorized until all indexes & docs are clean
+  // Revoke refresh tokens before deleting Firebase Auth record
   let authDeleted = false;
   if (authAdmin && authRecord) {
     try {
+      if (typeof authAdmin.revokeRefreshTokens === 'function') {
+      await authAdmin.revokeRefreshTokens(cleanTarget).catch(() => null);
+    }
       await authAdmin.deleteUser(cleanTarget);
       authDeleted = true;
     } catch (e) {
@@ -282,7 +383,214 @@ async function deleteUserAccountCore({
   };
 }
 
-exports.deleteUserAccount = onCall(async (request) => {
+async function completeFederatedSignInCore({
+  actorUid,
+  tokenClaims = {},
+  nowMs = Date.now(),
+  firestore = db,
+  authAdmin = null,
+  hmacSecret,
+}) {
+  if (!actorUid || tokenClaims?.firebase?.sign_in_provider === 'anonymous') {
+    throw new HttpsError('unauthenticated', 'يجب تسجيل الدخول بحساب حقيقي أولاً');
+  }
+  const cleanUid = String(actorUid).trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(cleanUid)) {
+    throw new HttpsError('invalid-argument', 'معرّف المستخدم غير صالح');
+  }
+
+  let authRecord = null;
+  if (authAdmin) {
+    try {
+      authRecord = await authAdmin.getUser(cleanUid);
+    } catch (e) {
+      if (e?.code !== 'auth/user-not-found') throw e;
+    }
+  }
+
+  const userRef = firestore.doc(`users/${cleanUid}`);
+  const userSnap = await userRef.get();
+  const existingData = userSnap.exists ? userSnap.data() || {} : null;
+
+  // Reject already-restricted existing accounts immediately before touching profile/login state
+  if (existingData) {
+    const existingRestriction = evaluateAccountRestriction(existingData, authRecord, nowMs);
+    if (existingRestriction.restricted) {
+      await recordAccountSecurityAudit(firestore, {
+        actorUid: cleanUid,
+        targetUid: cleanUid,
+        action: 'federated_signin_restricted_denied',
+        code: 'permission-denied',
+        reason: existingRestriction.reasons.join(','),
+      });
+      throw new HttpsError('permission-denied', 'تم إيقاف هذا الحساب أو تقييده، يرجى التواصل مع الإدارة');
+    }
+  } else if (authRecord?.disabled === true) {
+    await recordAccountSecurityAudit(firestore, {
+      actorUid: cleanUid,
+      targetUid: cleanUid,
+      action: 'federated_signin_disabled_auth_denied',
+      code: 'permission-denied',
+      reason: 'auth_disabled',
+    });
+    throw new HttpsError('permission-denied', 'تم إيقاف هذا الحساب، يرجى التواصل مع الإدارة');
+  }
+
+  // Extract authoritative identities strictly from Firebase Auth record / verified ID token (never client body!)
+  const authEmails = [...new Set([
+    authRecord?.email,
+    tokenClaims?.email,
+    ...(Array.isArray(authRecord?.providerData) ? authRecord.providerData.map((p) => p?.email) : []),
+    existingData?.email,
+  ].map(normalizeEmail).filter(Boolean))];
+
+  const authPhones = [...new Set([
+    authRecord?.phoneNumber,
+    tokenClaims?.phone_number,
+    ...(Array.isArray(authRecord?.providerData) ? authRecord.providerData.map((p) => p?.phoneNumber) : []),
+    existingData?.phoneNormalized,
+    existingData?.phone,
+  ].map(normalizeIraqiPhone).filter(Boolean))];
+
+  const secret = resolveIdentityHmacSecret(hmacSecret);
+  const banHit = await findActiveBlockedIdentity({
+    db: firestore,
+    phones: authPhones,
+    emails: authEmails,
+    secret,
+    nowMs,
+  });
+
+  if (banHit.blocked) {
+    await recordAccountSecurityAudit(firestore, {
+      actorUid: cleanUid,
+      targetUid: cleanUid,
+      action: 'federated_identity_ban_denied',
+      code: 'permission-denied',
+      reason: `blocked_identity:${banHit.matchedKinds.join(',')}`,
+    });
+
+    // Clean up ONLY newly created transient Auth records (never delete pre-existing established accounts!)
+    const createdAtMs = Date.parse(authRecord?.metadata?.creationTime || '');
+    const isFreshAuth = Number.isFinite(createdAtMs) && nowMs - createdAtMs < 10 * 60 * 1000;
+    if (!existingData && authAdmin && !isTargetAdmin(null, authRecord) && isFreshAuth) {
+      if (typeof authAdmin.revokeRefreshTokens === 'function') {
+        await authAdmin.revokeRefreshTokens(cleanUid).catch(() => null);
+      }
+      await authAdmin.deleteUser(cleanUid).catch(() => null);
+    }
+
+    throw new HttpsError(
+      'permission-denied',
+      'لا يمكن إنشاء الحساب أو تسجيل الدخول بهذه البيانات بسبب قيد حظر فعال',
+    );
+  }
+
+  const providerList = Array.isArray(authRecord?.providerData) && authRecord.providerData.length
+    ? authRecord.providerData.map((p) => p?.providerId).filter(Boolean)
+    : [String(tokenClaims?.firebase?.sign_in_provider || 'social')];
+  const primaryProvider = providerList[0] || 'social';
+  const primaryEmail = authEmails.find((e) => !e.endsWith('@login.aqar.invalid')) || authEmails[0] || '';
+  const authEmail = authRecord?.email || tokenClaims?.email || primaryEmail || (authPhones[0] ? `phone-${authPhones[0].slice(1)}@login.aqar.invalid` : '');
+  const primaryPhone = authPhones[0] || '';
+  const displayName = String(authRecord?.displayName || tokenClaims?.name || '').trim();
+  const photoURL = String(authRecord?.photoURL || tokenClaims?.picture || '').trim();
+
+  await firestore.runTransaction(async (tx) => {
+    const curSnap = await tx.get(userRef);
+    const phoneRef = primaryPhone ? firestore.doc(`phone_login_index/${sha256Hex(primaryPhone)}`) : null;
+    const emailRef = primaryEmail ? firestore.doc(`email_login_index/${sha256Hex(primaryEmail)}`) : null;
+    const [phoneSnap, emailSnap] = await Promise.all([
+      phoneRef ? tx.get(phoneRef) : Promise.resolve(null),
+      emailRef ? tx.get(emailRef) : Promise.resolve(null),
+    ]);
+
+    if (phoneSnap?.exists && phoneSnap.data()?.uid && phoneSnap.data().uid !== cleanUid) {
+      throw new HttpsError('already-exists', 'رقم الهاتف مستخدم بحساب آخر');
+    }
+    if (emailSnap?.exists && emailSnap.data()?.uid && emailSnap.data().uid !== cleanUid) {
+      throw new HttpsError('already-exists', 'البريد الإلكتروني مستخدم بحساب آخر');
+    }
+
+    if (!curSnap.exists) {
+      tx.set(userRef, {
+        uid: cleanUid,
+        name: displayName,
+        email: primaryEmail,
+        authEmail,
+        phone: primaryPhone,
+        phoneNormalized: primaryPhone,
+        photo: photoURL,
+        photoUrl: photoURL,
+        provider: primaryProvider,
+        providers: [...new Set(providerList)],
+        isAdmin: false,
+        accountType: 'user',
+        officeId: '',
+        activeOfficeId: '',
+        accountMode: 'user',
+        isVerified: true,
+        phoneVerified: Boolean(authRecord?.phoneNumber || tokenClaims?.phone_number),
+        isBlocked: false,
+        createdAt: FieldValue.serverTimestamp(),
+        lastLogin: FieldValue.serverTimestamp(),
+      });
+    } else {
+      const cur = curSnap.data() || {};
+      const mergedProviders = [...new Set([...(Array.isArray(cur.providers) ? cur.providers : []), ...providerList])];
+      const patch = {
+        providers: mergedProviders,
+        lastLogin: FieldValue.serverTimestamp(),
+      };
+      if (!String(cur.name || '').trim() && displayName) patch.name = displayName;
+      if (!String(cur.email || '').trim() && primaryEmail) patch.email = primaryEmail;
+      if (!String(cur.photo || cur.photoUrl || '').trim() && photoURL) {
+        patch.photo = photoURL;
+        patch.photoUrl = photoURL;
+      }
+      if (!String(cur.phoneNormalized || '').trim() && primaryPhone) {
+        patch.phoneNormalized = primaryPhone;
+        if (!String(cur.phone || '').trim()) patch.phone = primaryPhone;
+      }
+      tx.set(userRef, patch, { merge: true });
+    }
+
+    if (phoneRef && !phoneSnap?.exists && authEmail) {
+      tx.set(phoneRef, {
+        uid: cleanUid,
+        authEmail,
+        phone: primaryPhone,
+        status: 'active',
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    if (emailRef && !emailSnap?.exists && authEmail) {
+      tx.set(emailRef, {
+        uid: cleanUid,
+        authEmail,
+        email: primaryEmail,
+        status: 'active',
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+  });
+
+  return {
+    ok: true,
+    uid: cleanUid,
+    isNewUser: !existingData,
+  };
+}
+
+exports.completeFederatedSignIn = onCall(identitySecretOptions(), async (request) => {
+  return completeFederatedSignInCore({
+    actorUid: request.auth?.uid || '',
+    tokenClaims: request.auth?.token || {},
+    authAdmin: getAuth(),
+  });
+});
+
+exports.deleteUserAccount = onCall(identitySecretOptions(), async (request) => {
   const actorUid = request.auth?.uid || '';
   const data = request.data || {};
   const targetUid = String(data.targetUid || actorUid).trim();
@@ -301,6 +609,7 @@ exports.deleteUserAccount = onCall(async (request) => {
 });
 
 exports._deleteUserAccountCore = deleteUserAccountCore;
+exports._completeFederatedSignInCore = completeFederatedSignInCore;
 exports._normalizePhoneStrict = normalizePhoneStrict;
 exports._sha256Hex = sha256Hex;
 exports._base64UrlId = base64UrlId;
