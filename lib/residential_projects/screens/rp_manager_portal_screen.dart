@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import '../widgets/rp_mediation_dialogs.dart';
+import '../widgets/rp_portal_drawer.dart';
 
 class RpManagerPortalScreen extends StatefulWidget {
   const RpManagerPortalScreen({
@@ -19,6 +21,7 @@ class RpManagerPortalScreen extends StatefulWidget {
 }
 
 class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final RpService _service = widget.service ?? RpService();
   RpDashboardMetrics _metrics = const RpDashboardMetrics();
   List<RpProject> _projects = [];
@@ -31,23 +34,23 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
   String? _error;
   int _selectedIdx = 0;
 
-  static const List<Map<String, dynamic>> _sections = [
-    {'title': 'الرئيسية', 'icon': Icons.home_work_outlined},
-    {'title': 'مشاريعي', 'icon': Icons.apartment_outlined},
-    {'title': 'مواعيدي ومعايناتي', 'icon': Icons.calendar_month_outlined},
-    {'title': 'طلبات العملاء', 'icon': Icons.inbox_outlined},
-    {'title': 'الطلبات الجديدة', 'icon': Icons.fiber_new_outlined},
-    {'title': 'مركز الوساطة', 'icon': Icons.hub_outlined},
-    {'title': 'التواصل مع العملاء', 'icon': Icons.support_agent_outlined},
-    {'title': 'التواصل مع الملاك', 'icon': Icons.business_outlined},
-    {'title': 'المفاوضات', 'icon': Icons.swap_horiz_outlined},
-    {'title': 'عروض الأسعار', 'icon': Icons.request_quote_outlined},
-    {'title': 'المواعيد واللقاءات', 'icon': Icons.event_available_outlined},
-    {'title': 'تجهيز المبيعات', 'icon': Icons.handshake_outlined},
-    {'title': 'الوحدات والتوفر', 'icon': Icons.meeting_room_outlined},
-    {'title': 'الشكاوى', 'icon': Icons.report_problem_outlined},
-    {'title': 'التقارير', 'icon': Icons.assessment_outlined},
-    {'title': 'سجل الإجراءات', 'icon': Icons.history_outlined},
+  static const List<RpPortalSection> _sections = [
+    RpPortalSection(group: 'نظرة عامة', title: 'الرئيسية', icon: Icons.home_work_outlined),
+    RpPortalSection(group: 'المشاريع والوحدات', title: 'مشاريعي', icon: Icons.apartment_outlined),
+    RpPortalSection(group: 'المشاريع والوحدات', title: 'الوحدات والتوفر', icon: Icons.meeting_room_outlined),
+    RpPortalSection(group: 'المعاينات والعملاء', title: 'مواعيدي ومعايناتي', icon: Icons.calendar_month_outlined),
+    RpPortalSection(group: 'المعاينات والعملاء', title: 'المواعيد واللقاءات', icon: Icons.event_available_outlined),
+    RpPortalSection(group: 'المعاينات والعملاء', title: 'طلبات العملاء', icon: Icons.inbox_outlined),
+    RpPortalSection(group: 'المعاينات والعملاء', title: 'الطلبات الجديدة', icon: Icons.fiber_new_outlined),
+    RpPortalSection(group: 'الوساطة والتفاوض', title: 'مركز الوساطة', icon: Icons.hub_outlined),
+    RpPortalSection(group: 'الوساطة والتفاوض', title: 'التواصل مع العملاء', icon: Icons.support_agent_outlined),
+    RpPortalSection(group: 'الوساطة والتفاوض', title: 'التواصل مع الملاك', icon: Icons.business_outlined),
+    RpPortalSection(group: 'الوساطة والتفاوض', title: 'المفاوضات', icon: Icons.swap_horiz_outlined),
+    RpPortalSection(group: 'الوساطة والتفاوض', title: 'عروض الأسعار', icon: Icons.request_quote_outlined),
+    RpPortalSection(group: 'المتابعة والتقارير', title: 'تجهيز المبيعات', icon: Icons.handshake_outlined),
+    RpPortalSection(group: 'المتابعة والتقارير', title: 'الشكاوى', icon: Icons.report_problem_outlined),
+    RpPortalSection(group: 'المتابعة والتقارير', title: 'التقارير', icon: Icons.assessment_outlined),
+    RpPortalSection(group: 'المتابعة والتقارير', title: 'سجل الإجراءات', icon: Icons.history_outlined),
   ];
 
   @override
@@ -101,15 +104,29 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? RpPalette.navy : RpPalette.pearl;
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: bg,
+        drawer: RpPortalDrawer(
+          headerTitle: 'أقسام المشرف',
+          sections: _sections,
+          selectedIndex: _selectedIdx,
+          onSelect: (idx) => setState(() => _selectedIdx = idx),
+        ),
         appBar: AppBar(
           backgroundColor: RpPalette.navy,
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
+          leading: IconButton(
+            tooltip: 'قائمة أقسام المشرف',
+            icon: const Icon(Icons.menu_outlined,
+                size: 24, color: RpPalette.iconOnDark),
+            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+          ),
           title: const Text('بوابة مشرف المشاريع السكنية'),
           actions: [
             IconButton(
@@ -122,23 +139,10 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
         ),
         body: Column(
           children: [
-            SizedBox(
-              height: 50,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                itemCount: _sections.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 6),
-                itemBuilder: (_, i) => ChoiceChip(
-                  avatar: Icon(_sections[i]['icon'] as IconData,
-                      size: 16,
-                      color: RpPalette.iconColor(context)),
-                  label: Text(_sections[i]['title'] as String),
-                  selected: _selectedIdx == i,
-                  selectedColor: RpPalette.gold,
-                  onSelected: (_) => setState(() => _selectedIdx = i),
-                ),
-              ),
+            RpPortalSectionBar(
+              section: _sections[_selectedIdx],
+              cardBg: cardBg,
+              onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             ),
             Expanded(
               child: _loading
@@ -186,7 +190,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
         ],
       );
     }
-    if (_selectedIdx == 2 || _selectedIdx == 10) {
+    if (_selectedIdx == 3 || _selectedIdx == 4) {
       if (_appointments.isEmpty) {
         return const Center(child: Text('لا توجد مواعيد معاينة مسندة حالياً'));
       }
@@ -223,7 +227,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
         },
       );
     }
-    if (_selectedIdx == 1 || _selectedIdx == 12) {
+    if (_selectedIdx == 1 || _selectedIdx == 2) {
       if (_projects.isEmpty) {
         return const Center(child: Text('لا توجد مشاريع مسندة حالياً'));
       }
@@ -244,10 +248,10 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
       );
     }
     List<Map<String, dynamic>> rows;
-    final label = _sections[_selectedIdx]['title'] as String;
-    if (_selectedIdx == 9) {
+    final label = _sections[_selectedIdx].title;
+    if (_selectedIdx == 11) {
       rows = _offers;
-    } else if (_selectedIdx == 11) {
+    } else if (_selectedIdx == 12) {
       rows = _sales;
     } else if (_selectedIdx == 13) {
       rows = _complaints;
@@ -277,6 +281,123 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
                 size: RpPalette.iconSize, color: iconColor),
             title: Text('$label · $code'),
             subtitle: Text('الحالة: ${r['status'] ?? ''}'),
+            trailing: (_selectedIdx == 11 && r['offerId'] != null)
+                ? TextButton(
+                    onPressed: () async {
+                      final reqId = (r['requestId'] ?? '').toString();
+                      final offId = (r['offerId'] ?? '').toString();
+                      if (reqId.isEmpty || offId.isEmpty) return;
+                      try {
+                        await _service.manageOffer({
+                          'action': 'forward',
+                          'requestId': reqId,
+                          'offerId': offId,
+                        });
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('تم إرسال العرض للعميل')),
+                          );
+                        }
+                        await _load();
+                      } catch (_) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('تعذر إرسال العرض حالياً.')),
+                          );
+                        }
+                      }
+                    },
+                    child: const Text('إرسال'),
+                  )
+                : (r['requestId'] != null &&
+                        (_selectedIdx == 5 ||
+                            _selectedIdx == 6 ||
+                            _selectedIdx == 7 ||
+                            _selectedIdx == 8 ||
+                            _selectedIdx == 9 ||
+                            _selectedIdx == 10))
+                    ? Wrap(
+                        spacing: 4,
+                        children: [
+                          IconButton(
+                            tooltip: 'إرسال رسالة',
+                            icon: Icon(Icons.chat_bubble_outline,
+                                size: RpPalette.iconSize, color: iconColor),
+                            onPressed: () async {
+                              final reqId = (r['requestId'] ?? '').toString();
+                              final msg = await showDialog<Map<String, dynamic>>(
+                                context: context,
+                                builder: (_) => RpMediationMessageDialog(
+                                  requestId: reqId,
+                                  defaultChannel:
+                                      _selectedIdx == 9 ? 'owner' : 'customer',
+                                  allowChannelSwitch: true,
+                                  allowInternalNote: true,
+                                  service: _service,
+                                ),
+                              );
+                              if (msg != null) {
+                                try {
+                                  await _service.sendMediationMessage(
+                                    requestId: msg['requestId'] as String,
+                                    channel: msg['channel'] as String,
+                                    text: msg['text'] as String,
+                                    isInternalNote:
+                                        msg['isInternalNote'] as bool,
+                                  );
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('تم إرسال الرسالة بنجاح')),
+                                    );
+                                  }
+                                } catch (_) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('تعذر إرسال الرسالة.')),
+                                    );
+                                  }
+                                }
+                              }
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'إنشاء عرض',
+                            icon: Icon(Icons.request_quote_outlined,
+                                size: RpPalette.iconSize, color: iconColor),
+                            onPressed: () async {
+                              final reqId = (r['requestId'] ?? '').toString();
+                              final offer =
+                                  await showDialog<Map<String, dynamic>>(
+                                context: context,
+                                builder: (_) =>
+                                    RpCreateOfferDialog(requestId: reqId),
+                              );
+                              if (offer != null) {
+                                try {
+                                  await _service.manageOffer(offer);
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('تم إنشاء العرض بنجاح')),
+                                    );
+                                  }
+                                  await _load();
+                                } catch (_) {
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text('تعذر إنشاء العرض.')),
+                                    );
+                                  }
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      )
+                    : null,
           ),
         );
       },

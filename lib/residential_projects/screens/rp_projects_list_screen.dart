@@ -71,7 +71,8 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
     final res = _projects.where((p) {
       if (q.isNotEmpty &&
           !p.name.toLowerCase().contains(q) &&
-          !p.area.toLowerCase().contains(q)) {
+          !p.area.toLowerCase().contains(q) &&
+          !p.city.toLowerCase().contains(q)) {
         return false;
       }
       if (_selectedArea != 'الكل' && p.area != _selectedArea) return false;
@@ -88,10 +89,168 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
     return res;
   }
 
+  void _clearFilters() {
+    setState(() {
+      _searchCtrl.clear();
+      _selectedArea = 'الكل';
+      _sortBy = 'newest';
+    });
+  }
+
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _buildHeroHeader(Color cardBg, Color textColor, Color iconColor) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: RpPalette.navy,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: RpPalette.gold.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.apartment_outlined,
+              size: 22,
+              color: RpPalette.iconOnDark,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'مجمعات ومشاريع سكنية موثقة',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'تصفح المشاريع وطلب معاينة مجانية عبر وساطة عقارات الأنبار بدون عربون.',
+                  style: TextStyle(
+                    color: Color(0xFFCBD5E1),
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStateCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color cardBg,
+    required Color textColor,
+    required Color iconColor,
+    String? primaryLabel,
+    VoidCallback? onPrimary,
+    String? secondaryLabel,
+    VoidCallback? onSecondary,
+  }) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: textColor.withValues(alpha: 0.08)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 30, color: iconColor),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: textColor.withValues(alpha: 0.72),
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+              if (onPrimary != null && primaryLabel != null) ...[
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: RpPalette.gold,
+                      foregroundColor: RpPalette.navy,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: onPrimary,
+                    icon: const Icon(Icons.refresh_outlined,
+                        size: 18, color: RpPalette.navy),
+                    label: Text(
+                      primaryLabel,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+              if (onSecondary != null && secondaryLabel != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: onSecondary,
+                  child: Text(
+                    secondaryLabel,
+                    style: TextStyle(color: textColor.withValues(alpha: 0.85)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -137,15 +296,27 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
         ),
         body: Column(
           children: [
+            _buildHeroHeader(cardBg, textColor, iconColor),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
               child: TextField(
                 controller: _searchCtrl,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                  hintText: 'ابحث باسم المشروع أو المنطقة...',
+                  hintText: 'ابحث باسم المشروع أو المنطقة أو المدينة...',
                   prefixIcon: Icon(Icons.search_outlined,
                       size: RpPalette.iconSize, color: iconColor),
+                  suffixIcon: _searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'مسح البحث',
+                          icon: Icon(Icons.close_outlined,
+                              size: 18, color: iconColor),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
                   filled: true,
                   fillColor: cardBg,
                   border: OutlineInputBorder(
@@ -190,17 +361,55 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
             ),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 12),
+                          Text('جارٍ تحميل المشاريع السكنية...'),
+                        ],
+                      ),
+                    )
                   : _error != null
-                      ? Center(child: Text(_error!))
-                      : _filtered.isEmpty
-                          ? Center(
-                              child: Text(
-                                'لا توجد مشاريع سكنية منشورة مطابقة للبحث حالياً',
-                                style: TextStyle(color: textColor),
-                              ),
+                      ? _buildStateCard(
+                          icon: Icons.wifi_off_outlined,
+                          title: 'تعذر تحميل المشاريع السكنية',
+                          subtitle:
+                              'تحقق من اتصالك بالإنترنت ثم أعد المحاولة لتحميل أحدث المشاريع.',
+                          cardBg: cardBg,
+                          textColor: textColor,
+                          iconColor: iconColor,
+                          primaryLabel: 'إعادة المحاولة',
+                          onPrimary: _load,
+                        )
+                      : _projects.isEmpty
+                          ? _buildStateCard(
+                              icon: Icons.apartment_outlined,
+                              title: 'لا توجد مشاريع سكنية منشورة حالياً',
+                              subtitle:
+                                  'ستظهر المشاريع الجديدة والموثقة هنا فور نشرها من قبل الإدارة.',
+                              cardBg: cardBg,
+                              textColor: textColor,
+                              iconColor: iconColor,
+                              primaryLabel: 'تحديث القائمة',
+                              onPrimary: _load,
+                              secondaryLabel: 'استكشاف العقارات الأخرى',
+                              onSecondary: () => Navigator.of(context).maybePop(),
                             )
-                          : ListView.builder(
+                          : _filtered.isEmpty
+                              ? _buildStateCard(
+                                  icon: Icons.filter_alt_off_outlined,
+                                  title: 'لا توجد مشاريع مطابقة للبحث أو الفلاتر',
+                                  subtitle:
+                                      'جرّب تعديل كلمة البحث أو مسح الفلاتر لإظهار جميع المشاريع المنشورة.',
+                                  cardBg: cardBg,
+                                  textColor: textColor,
+                                  iconColor: iconColor,
+                                  primaryLabel: 'مسح الفلاتر',
+                                  onPrimary: _clearFilters,
+                                )
+                              : ListView.builder(
                               padding: const EdgeInsets.all(12),
                               itemCount: _filtered.length,
                               itemBuilder: (ctx, i) {

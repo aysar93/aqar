@@ -285,6 +285,122 @@ class RpProject {
   }
 }
 
+class RpBuilding {
+  final String buildingId;
+  final String projectId;
+  final String name;
+  final int floorsCount;
+  final String status;
+  final int? updatedAtMs;
+
+  const RpBuilding({
+    required this.buildingId,
+    required this.projectId,
+    required this.name,
+    this.floorsCount = 0,
+    this.status = 'active',
+    this.updatedAtMs,
+  });
+
+  factory RpBuilding.fromMap(Map<String, dynamic> m) {
+    return RpBuilding(
+      buildingId: (m['buildingId'] ?? '').toString(),
+      projectId: (m['projectId'] ?? '').toString(),
+      name: (m['name'] ?? '').toString(),
+      floorsCount:
+          (m['floorsCount'] is num) ? (m['floorsCount'] as num).toInt() : 0,
+      status: (m['status'] ?? 'active').toString(),
+      updatedAtMs: _rpExtractMillis(m['updatedAt']) ??
+          (m['updatedAtMs'] is num ? (m['updatedAtMs'] as num).toInt() : null),
+    );
+  }
+}
+
+class RpFloor {
+  final String floorId;
+  final String projectId;
+  final String buildingId;
+  final int floorNumber;
+  final String label;
+  final int? updatedAtMs;
+
+  const RpFloor({
+    required this.floorId,
+    required this.projectId,
+    required this.buildingId,
+    this.floorNumber = 0,
+    this.label = '',
+    this.updatedAtMs,
+  });
+
+  factory RpFloor.fromMap(Map<String, dynamic> m) {
+    final floorNum =
+        (m['floorNumber'] is num) ? (m['floorNumber'] as num).toInt() : 0;
+    return RpFloor(
+      floorId: (m['floorId'] ?? '').toString(),
+      projectId: (m['projectId'] ?? '').toString(),
+      buildingId: (m['buildingId'] ?? '').toString(),
+      floorNumber: floorNum,
+      label: (m['label'] ?? 'الطابق $floorNum').toString(),
+      updatedAtMs: _rpExtractMillis(m['updatedAt']) ??
+          (m['updatedAtMs'] is num ? (m['updatedAtMs'] as num).toInt() : null),
+    );
+  }
+}
+
+class RpMediationMessage {
+  final String messageId;
+  final String requestId;
+  final String projectId;
+  final String channel;
+  final String senderRole;
+  final String text;
+  final bool isInternalNote;
+  final String moderationStatus;
+  final String? attachmentName;
+  final int? createdAtMs;
+
+  const RpMediationMessage({
+    required this.messageId,
+    required this.requestId,
+    required this.projectId,
+    required this.channel,
+    required this.senderRole,
+    required this.text,
+    this.isInternalNote = false,
+    this.moderationStatus = 'approved',
+    this.attachmentName,
+    this.createdAtMs,
+  });
+
+  factory RpMediationMessage.fromMap(Map<String, dynamic> m) {
+    return RpMediationMessage(
+      messageId: (m['messageId'] ?? '').toString(),
+      requestId: (m['requestId'] ?? '').toString(),
+      projectId: (m['projectId'] ?? '').toString(),
+      channel: (m['channel'] ?? 'customer').toString(),
+      senderRole: (m['senderRole'] ?? 'admin').toString(),
+      text: (m['text'] ?? '').toString(),
+      isInternalNote: m['isInternalNote'] == true,
+      moderationStatus: (m['moderationStatus'] ?? 'approved').toString(),
+      attachmentName: m['attachmentName']?.toString(),
+      createdAtMs: _rpExtractMillis(m['createdAt']) ??
+          (m['createdAtMs'] is num ? (m['createdAtMs'] as num).toInt() : null),
+    );
+  }
+}
+
+int? _rpExtractMillis(dynamic ts) {
+  if (ts == null) return null;
+  if (ts is int) return ts;
+  if (ts is DateTime) return ts.millisecondsSinceEpoch;
+  try {
+    final dynamic res = (ts as dynamic).millisecondsSinceEpoch;
+    if (res is int) return res;
+  } catch (_) {}
+  return null;
+}
+
 class RpUnit {
   final String unitId;
   final String projectId;
@@ -292,14 +408,23 @@ class RpUnit {
   final String floorId;
   final String unitNumber;
   final String unitType;
+  final String description;
   final double grossArea;
   final double netArea;
   final int bedrooms;
   final int bathrooms;
+  final int livingRooms;
+  final int kitchens;
+  final bool balcony;
+  final bool parking;
+  final String orientation;
+  final String floorPlanUrl;
+  final List<String> images;
   final double price;
   final String paymentPlan;
   final String deliveryDate;
   final String status;
+  final int? updatedAtMs;
 
   const RpUnit({
     required this.unitId,
@@ -308,17 +433,29 @@ class RpUnit {
     required this.floorId,
     required this.unitNumber,
     this.unitType = 'apartment',
+    this.description = '',
     this.grossArea = 0,
     this.netArea = 0,
     this.bedrooms = 0,
     this.bathrooms = 0,
+    this.livingRooms = 1,
+    this.kitchens = 1,
+    this.balcony = false,
+    this.parking = false,
+    this.orientation = '',
+    this.floorPlanUrl = '',
+    this.images = const [],
     this.price = 0,
     this.paymentPlan = '',
     this.deliveryDate = '',
     this.status = 'available',
+    this.updatedAtMs,
   });
 
   factory RpUnit.fromMap(Map<String, dynamic> m) {
+    final imgs = m['images'] is List
+        ? (m['images'] as List).map((e) => e.toString()).toList()
+        : const <String>[];
     return RpUnit(
       unitId: (m['unitId'] ?? '').toString(),
       projectId: (m['projectId'] ?? '').toString(),
@@ -326,14 +463,25 @@ class RpUnit {
       floorId: (m['floorId'] ?? '').toString(),
       unitNumber: (m['unitNumber'] ?? '').toString(),
       unitType: (m['unitType'] ?? 'apartment').toString(),
+      description: (m['description'] ?? '').toString(),
       grossArea: (m['grossArea'] is num) ? (m['grossArea'] as num).toDouble() : 0,
       netArea: (m['netArea'] is num) ? (m['netArea'] as num).toDouble() : 0,
       bedrooms: (m['bedrooms'] is num) ? (m['bedrooms'] as num).toInt() : 0,
       bathrooms: (m['bathrooms'] is num) ? (m['bathrooms'] as num).toInt() : 0,
+      livingRooms:
+          (m['livingRooms'] is num) ? (m['livingRooms'] as num).toInt() : 1,
+      kitchens: (m['kitchens'] is num) ? (m['kitchens'] as num).toInt() : 1,
+      balcony: m['balcony'] == true,
+      parking: m['parking'] == true,
+      orientation: (m['orientation'] ?? '').toString(),
+      floorPlanUrl: (m['floorPlanUrl'] ?? '').toString(),
+      images: imgs,
       price: (m['price'] is num) ? (m['price'] as num).toDouble() : 0,
       paymentPlan: (m['paymentPlan'] ?? '').toString(),
       deliveryDate: (m['deliveryDate'] ?? '').toString(),
       status: (m['status'] ?? 'available').toString(),
+      updatedAtMs: _rpExtractMillis(m['updatedAt']) ??
+          (m['updatedAtMs'] is num ? (m['updatedAtMs'] as num).toInt() : null),
     );
   }
 }

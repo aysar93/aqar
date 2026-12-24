@@ -372,51 +372,124 @@ async function rpSaveStructureCore(request, opts = {}) {
   const projectData = projectSnap.data() || {};
   assertOwnerProjectAccess(actor, projectId, projectData);
 
+  const checkConcurrency = (existingData) => {
+    if (!existingData || d.expectedUpdatedAtMs === undefined || d.expectedUpdatedAtMs === null) {
+      return;
+    }
+    const expectedMs = Number(d.expectedUpdatedAtMs);
+    const currentMs = existingData.updatedAt && typeof existingData.updatedAt.toMillis === 'function'
+      ? existingData.updatedAt.toMillis()
+      : (Number(existingData.updatedAtMs) || 0);
+    if (Number.isFinite(expectedMs) && expectedMs > 0 && currentMs > 0 && currentMs !== expectedMs) {
+      throw new HttpsError('aborted', 'تم تعديل السجل من مستخدم آخر؛ يرجى تحديث البيانات والمحاولة مجدداً');
+    }
+  };
+
   if (entityType === 'building') {
     const buildingId = String(d.buildingId || '').trim() || db.collection('rp_buildings').doc().id;
-    const name = String(d.name || '').trim();
+    const buildingRef = db.collection('rp_buildings').doc(buildingId);
+    const existingBuildingSnap = await buildingRef.get();
+    const existingBuilding = existingBuildingSnap.exists ? existingBuildingSnap.data() : null;
+    if (existingBuilding && existingBuilding.projectId !== projectId) {
+      throw new HttpsError('permission-denied', 'لا يمكن نقل مبنى إلى مشروع آخر');
+    }
+    checkConcurrency(existingBuilding);
+    const name = d.name !== undefined
+      ? String(d.name || '').trim()
+      : String((existingBuilding && existingBuilding.name) || '').trim();
     if (!name) throw new HttpsError('invalid-argument', 'اسم المبنى مطلوب');
-    await db.collection('rp_buildings').doc(buildingId).set({
+    const floorsCount = d.floorsCount !== undefined
+      ? Number(d.floorsCount || 0)
+      : Number((existingBuilding && existingBuilding.floorsCount) || 0);
+    const status = d.status !== undefined
+      ? String(d.status || 'active').trim()
+      : String((existingBuilding && existingBuilding.status) || 'active').trim();
+    const bPayload = {
       buildingId,
       projectId,
       name,
-      floorsCount: Number(d.floorsCount || 0),
-      status: String(d.status || 'active'),
+      floorsCount,
+      status,
       updatedAt: FieldValue.serverTimestamp(),
-      createdBy: uid,
-    }, { merge: true });
-    await writeAudit(db, { action: 'building_saved', actorUid: uid, actorRole: actor.isAdmin ? 'admin' : 'owner', projectId, targetType: 'building', targetId: buildingId });
-    return { buildingId, projectId };
+    };
+    if (!existingBuilding) {
+      bPayload.createdAt = FieldValue.serverTimestamp();
+      bPayload.createdBy = uid;
+    }
+    await buildingRef.set(bPayload, { merge: true });
+    await writeAudit(db, { action: existingBuilding ? 'building_updated' : 'building_saved', actorUid: uid, actorRole: actor.isAdmin ? 'admin' : 'owner', projectId, targetType: 'building', targetId: buildingId });
+    return { buildingId, projectId, name, floorsCount, status };
   }
 
   if (entityType === 'floor') {
     const buildingId = String(d.buildingId || '').trim();
     const floorId = String(d.floorId || '').trim() || db.collection('rp_floors').doc().id;
     if (!buildingId) throw new HttpsError('invalid-argument', 'معرف المبنى مطلوب');
-    await db.collection('rp_floors').doc(floorId).set({
+    const buildingSnap = await db.collection('rp_buildings').doc(buildingId).get();
+    if (!buildingSnap.exists || (buildingSnap.data() || {}).projectId !== projectId) {
+      throw new HttpsError('failed-precondition', 'المبنى غير موجود أو لا يتبع المشروع المحدد');
+    }
+    const floorRef = db.collection('rp_floors').doc(floorId);
+    const existingFloorSnap = await floorRef.get();
+    const existingFloor = existingFloorSnap.exists ? existingFloorSnap.data() : null;
+    if (existingFloor && existingFloor.projectId !== projectId) {
+      throw new HttpsError('permission-denied', 'لا يمكن نقل طابق إلى مشروع آخر');
+    }
+    checkConcurrency(existingFloor);
+    const floorNumber = d.floorNumber !== undefined
+      ? Number(d.floorNumber || 0)
+      : Number((existingFloor && existingFloor.floorNumber) || 0);
+    const label = d.label !== undefined
+      ? String(d.label || `الطابق ${floorNumber}`).trim()
+      : String((existingFloor && existingFloor.label) || `الطابق ${floorNumber}`).trim();
+    const fPayload = {
       floorId,
       projectId,
       buildingId,
-      floorNumber: Number(d.floorNumber || 0),
-      label: String(d.label || `الطابق ${d.floorNumber || 0}`).trim(),
+      floorNumber,
+      label,
       updatedAt: FieldValue.serverTimestamp(),
-      createdBy: uid,
-    }, { merge: true });
-    return { floorId, buildingId, projectId };
+    };
+    if (!existingFloor) {
+      fPayload.createdAt = FieldValue.serverTimestamp();
+      fPayload.createdBy = uid;
+    }
+    await floorRef.set(fPayload, { merge: true });
+    await writeAudit(db, { action: existingFloor ? 'floor_updated' : 'floor_saved', actorUid: uid, actorRole: actor.isAdmin ? 'admin' : 'owner', projectId, targetType: 'floor', targetId: floorId });
+    return { floorId, buildingId, projectId, floorNumber, label };
   }
 
   // Unit
   const unitId = String(d.unitId || '').trim() || db.collection('rp_units').doc().id;
   const buildingId = String(d.buildingId || '').trim();
   const floorId = String(d.floorId || '').trim();
-  const unitNumber = String(d.unitNumber || '').trim();
-  const unitType = String(d.unitType || 'apartment').trim();
-  if (!buildingId || !floorId || !unitNumber || !UNIT_TYPES.includes(unitType)) {
-    throw new HttpsError('invalid-argument', 'بيانات الوحدة غير مكتملة أو نوعها غير صالح');
-  }
   const unitRef = db.collection('rp_units').doc(unitId);
   const existingUnitSnap = await unitRef.get();
   const existingUnit = existingUnitSnap.exists ? existingUnitSnap.data() : null;
+  if (existingUnit && existingUnit.projectId !== projectId) {
+    throw new HttpsError('permission-denied', 'لا يمكن نقل وحدة إلى مشروع آخر');
+  }
+  checkConcurrency(existingUnit);
+
+  const unitNumber = d.unitNumber !== undefined
+    ? String(d.unitNumber || '').trim()
+    : String((existingUnit && existingUnit.unitNumber) || '').trim();
+  const unitType = d.unitType !== undefined
+    ? String(d.unitType || 'apartment').trim()
+    : String((existingUnit && existingUnit.unitType) || 'apartment').trim();
+  if (!buildingId || !floorId || !unitNumber || !UNIT_TYPES.includes(unitType)) {
+    throw new HttpsError('invalid-argument', 'بيانات الوحدة غير مكتملة أو نوعها غير صالح');
+  }
+  const [bCheckSnap, fCheckSnap] = await Promise.all([
+    db.collection('rp_buildings').doc(buildingId).get(),
+    db.collection('rp_floors').doc(floorId).get(),
+  ]);
+  if (!bCheckSnap.exists || (bCheckSnap.data() || {}).projectId !== projectId) {
+    throw new HttpsError('failed-precondition', 'المبنى غير موجود أو لا يتبع المشروع المحدد');
+  }
+  if (!fCheckSnap.exists || (fCheckSnap.data() || {}).projectId !== projectId || (fCheckSnap.data() || {}).buildingId !== buildingId) {
+    throw new HttpsError('failed-precondition', 'الطابق غير موجود أو لا يتبع المبنى والمشروع المحددين');
+  }
 
   // Owner cannot directly mark unit sold/reserved or alter approved live price without Admin review
   if (!actor.isAdmin && existingUnit && ['reserved', 'under_sale', 'sold'].includes(existingUnit.status)) {
@@ -430,11 +503,19 @@ async function rpSaveStructureCore(request, opts = {}) {
     throw new HttpsError('permission-denied', 'تغيير حالة الوحدة إلى محجوزة أو مباعة محصور بالإدارة عبر مسار الوساطة');
   }
 
-  const requestedPrice = Number(d.price || 0);
+  const requestedPrice = d.price !== undefined
+    ? Number(d.price || 0)
+    : Number((existingUnit && existingUnit.price) || 0);
   const needsPriceApproval = !actor.isAdmin && existingUnit && Number(existingUnit.price) !== requestedPrice;
-  const unitDescription = String(d.description || (existingUnit ? existingUnit.description || '' : '')).trim();
-  const unitPaymentPlan = String(d.paymentPlan || '').trim();
-  const unitOrientation = String(d.orientation || '').trim();
+  const unitDescription = d.description !== undefined
+    ? String(d.description || '').trim()
+    : String((existingUnit && existingUnit.description) || '').trim();
+  const unitPaymentPlan = d.paymentPlan !== undefined
+    ? String(d.paymentPlan || '').trim()
+    : String((existingUnit && existingUnit.paymentPlan) || '').trim();
+  const unitOrientation = d.orientation !== undefined
+    ? String(d.orientation || '').trim()
+    : String((existingUnit && existingUnit.orientation) || '').trim();
   if (detectContactLeakage(`${unitDescription} ${unitPaymentPlan} ${unitOrientation}`).blocked) {
     throw new HttpsError('failed-precondition', 'لا يجوز تضمين أرقام تواصل أو روابط خارجية في بيانات الوحدة');
   }
@@ -447,22 +528,22 @@ async function rpSaveStructureCore(request, opts = {}) {
     unitNumber,
     unitType,
     description: unitDescription,
-    grossArea: Number(d.grossArea || 0),
-    netArea: Number(d.netArea || 0),
-    bedrooms: Number(d.bedrooms || 0),
-    bathrooms: Number(d.bathrooms || 0),
-    livingRooms: Number(d.livingRooms || 1),
-    kitchens: Number(d.kitchens || 1),
-    balcony: d.balcony === true,
-    parking: d.parking === true,
+    grossArea: d.grossArea !== undefined ? Number(d.grossArea || 0) : Number((existingUnit && existingUnit.grossArea) || 0),
+    netArea: d.netArea !== undefined ? Number(d.netArea || 0) : Number((existingUnit && existingUnit.netArea) || 0),
+    bedrooms: d.bedrooms !== undefined ? Number(d.bedrooms || 0) : Number((existingUnit && existingUnit.bedrooms) || 0),
+    bathrooms: d.bathrooms !== undefined ? Number(d.bathrooms || 0) : Number((existingUnit && existingUnit.bathrooms) || 0),
+    livingRooms: d.livingRooms !== undefined ? Number(d.livingRooms || 1) : Number((existingUnit && existingUnit.livingRooms) || 1),
+    kitchens: d.kitchens !== undefined ? Number(d.kitchens || 1) : Number((existingUnit && existingUnit.kitchens) || 1),
+    balcony: d.balcony !== undefined ? d.balcony === true : Boolean(existingUnit && existingUnit.balcony === true),
+    parking: d.parking !== undefined ? d.parking === true : Boolean(existingUnit && existingUnit.parking === true),
     orientation: unitOrientation,
-    floorPlanUrl: String(d.floorPlanUrl || '').trim(),
-    images: Array.isArray(d.images) ? d.images.map(String) : [],
+    floorPlanUrl: d.floorPlanUrl !== undefined ? String(d.floorPlanUrl || '').trim() : String((existingUnit && existingUnit.floorPlanUrl) || '').trim(),
+    images: Array.isArray(d.images) ? d.images.map(String) : (existingUnit && Array.isArray(existingUnit.images) ? existingUnit.images.map(String) : []),
     price: needsPriceApproval ? Number(existingUnit.price) : requestedPrice,
     pendingPriceProposal: needsPriceApproval ? requestedPrice : null,
     pendingApproval: needsPriceApproval || (!actor.isAdmin && !existingUnit),
     paymentPlan: unitPaymentPlan,
-    deliveryDate: String(d.deliveryDate || '').trim(),
+    deliveryDate: d.deliveryDate !== undefined ? String(d.deliveryDate || '').trim() : String((existingUnit && existingUnit.deliveryDate) || '').trim(),
     status: existingUnit ? (actor.isAdmin ? requestedStatus : existingUnit.status) : (actor.isAdmin ? requestedStatus : 'unlisted'),
     updatedAt: FieldValue.serverTimestamp(),
   };
@@ -1351,6 +1432,9 @@ async function rpGetDashboardMetricsAndReportsCore(request, opts = {}) {
     overdueCommissions: 0,
   };
 
+  let buildingsList = [];
+  let floorsList = [];
+  let unitsList = [];
   let requestsList = [];
   let offersList = [];
   let reservationsList = [];
@@ -1401,6 +1485,9 @@ async function rpGetDashboardMetricsAndReportsCore(request, opts = {}) {
     }
 
     // Strict Owner PII Sanitization!
+    buildingsList = bSnap.docs.map((d) => d.data());
+    floorsList = fSnap.docs.map((d) => d.data());
+    unitsList = uSnap.docs.map((d) => d.data());
     requestsList = rSnap.docs.map((d) => (actor.isAdmin || actor.isManager ? d.data() : sanitizeRequestForOwner(d.data())));
     offersList = oSnap.docs.map((d) => d.data());
     reservationsList = resSnap.docs.map((d) => d.data());
@@ -1417,6 +1504,9 @@ async function rpGetDashboardMetricsAndReportsCore(request, opts = {}) {
     role: actor.isAdmin ? 'admin' : (actor.isManager ? 'manager' : 'owner'),
     metrics,
     projects,
+    buildings: buildingsList,
+    floors: floorsList,
+    units: unitsList,
     requests: requestsList,
     offers: offersList,
     reservations: reservationsList,
