@@ -229,9 +229,12 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
                 ClipRect(
                   child: SizedBox(
                     height: 250,
-                    child: PageView.builder(
-                      controller: _pageController,
-                      padEnds: false,
+                    child: Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: PageView.builder(
+                        controller: _pageController,
+                        reverse: false,
+                        padEnds: false,
                       physics: const BouncingScrollPhysics(),
                       itemCount: requests.length + (hasMore ? 1 : 0),
                       findChildIndexCallback: (key) {
@@ -323,6 +326,7 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
                           ),
                         );
                       },
+                      ),
                     ),
                   ),
                 ),

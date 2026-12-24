@@ -1,5 +1,6 @@
 import '../../moderation/user_blocks.dart';
 import 'dart:async';
+import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -918,24 +919,64 @@ class _ReelPlayerCardState extends State<ReelPlayerCard>
     final label = widget.reel.ctaLabel.isNotEmpty
         ? widget.reel.ctaLabel
         : (hasProperty ? 'عرض العقار' : (hasOffice ? 'زيارة المكتب' : 'معرفة المزيد'));
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final onTap = hasProperty
+        ? _openProperty
+        : (hasOffice ? _openOffice : _openExternal);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
-      child: ElevatedButton.icon(
-        onPressed: hasProperty
-            ? _openProperty
-            : (hasOffice ? _openOffice : _openExternal),
-        icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-        label: Text(label,
-            style: const TextStyle(
-                fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black)),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppTheme.primaryColor,
-          foregroundColor: Colors.black,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Material(
+            color: (isDark ? Colors.black : Colors.white)
+                .withValues(alpha: isDark ? 0.30 : 0.24),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: Colors.white.withValues(alpha: 0.36),
+                width: 0.9,
+              ),
+            ),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(18),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      hasProperty
+                          ? Icons.home_outlined
+                          : (hasOffice
+                              ? Icons.business_outlined
+                              : Icons.open_in_new_rounded),
+                      size: 15,
+                      color: Colors.white.withValues(alpha: 0.95),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Icon(
+                      Icons.arrow_back_rounded,
+                      size: 14,
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          elevation: 2,
         ),
       ),
     );

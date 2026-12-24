@@ -650,10 +650,6 @@ class ReelFeedController extends ChangeNotifier {
   ReelModel? _initial;
 
   final int _sessionSeed = DateTime.now().millisecondsSinceEpoch;
-  List<({Map<String, dynamic> rawData, ReelModel ad})> _rawAdCandidates = [];
-  List<ReelModel> _activeAds = [];
-  bool _adsLoaded = false;
-
   @visibleForTesting
   Future<List<({String id, Map<String, dynamic> data})>> Function()?
       testBannersLoader;
@@ -686,42 +682,12 @@ class ReelFeedController extends ChangeNotifier {
     return checks.whereType<ReelModel>().toList();
   }
 
-  Future<void> _loadAds() async {
-    if (_disposed || !UserBlocks.instance.ready) return;
-    if (!_adsLoaded) {
-      try {
-        final rawDocs = testBannersLoader != null
-            ? await testBannersLoader!()
-            : (await FirebaseFirestore.instance
-                    .collection('banners')
-                    .where('isActive', isEqualTo: true)
-                    .get())
-                .docs
-                .map((d) => (id: d.id, data: d.data()))
-                .toList();
-        if (_disposed) return;
-        _rawAdCandidates = rawDocs
-            .map((entry) => (
-                  rawData: entry.data,
-                  ad: ReelModel.fromBanner(entry.data, entry.id),
-                ))
-            .toList();
-        _adsLoaded = true;
-      } catch (_) {
-        // Fail closed: do not expose unfiltered ads if banner loading fails.
-        _activeAds = [];
-        return;
-      }
-    }
+  final List<ReelModel> _activeAds = [];
 
-    final checker = testVisibilityChecker ?? service._visibleToViewer;
-    final filtered = await filterVisibleAds(
-      _rawAdCandidates,
-      isVisible: checker,
-    );
-    if (!_disposed) {
-      _activeAds = filtered;
-    }
+  Future<void> _loadAds() async {
+    // Property Reels MUST remain strictly property reels — banners are no longer
+    // mixed into the property reels feed (Home & Booking banners stay separate).
+    _activeAds.clear();
   }
 
   List<ReelModel> _applySmartFeed(List<ReelModel> source) {

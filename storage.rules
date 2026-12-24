@@ -27,6 +27,34 @@ service firebase.storage {
       allow delete: if false; // Server cleanup only after reference and recovery checks.
       allow update, list: if false;
     }
+    function isPublishedRpProject(projectId) {
+      return firestore.exists(/databases/(default)/documents/rp_projects/$(projectId)) &&
+        firestore.get(/databases/(default)/documents/rp_projects/$(projectId)).data.get('status', '') == 'published' &&
+        firestore.get(/databases/(default)/documents/rp_projects/$(projectId)).data.get('isVisible', false) == true;
+    }
+    function isRpManagerStorage(projectId) {
+      return active() &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('canManageResidentialProjects', false) == true &&
+        projectId in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('assignedResidentialProjectIds', []);
+    }
+    function isRpOwnerStorage(projectId) {
+      return active() &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('isResidentialProjectOwner', false) == true &&
+        projectId in firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('ownedResidentialProjectIds', []);
+    }
+    // G59 Residential Projects Private Legal Documents (ZERO public read; server-mediated access only)
+    match /rp_documents/{projectId}/{allPaths=**} {
+      allow read: if admin();
+      allow write: if false;
+    }
+    // G59/G67 Residential Projects Approved Public Media:
+    // - Public `get` is strictly gated to published & visible projects only (blocks unapproved/draft media leaks).
+    // - Draft/unpublished project media is accessible only to admin(), assigned RP manager, or assigned RP owner.
+    // - Listing and writes remain strictly admin-only.
+    match /rp_media/{projectId}/{allPaths=**} {
+      allow get: if isPublishedRpProject(projectId) || admin() || isRpManagerStorage(projectId) || isRpOwnerStorage(projectId);
+      allow list, write: if admin();
+    }
     match /uploads/private/{purpose}/{uid}/{name} {
       allow get: if false; // Read through authenticated GCS broker; no Firebase metadata token minting.
       allow create: if false; // Private writes go through the authorized GCS broker.

@@ -461,8 +461,19 @@ class _ImageCasesPreviewState extends State<ImageCasesPreview> {
             child: loaded
                 ? const BookingMediaImage(
                     url: 'asset://assets/images/defaults/farm.png')
-                : const BookingMediaImage(url: 'asset://missing')
-                    .placeholder(c, loading: true)),
+                : ColoredBox(
+                    color: Theme.of(c).colorScheme.surfaceContainerHighest,
+                    child: const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    ),
+                  )),
         TextButton(
             onPressed: () => setState(() => loaded = true),
             child: const Text('إكمال التحميل المحلي')),

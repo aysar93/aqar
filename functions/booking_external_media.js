@@ -298,6 +298,9 @@ exports.saveBookingBanner = onCall(async r=>{
   const data = r.data || {};
   const bannerId=data.bannerId?safeId(data.bannerId):randomUUID(), bRef=db.doc(`booking_banners/${bannerId}`), d=data.banner;
   if(!d || !['chalet','hall','farm','external'].includes(d.type) || typeof d.targetId!=='string' || typeof d.title!=='string' || d.title.length>200 || typeof d.subtitle!=='string' || d.subtitle.length>1000 || typeof d.isActive!=='boolean' || !Number.isSafeInteger(d.order)) error('بنر غير صالح');
+  const rawCta = typeof d.ctaText === 'string' ? d.ctaText.trim() : '';
+  if (rawCta.length > 40) error('نص الزر طويل جداً (الحد الأقصى 40 حرفاً)');
+  const ctaText = rawCta.length > 0 ? rawCta : null;
   await db.runTransaction(async tx=>{
     const u=await actor(r,tx); if(u.isAdmin!==true) error('للإدارة فقط');
     const old=(await tx.get(bRef)).data();
@@ -312,7 +315,7 @@ exports.saveBookingBanner = onCall(async r=>{
     if(m && (m.kind!=='banner' || !['pending','approved'].includes(m.status) || m.expiresAt<Date.now() && m.status==='pending')) error('وسيط بنر غير صالح');
     if(mediaId && !m) error('ملف غير موجود');
     if(!m && !old) error('صورة البنر مطلوبة');
-    tx.set(bRef,{title:d.title,subtitle:d.subtitle,type:d.type,targetId:d.targetId,isActive:d.isActive,order:d.order,imageUrl:m?m.path:old.imageUrl,...(mediaId?{mediaId}:{}),createdAt:old?.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+    tx.set(bRef,{title:d.title,subtitle:d.subtitle,ctaText,type:d.type,targetId:d.targetId,isActive:d.isActive,order:d.order,imageUrl:m?m.path:old.imageUrl,...(mediaId?{mediaId}:{}),createdAt:old?.createdAt||FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
     if(m) tx.update(mRef,{status:'approved',reviewedBy:u.uid,reviewedAt:FieldValue.serverTimestamp(),bannerId});
     if(oldRef) tx.update(oldRef,{status:'delete_pending'});
     if(old && !old.mediaId && m) tx.create(db.collection('booking_legacy_media_retained').doc(),{bannerId,imageUrl:old.imageUrl,reason:'replaced_legacy_banner',retainedAt:FieldValue.serverTimestamp()});

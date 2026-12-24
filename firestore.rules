@@ -782,7 +782,11 @@ allow update: if isSignedIn() &&
           'isRepresentative',
           'representativeCode',
           'representativeStatus',
-          'canManageRepresentativeFinance'
+          'canManageRepresentativeFinance',
+          'canManageResidentialProjects',
+          'isResidentialProjectOwner',
+          'assignedResidentialProjectIds',
+          'ownedResidentialProjectIds'
         ]) &&
 
       request.resource.data.diff(resource.data)
@@ -1643,6 +1647,203 @@ match /representative_applications/{applicantUid} {
   );
 
   allow delete: if isAdmin();
+}
+
+// ==================================================
+// نظام المشاريع السكنية والوساطة العقارية المركزية (G59)
+// Residential Projects & Central Real Estate Mediation System
+// All rp_* collections are strictly server-authoritative:
+// all writes happen ONLY via Cloud Functions (allow write: if false).
+// ==================================================
+function isRpManager(projectId) {
+  return activeUser() &&
+    projectId is string &&
+    projectId.size() > 0 &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('canManageResidentialProjects', false) == true &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedResidentialProjectIds', []) is list &&
+    projectId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('assignedResidentialProjectIds', []);
+}
+
+function isRpOwner(projectId) {
+  return activeUser() &&
+    projectId is string &&
+    projectId.size() > 0 &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isResidentialProjectOwner', false) == true &&
+    get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('ownedResidentialProjectIds', []) is list &&
+    projectId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('ownedResidentialProjectIds', []);
+}
+
+match /rp_projects/{projectId} {
+  allow read: if (resource.data.status == 'published' && resource.data.isVisible == true) ||
+    (activeUser() && (isAdmin() || isRpManager(projectId) || isRpOwner(projectId)));
+  allow write: if false;
+}
+
+match /rp_buildings/{buildingId} {
+  allow read: if (
+    resource.data.projectId is string &&
+    exists(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)) &&
+    get(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)).data.status == 'published'
+  ) || (activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId)));
+  allow write: if false;
+}
+
+match /rp_floors/{floorId} {
+  allow read: if (
+    resource.data.projectId is string &&
+    exists(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)) &&
+    get(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)).data.status == 'published'
+  ) || (activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId)));
+  allow write: if false;
+}
+
+match /rp_units/{unitId} {
+  allow read: if (
+    resource.data.status != 'unlisted' &&
+    resource.data.projectId is string &&
+    exists(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)) &&
+    get(/databases/$(database)/documents/rp_projects/$(resource.data.projectId)).data.status == 'published'
+  ) || (activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId)));
+  allow write: if false;
+}
+
+// Owners read sanitized requests ONLY via server Callable `rpGetDashboardMetricsAndReports`
+// (never raw `rp_requests` directly) to guarantee zero PII/UID leakage.
+match /rp_requests/{requestId} {
+  allow read: if activeUser() && (
+    isAdmin() ||
+    request.auth.uid == resource.data.customerUid ||
+    isRpManager(resource.data.projectId)
+  );
+  allow write: if false;
+}
+
+// STRICTLY ZERO Owner read, ZERO public read, ZERO customer cross-read.
+match /rp_customers_private/{requestId} {
+  allow read: if activeUser() && (isAdmin() || isRpManager(resource.data.projectId));
+  allow write: if false;
+}
+
+match /rp_messages/{messageId} {
+  allow read: if activeUser() && (
+    isAdmin() ||
+    isRpManager(resource.data.projectId) ||
+    (
+      resource.data.isInternalNote == false &&
+      resource.data.moderationStatus == 'approved' &&
+      (
+        (
+          resource.data.channel == 'customer' &&
+          resource.data.requestId is string &&
+          exists(/databases/$(database)/documents/rp_requests/$(resource.data.requestId)) &&
+          request.auth.uid == get(/databases/$(database)/documents/rp_requests/$(resource.data.requestId)).data.customerUid
+        ) ||
+        (
+          resource.data.channel == 'owner' &&
+          isRpOwner(resource.data.projectId)
+        )
+      )
+    )
+  );
+  allow write: if false;
+}
+
+match /rp_offers/{offerId} {
+  allow read: if activeUser() && (
+    isAdmin() ||
+    isRpManager(resource.data.projectId) ||
+    isRpOwner(resource.data.projectId) ||
+    (
+      resource.data.status == 'forwarded' &&
+      resource.data.requestId is string &&
+      exists(/databases/$(database)/documents/rp_requests/$(resource.data.requestId)) &&
+      request.auth.uid == get(/databases/$(database)/documents/rp_requests/$(resource.data.requestId)).data.customerUid
+    )
+  );
+  allow write: if false;
+}
+
+match /rp_reservations/{reservationId} {
+  allow read: if activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+match /rp_sales/{saleId} {
+  allow read: if activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+// ZERO public read for contracts and documents.
+match /rp_contracts/{contractId} {
+  allow read: if activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+match /rp_documents/{documentId} {
+  allow read: if activeUser() && (isAdmin() || isRpManager(resource.data.projectId) || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+// Managers CANNOT read or edit commission agreements or commissions.
+match /rp_commission_agreements/{agreementId} {
+  allow read: if activeUser() && (isAdmin() || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+match /rp_commissions/{commissionId} {
+  allow read: if activeUser() && (isAdmin() || isRpOwner(resource.data.projectId));
+  allow write: if false;
+}
+
+match /rp_complaints/{complaintId} {
+  allow read: if activeUser() && (
+    isAdmin() ||
+    request.auth.uid == resource.data.filedByUid ||
+    isRpManager(resource.data.projectId)
+  );
+  allow write: if false;
+}
+
+// Append-only server writes, Admin read only.
+match /rp_audit_logs/{logId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+
+// G61 Residential Projects Calendar Appointments.
+// Project Owners MUST NOT read `rp_appointments` directly (contains `customerUid` & `customerNotes`);
+// Owners receive sanitized summaries only via `rpManageAppointment(list)` / `rpGetDashboardMetricsAndReports`.
+// All appointment mutations MUST go through Cloud Functions `rpManageAppointment`.
+match /rp_appointments/{appointmentId} {
+  allow read: if activeUser() && (
+    isAdmin() ||
+    isRpManager(resource.data.projectId) ||
+    resource.data.customerUid == request.auth.uid
+  );
+  allow write: if false;
+}
+
+// Internal server-side atomic slot-lock collection used only by Admin SDK transactions in `rpManageAppointment`.
+match /rp_appointment_slots/{slotId} {
+  allow read, write: if false;
+}
+
+// Central Property Publish Limits (server-authoritative writes only).
+match /settings/property_publish_limits {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+match /property_publish_user_limits/{targetUid} {
+  allow read: if activeUser() && (isAdmin() || request.auth.uid == targetUid);
+  allow write: if false;
+}
+match /property_publish_counters/{counterId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+match /property_publish_limit_audit_logs/{logId} {
+  allow read: if activeUser() && isAdmin();
+  allow write: if false;
 }
   }
 }

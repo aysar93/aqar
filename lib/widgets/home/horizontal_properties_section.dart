@@ -70,6 +70,7 @@ class _HorizontalPropertiesSectionState
   }
 
   int _currentPage = 0;
+  List<PropertyModel> _lastProperties = const [];
 
   String get _sectionTitle {
     final title = widget.title.trim();
@@ -115,10 +116,16 @@ class _HorizontalPropertiesSectionState
           'renderState=${snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData ? "Waiting" : snapshot.hasError ? "Error" : debugItemCount == 0 ? "Empty" : "Loaded"}',
         );
 
-        if (snapshot.hasError || !snapshot.hasData || snapshot.data!.isEmpty) {
+        if (snapshot.hasData && !snapshot.hasError) {
+          _lastProperties = snapshot.data!;
+        }
+        final properties = _lastProperties;
+        if (properties.isEmpty) {
           return const SizedBox.shrink();
         }
-        final properties = snapshot.data!;
+        if (_currentPage >= properties.length) {
+          _currentPage = 0;
+        }
 
         return Container(
           margin: EdgeInsets.only(
@@ -254,9 +261,12 @@ class _HorizontalPropertiesSectionState
                 if (properties.isNotEmpty)
                   SizedBox(
                     height: AqarSizes.horizontalCardsHeight(context),
-                    child: PageView.builder(
-                      controller: _pageController,
-                      allowImplicitScrolling: true,
+                    child: Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: PageView.builder(
+                        controller: _pageController,
+                        reverse: false,
+                        allowImplicitScrolling: true,
                       physics: const BouncingScrollPhysics(),
                       pageSnapping: true,
                       padEnds: false,
@@ -299,6 +309,7 @@ class _HorizontalPropertiesSectionState
                           ),
                         );
                       },
+                      ),
                     ),
                   ),
 

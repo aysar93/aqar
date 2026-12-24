@@ -554,10 +554,13 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
               BookingReelRecommendationService.recordCategoryEngagement(_reels[index].category);
             },
             itemBuilder: (context, index) {
+              final isCurrent = index == _currentIndex;
+              final isNextAdjacent = index == _currentIndex + 1;
               return BookingReelCard(
                 key: ValueKey(_reels[index].id),
                 reel: _reels[index],
-                isActive: index == _currentIndex,
+                isActive: isCurrent,
+                preload: isNextAdjacent,
                 isMuted: _isMuted,
                 onToggleMute: _toggleMute,
                 loadVenue: _fetchLiveVenue,
@@ -565,10 +568,18 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
               );
             },
           ),
-          // Top Bar Overlay
-          SafeArea(
+          // Top Bar Overlay — explicit SafeArea + extra clearance below status bar / dynamic island
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsets.only(
+                top: MediaQuery.viewPaddingOf(context).top + 14,
+                left: 16,
+                right: 16,
+                bottom: 8,
+              ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -582,6 +593,7 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
                     const SizedBox.shrink(),
                   IconButton(
                     onPressed: _toggleMute,
+                    tooltip: _isMuted ? 'تشغيل الصوت' : 'كتم الصوت',
                     icon: Icon(_isMuted ? Icons.volume_off : Icons.volume_up, color: Colors.white),
                     style: IconButton.styleFrom(backgroundColor: Colors.black45),
                   ),
@@ -599,6 +611,7 @@ class _BookingReelsScreenState extends State<BookingReelsScreen> {
 class BookingReelCard extends StatefulWidget {
   final BookingReelItem reel;
   final bool isActive;
+  final bool preload;
   final bool isMuted;
   final VoidCallback onToggleMute;
   final Future<({VideoPlayerController controller, File? localFile})> Function(
@@ -613,6 +626,7 @@ class BookingReelCard extends StatefulWidget {
     super.key,
     required this.reel,
     required this.isActive,
+    this.preload = false,
     required this.isMuted,
     required this.onToggleMute,
     this.videoLoader,
@@ -651,7 +665,9 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
     WidgetsBinding.instance.addObserver(this);
     _likesCount = widget.reel.likesCount;
     _checkUserInteractions();
-    _initializeVideo();
+    if (widget.isActive || widget.preload) {
+      _initializeVideo();
+    }
   }
 
   @override
@@ -785,6 +801,12 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
     super.didUpdateWidget(oldWidget);
     if (oldWidget.reel.videoUrl != widget.reel.videoUrl ||
         oldWidget.reel.id != widget.reel.id) {
+      if (widget.isActive || widget.preload) {
+        _initializeVideo();
+      }
+      return;
+    }
+    if ((widget.isActive || widget.preload) && _controller == null && !_hasError) {
       _initializeVideo();
       return;
     }

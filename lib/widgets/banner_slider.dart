@@ -424,13 +424,15 @@ class _ReferenceBannerCard extends StatelessWidget {
                       end: Alignment.bottomCenter,
                       stops: [
                         0.0,
-                        0.48,
+                        0.38,
+                        0.72,
                         1.0,
                       ],
                       colors: [
-                        Color(0x08000000),
-                        Color(0x18000000),
-                        Color(0xE8000000),
+                        Color(0x0A000000),
+                        Color(0x22000000),
+                        Color(0x9A000000),
+                        Color(0xEB000000),
                       ],
                     ),
                   ),
@@ -466,6 +468,13 @@ class _ReferenceBannerCard extends StatelessWidget {
                                   fontWeight: accentColor != null
                                       ? FontWeight.w700
                                       : FontWeight.w900,
+                                  shadows: const [
+                                    Shadow(
+                                      color: Color(0xB3000000),
+                                      blurRadius: 6,
+                                      offset: Offset(0, 1),
+                                    ),
+                                  ],
                                 ),
                               ),
                             if (banner.subtitle.trim().isNotEmpty) ...[
@@ -479,16 +488,26 @@ class _ReferenceBannerCard extends StatelessWidget {
                                   fontSize: 10.5,
                                   height: 1.25,
                                   fontWeight: FontWeight.w500,
+                                  shadows: [
+                                    Shadow(
+                                      color: Color(0x99000000),
+                                      blurRadius: 5,
+                                      offset: Offset(0, 1),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _BannerCta(
-                        color: primary,
-                      ),
+                      if (banner.effectiveCtaText != null) ...[
+                        const SizedBox(width: 8),
+                        _BannerCta(
+                          label: banner.effectiveCtaText!,
+                          color: primary,
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -607,21 +626,25 @@ class _BannerTag extends StatelessWidget {
 
 class _BannerCta extends StatelessWidget {
   const _BannerCta({
+    required this.label,
     required this.color,
   });
 
+  final String label;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) return const SizedBox.shrink();
     return Container(
       constraints: const BoxConstraints(
-        minWidth: 76,
-        minHeight: 34,
+        minWidth: 68,
+        minHeight: 32,
       ),
       padding: const EdgeInsets.symmetric(
         horizontal: 10,
-        vertical: 7,
+        vertical: 6,
       ),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -631,7 +654,7 @@ class _BannerCta extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'اكتشف الآن',
+            trimmed,
             style: TextStyle(
               color: Colors.black.withValues(alpha: 0.88),
               fontSize: 10,

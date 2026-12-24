@@ -23,6 +23,8 @@ Object.assign(exports, require('./analytics_presence_access'));
 Object.assign(exports, require('./representative_functions'));
 Object.assign(exports, require('./campaign_functions'));
 Object.assign(exports, require('./account_functions'));
+Object.assign(exports, require('./residential_projects_functions'));
+Object.assign(exports, require('./property_publish_limits_functions'));
 
 function phoneIndexId(phone) {
   return sha256Hex(phone);
