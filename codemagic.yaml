@@ -82,7 +82,7 @@ workflows:
         # Single source of truth is pubspec.yaml (`version: X.Y.Z+N`);
         # Build script verifies parity and resolves build-name/build-number from pubspec.yaml.
         APP_BUILD_NAME: "1.0.9"
-        APP_BUILD_NUMBER: "30"
+        APP_BUILD_NUMBER: "31"
       flutter: 3.44.8
       xcode: latest
 
