@@ -91,7 +91,7 @@ void main() {
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
       final pngBytes = byteData!.buffer.asUint8List();
 
-      final outputFile = File('C:/Users/AL-NOOR/.gemini/antigravity/brain/110efef9-b0d8-4732-b69f-01014ab4fb7f/screen_bottom_bar_rtl.png');
+      final outputFile = File('${Directory.systemTemp.path}/screen_bottom_bar_rtl.png');
       await outputFile.writeAsBytes(pngBytes);
       print('Successfully exported visual RTL bottom bar image to: \${outputFile.path} (size: \${pngBytes.length} bytes)');
     });

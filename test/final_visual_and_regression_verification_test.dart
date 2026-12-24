@@ -207,7 +207,7 @@ void main() {
         final image = await boundary.toImage(pixelRatio: 2.0);
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
         final pngBytes = byteData!.buffer.asUint8List();
-        final file = File('D:/Projects/aqar-unified-wt/test_visual_proofs/screen_theme_switcher_dark.png');
+        final file = File('${Directory.systemTemp.path}/screen_theme_switcher_dark.png');
         await file.writeAsBytes(pngBytes);
       });
 
@@ -229,7 +229,7 @@ void main() {
         final image = await boundary.toImage(pixelRatio: 2.0);
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
         final pngBytes = byteData!.buffer.asUint8List();
-        final file = File('D:/Projects/aqar-unified-wt/test_visual_proofs/screen_theme_switcher_light.png');
+        final file = File('${Directory.systemTemp.path}/screen_theme_switcher_light.png');
         await file.writeAsBytes(pngBytes);
       });
 
@@ -343,7 +343,7 @@ void main() {
           final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
           final pngBytes = byteData!.buffer.asUint8List();
           final filename = isDark ? 'screen_contrast_dark.png' : 'screen_contrast_light.png';
-          final file = File('D:/Projects/aqar-unified-wt/test_visual_proofs/$filename');
+          final file = File('${Directory.systemTemp.path}/$filename');
           await file.writeAsBytes(pngBytes);
         });
       }
@@ -447,7 +447,7 @@ void main() {
         final image = await boundary.toImage(pixelRatio: 2.0);
         final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
         final pngBytes = byteData!.buffer.asUint8List();
-        final file = File('D:/Projects/aqar-unified-wt/test_visual_proofs/screen_venue_call_button.png');
+        final file = File('${Directory.systemTemp.path}/screen_venue_call_button.png');
         await file.writeAsBytes(pngBytes);
       });
 
@@ -497,17 +497,18 @@ void main() {
       // Chat is NOT in bottom bar
       expect(find.text('الدردشة'), findsNothing);
 
-      // Order check: الحجوزات is rightmost, الرئيسية is leftmost
+      // Order check in RTL: الرئيسية is rightmost, الحجوزات is leftmost
+      // Visual right-to-left order: الرئيسية، المفضلة، أعلن، الريلز، الحجوزات
       final bookingsX = tester.getRect(find.text('الحجوزات')).center.dx;
       final reelsX = tester.getRect(find.text('الريلز')).center.dx;
       final addX = tester.getRect(find.byType(AddPropertyButton)).center.dx;
       final favX = tester.getRect(find.text('المفضلة')).center.dx;
       final homeX = tester.getRect(find.text('الرئيسية')).center.dx;
 
-      expect(bookingsX, greaterThan(reelsX));
-      expect(reelsX, greaterThan(addX));
-      expect(addX, greaterThan(favX));
-      expect(favX, greaterThan(homeX));
+      expect(homeX, greaterThan(favX));
+      expect(favX, greaterThan(addX));
+      expect(addX, greaterThan(reelsX));
+      expect(reelsX, greaterThan(bookingsX));
     });
   });
 }

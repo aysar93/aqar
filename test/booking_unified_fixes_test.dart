@@ -1098,8 +1098,12 @@ void main() {
       expect(
           {morning.icon, evening.icon, fullDay.icon}, hasLength(3));
       expect(
-        BookingShiftVisual.classify(checkInMinute: 1200, checkOutMinute: 120),
+        BookingShiftVisual.classify(checkInMinute: 1080, checkOutMinute: 1320),
         BookingShiftKind.evening,
+      );
+      expect(
+        BookingShiftVisual.classify(checkInMinute: 1200, checkOutMinute: 120),
+        BookingShiftKind.night,
       );
 
       for (final b in [Brightness.light, Brightness.dark]) {
@@ -1129,11 +1133,13 @@ void main() {
             body: SingleChildScrollView(
               child: Column(
                 children: [
-                  const Row(
-                    mainAxisSize: MainAxisSize.min,
+                  const Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       BookingPeriodBadge(shift: 'الفترة الصباحية'),
                       BookingPeriodBadge(shift: 'الفترة المسائية'),
+                      BookingPeriodBadge(shift: 'الفترة الليلية'),
                       BookingPeriodBadge(shift: 'اليوم الكامل'),
                     ],
                   ),
@@ -1184,6 +1190,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byIcon(Icons.wb_sunny_rounded), findsWidgets);
+        expect(find.byIcon(Icons.wb_twilight_rounded), findsWidgets);
         expect(find.byIcon(Icons.nights_stay_rounded), findsWidgets);
         expect(find.byIcon(Icons.timelapse_rounded), findsWidgets);
         expect(tester.takeException(), isNull);

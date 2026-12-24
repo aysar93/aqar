@@ -3,6 +3,7 @@ import 'package:aqar/bookings/booking_screen.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:aqar/bookings/admin/booking_reel_media_service.dart';
 import 'package:aqar/utils/property_default_images.dart';
 
@@ -90,6 +91,7 @@ void main() {
     testWidgets(
         'BookingVenueEditor binds returned venueId after create and prevents duplicates on retry',
         (tester) async {
+      SharedPreferences.setMockInitialValues({});
       final calls = <Map<String, dynamic>>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -145,6 +147,20 @@ void main() {
             'احفظ المكان أولًا لتتمكن من رفع الصور والفيديو وإثبات الملكية.'),
         findsOneWidget,
       );
+      final termsFinder = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            (w.decoration?.labelText?.contains('شروط المكان') ?? false),
+      );
+      final verticalScrollable = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axis == Axis.vertical,
+      );
+      await tester.scrollUntilVisible(
+        termsFinder,
+        200,
+        scrollable: verticalScrollable.first,
+      );
+      await tester.pumpAndSettle();
       await fill('شروط المكان', 'يرجى الالتزام بالهدوء');
 
       // First save -> creates venue with id == null
