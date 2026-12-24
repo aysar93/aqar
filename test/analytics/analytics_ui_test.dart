@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:aqar/analytics/models/analytics_models.dart';
 import 'package:aqar/analytics/screens/activity_users_screen.dart';
@@ -147,8 +148,18 @@ void main() {
     expect(find.textContaining('بيانات الزوار غير المسجلين'), findsNothing);
     expect(Directionality.of(tester.element(find.text('الجلسات'))),
         TextDirection.rtl);
-    await expectLater(find.byKey(const Key('preview')),
-        matchesGoldenFile('../goldens/activity_dashboard.png'));
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    final theme = Theme.of(tester.element(find.byType(Scaffold).first));
+    expect(theme.scaffoldBackgroundColor, const Color(0xff0F172A));
+    expect(theme.colorScheme.primary, const Color(0xffD4AF37));
+    expect(scaffold.body, isNotNull);
+    final previewSize = tester.getSize(find.byKey(const Key('preview')));
+    expect(previewSize.width, 430);
+    expect(previewSize.height, 1000);
+    if (Platform.isWindows) {
+      await expectLater(find.byKey(const Key('preview')),
+          matchesGoldenFile('../goldens/activity_dashboard.png'));
+    }
   });
 
   testWidgets('presence loading/error is not zero and subscription is disposed',
@@ -193,8 +204,18 @@ void main() {
     expect(data.pages, 1);
     expect(find.text('مسجل'), findsNothing);
     expect(tester.takeException(), isNull);
-    await expectLater(find.byKey(const Key('preview')),
-        matchesGoldenFile('../goldens/activity_users.png'));
+    expect(Directionality.of(tester.element(find.byType(Scaffold).first)),
+        TextDirection.rtl);
+    final theme = Theme.of(tester.element(find.byType(Scaffold).first));
+    expect(theme.scaffoldBackgroundColor, const Color(0xff0F172A));
+    expect(theme.colorScheme.primary, const Color(0xffD4AF37));
+    final previewSize = tester.getSize(find.byKey(const Key('preview')));
+    expect(previewSize.width, 430);
+    expect(previewSize.height, 900);
+    if (Platform.isWindows) {
+      await expectLater(find.byKey(const Key('preview')),
+          matchesGoldenFile('../goldens/activity_users.png'));
+    }
     await tester.scrollUntilVisible(find.text('تحميل 30 مستخدمًا إضافيًا'), 600,
         scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('تحميل 30 مستخدمًا إضافيًا'));

@@ -37,7 +37,11 @@ workflows:
         script: swift tools/configure_ios_entitlements.swift
 
       - name: Run automated tests
-        script: flutter test
+        script: |
+          flutter test \
+            --dart-define=MEDIA_UPLOAD_URL=http://127.0.0.1:9396/uploadMedia \
+            --dart-define=MEDIA_PRIVATE_READ_URL=http://127.0.0.1:9396/readPrivateMedia \
+            --dart-define=MEDIA_CLEANUP_URL=
 
       - name: Build iPhone Simulator app without signing
         script: flutter build ios --simulator --debug
