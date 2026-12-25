@@ -120,10 +120,10 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
           leading: IconButton(
-            tooltip: 'قائمة أقسام المالك',
-            icon: const Icon(Icons.menu_outlined,
-                size: 24, color: RpPalette.iconOnDark),
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'رجوع',
+            icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                size: 20, color: RpPalette.iconOnDark),
+            onPressed: () => Navigator.maybePop(context),
           ),
           title: const Text('بوابة مالك المشروع السكني'),
           actions: [
@@ -140,6 +140,7 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
             RpPortalSectionBar(
               section: _sections[_selectedIdx],
               cardBg: cardBg,
+              menuTooltip: 'قائمة أقسام المالك',
               onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             ),
             Expanded(

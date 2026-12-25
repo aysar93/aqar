@@ -1,13 +1,19 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../features/property_map/models/property_location.dart';
 import '../../../features/property_map/screens/location_picker_screen.dart';
+import '../../../services/media_location.dart';
 import '../../../services/media_store.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_map_masterplan_view.dart';
+import '../widgets/rp_media_gallery.dart';
+import 'rp_project_details_screen.dart';
 
 /// Office-style Residential Complex creation & editing form.
 /// Mirrors `EditOfficeScreen` UX: single scrollable Form, auto-populated fields,
@@ -144,6 +150,16 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
   final _customAmenityCtrl = TextEditingController();
   bool _isSaving = false;
   bool _isUploadingMedia = false;
+  double? _uploadProgress;
+  String? _uploadStatusLabel;
+  UploadTask? _activeUploadTask;
+
+  final _secBasicKey = GlobalKey();
+  final _secLocationKey = GlobalKey();
+  final _secStatsKey = GlobalKey();
+  final _secMediaKey = GlobalKey();
+  final _secAmenitiesKey = GlobalKey();
+  final _secPublishKey = GlobalKey();
 
   static const _cities = [
     'الرمادي',
@@ -281,7 +297,252 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
       }
       return null;
     } finally {
-      if (mounted) setState(() => _isUploadingMedia = false);
+      if (mounted) {
+        setState(() {
+          _isUploadingMedia = false;
+          _uploadProgress = null;
+          _uploadStatusLabel = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickAndUploadMultipleImages() async {
+    try {
+      final selected = await _imagePicker.pickMultiImage(imageQuality: 85);
+      if (selected.isEmpty || !mounted) return;
+      setState(() {
+        _isUploadingMedia = true;
+        _uploadProgress = 0;
+        _uploadStatusLabel = 'جاري رفع ${selected.length} صور...';
+      });
+      var done = 0;
+      for (final xfile in selected) {
+        final url = await uploadMediaImage(
+          File(xfile.path),
+          purpose: MediaPurpose.property,
+        );
+        done++;
+        if (url != null && url.trim().isNotEmpty && mounted) {
+          setState(() {
+            _galleryImages.add(url);
+            if (_coverImageUrl.isEmpty) _coverImageUrl = url;
+            _uploadProgress = done / selected.length;
+            _uploadStatusLabel = 'تم رفع $done من ${selected.length} صور';
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('تعذر رفع بعض الصور، يمكنك المحاولة مجدداً.')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUploadingMedia = false;
+          _uploadProgress = null;
+          _uploadStatusLabel = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _pickAndUploadVideoFromStudio() async {
+    try {
+      final picked = await _imagePicker.pickVideo(source: ImageSource.gallery);
+      if (picked == null || !mounted) return;
+      final file = File(picked.path);
+      final bytes = await file.length();
+      if (!mounted) return;
+      final sizeMb = (bytes / (1024 * 1024)).toStringAsFixed(1);
+
+      final titleCtrl = TextEditingController(
+        text: picked.name.replaceAll(RegExp(r'\.[^.]+$'), ''),
+      );
+      String category = 'فيديو المشروع';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setS) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: const Text('معاينة فيديو الاستوديو قبل الرفع'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('الملف: ${picked.name} ($sizeMb MB)',
+                        style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: titleCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'عنوان الفيديو *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      initialValue: category,
+                      decoration: const InputDecoration(
+                        labelText: 'تصنيف الفيديو',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'فيديو المشروع',
+                            child: Text('فيديو المشروع')),
+                        DropdownMenuItem(
+                            value: 'مراحل الإنشاء',
+                            child: Text('مراحل الإنشاء')),
+                        DropdownMenuItem(
+                            value: 'جولة داخلية', child: Text('جولة داخلية')),
+                        DropdownMenuItem(
+                            value: 'جولة خارجية', child: Text('جولة خارجية')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setS(() => category = v);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: RpPalette.gold,
+                    foregroundColor: RpPalette.navy,
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('رفع الفيديو'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (confirmed != true || !mounted) {
+        titleCtrl.dispose();
+        return;
+      }
+
+      final title = titleCtrl.text.trim().isEmpty
+          ? 'فيديو المجمع'
+          : titleCtrl.text.trim();
+      titleCtrl.dispose();
+
+      final projId = widget.project?.projectId.isNotEmpty == true
+          ? widget.project!.projectId
+          : 'draft_${DateTime.now().millisecondsSinceEpoch}';
+      const bucket = MediaLocation.defaultBucket;
+      final storage = bucket.isNotEmpty
+          ? FirebaseStorage.instanceFor(bucket: 'gs://$bucket')
+          : FirebaseStorage.instance;
+      final safeName = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final ref = storage.ref(
+          'rp_media/$projId/videos/${DateTime.now().millisecondsSinceEpoch}_$safeName');
+
+      setState(() {
+        _isUploadingMedia = true;
+        _uploadProgress = 0;
+        _uploadStatusLabel = 'جاري رفع الفيديو: $title ($sizeMb MB)';
+      });
+
+      final task = ref.putFile(file);
+      _activeUploadTask = task;
+      final sub = task.snapshotEvents.listen((snap) {
+        if (!mounted || snap.totalBytes <= 0) return;
+        setState(() {
+          _uploadProgress = snap.bytesTransferred / snap.totalBytes;
+        });
+      });
+
+      await task;
+      await sub.cancel();
+      final url = await ref.getDownloadURL();
+      if (!mounted) return;
+      setState(() {
+        _videos.add({
+          'title': title,
+          'url': url,
+          'category': category,
+          'fileName': picked.name,
+          'sizeMb': sizeMb,
+          'uploadedAtMs': DateTime.now().millisecondsSinceEpoch,
+        });
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('تعذر رفع الفيديو أو تم إلغاؤه، حاول مجدداً.')),
+        );
+      }
+    } finally {
+      _activeUploadTask = null;
+      if (mounted) {
+        setState(() {
+          _isUploadingMedia = false;
+          _uploadProgress = null;
+          _uploadStatusLabel = null;
+        });
+      }
+    }
+  }
+
+  void _openPreview() {
+    final previewProject = RpProject(
+      projectId: widget.project?.projectId ?? 'preview',
+      name: _nameCtrl.text.trim().isEmpty ? 'معاينة المجمع' : _nameCtrl.text.trim(),
+      nameEn: _nameEnCtrl.text.trim(),
+      commercialName: _commercialCtrl.text.trim(),
+      shortDescription: _shortDescCtrl.text.trim(),
+      description: _descCtrl.text.trim(),
+      city: _city,
+      district: _districtCtrl.text.trim(),
+      area: _areaCtrl.text.trim(),
+      nearestLandmark: _landmarkCtrl.text.trim(),
+      constructionStatus: _constructionStatus,
+      existingAmenities: _selectedAmenities,
+      coverImageUrl: _coverImageUrl,
+      mediaUrls: _galleryImages,
+      videos: _videos,
+      masterPlanUrls: _masterPlanUrls,
+      latitude: _lat,
+      longitude: _lng,
+      startingPrice: double.tryParse(_startingPriceCtrl.text.trim()) ?? 0,
+      status: _publishStatus,
+      isVisible: true,
+    );
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RpProjectDetailsScreen(
+          project: previewProject,
+          service: widget.service,
+          initialUnits: const [],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _jumpTo(GlobalKey key) async {
+    final ctx = key.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOut,
+      );
     }
   }
 
@@ -547,6 +808,11 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
             title: Text(isEdit ? 'تعديل بيانات المجمع' : 'إضافة مجمع سكني'),
             actions: [
               IconButton(
+                tooltip: 'معاينة المجمع',
+                onPressed: _openPreview,
+                icon: const Icon(Icons.visibility_outlined),
+              ),
+              IconButton(
                 tooltip: 'حفظ التعديلات',
                 onPressed: _isSaving ? null : () => _saveComplex(),
                 icon: const Icon(Icons.save_outlined),
@@ -561,8 +827,34 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final sec in [
+                        MapEntry('البيانات الأساسية', _secBasicKey),
+                        MapEntry('الموقع', _secLocationKey),
+                        MapEntry('الإحصائيات', _secStatsKey),
+                        MapEntry('الصور والفيديوهات', _secMediaKey),
+                        MapEntry('الخدمات', _secAmenitiesKey),
+                        MapEntry('المراجعة والحفظ', _secPublishKey),
+                      ])
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          child: ActionChip(
+                            label: Text(sec.key, style: const TextStyle(fontSize: 12)),
+                            onPressed: () => _jumpTo(sec.value),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
                 // 1. Basic Info
-                _sectionHeader('أولاً: المعلومات الأساسية', Icons.apartment_outlined),
+                Container(
+                  key: _secBasicKey,
+                  child: _sectionHeader(
+                      'أولاً: المعلومات الأساسية', Icons.apartment_outlined),
+                ),
                 TextFormField(
                   controller: _nameCtrl,
                   decoration: const InputDecoration(
@@ -725,7 +1017,11 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 ),
 
                 // 2. Location
-                _sectionHeader('ثانياً: الموقع والخريطة', Icons.location_on_outlined),
+                Container(
+                  key: _secLocationKey,
+                  child: _sectionHeader(
+                      'ثانياً: الموقع والخريطة', Icons.location_on_outlined),
+                ),
                 DropdownButtonFormField<String>(
                   isExpanded: true,
                   initialValue: _cities.contains(_city) ? _city : 'أخرى',
@@ -841,7 +1137,11 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 ),
 
                 // 3. Stats
-                _sectionHeader('ثالثاً: الإحصائيات والسعر', Icons.analytics_outlined),
+                Container(
+                  key: _secStatsKey,
+                  child: _sectionHeader(
+                      'ثالثاً: الإحصائيات والسعر', Icons.analytics_outlined),
+                ),
                 Row(
                   children: [
                     Expanded(
@@ -890,7 +1190,39 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 ],
 
                 // 4. Media & Master Plan
-                _sectionHeader('رابعاً: المعرض ومخطط الأرض', Icons.perm_media_outlined),
+                Container(
+                  key: _secMediaKey,
+                  child: _sectionHeader(
+                      'رابعاً: المعرض ومخطط الأرض', Icons.perm_media_outlined),
+                ),
+                if (_isUploadingMedia && _uploadStatusLabel != null) ...[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(_uploadStatusLabel!,
+                                    style: const TextStyle(fontSize: 12)),
+                              ),
+                              if (_activeUploadTask != null)
+                                TextButton(
+                                  onPressed: () => _activeUploadTask?.cancel(),
+                                  child: const Text('إلغاء الرفع'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          LinearProgressIndicator(value: _uploadProgress),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -917,21 +1249,27 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                     OutlinedButton.icon(
                       onPressed: _isUploadingMedia
                           ? null
-                          : () async {
-                              final u = await _pickAndUploadImage();
-                              if (u != null && mounted) {
-                                setState(() => _galleryImages.add(u));
-                              }
-                            },
+                          : _pickAndUploadMultipleImages,
                       icon: Icon(Icons.add_photo_alternate_outlined,
                           size: 18, color: iconColor),
-                      label: const Text('إضافة صورة للمعرض'),
+                      label: const Text('رفع عدة صور'),
+                    ),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: RpPalette.navy,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _isUploadingMedia
+                          ? null
+                          : _pickAndUploadVideoFromStudio,
+                      icon: const Icon(Icons.video_library_outlined,
+                          size: 18, color: RpPalette.iconOnDark),
+                      label: const Text('اختيار فيديو من الاستوديو'),
                     ),
                     OutlinedButton.icon(
-                      onPressed: _addVideoDialog,
-                      icon: Icon(Icons.video_call_outlined,
-                          size: 18, color: iconColor),
-                      label: const Text('إضافة فيديو'),
+                      onPressed: _isUploadingMedia ? null : _addVideoDialog,
+                      icon: Icon(Icons.link_outlined, size: 18, color: iconColor),
+                      label: const Text('إضافة رابط فيديو ثانوي'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _isUploadingMedia
@@ -961,10 +1299,22 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 for (var i = 0; i < _galleryImages.length; i++)
                   ListTile(
                     dense: true,
-                    leading: const RpCrystalIcon(icon: Icons.photo_outlined, boxSize: 34),
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: CachedNetworkImage(
+                        imageUrl: _galleryImages[i],
+                        width: 42,
+                        height: 42,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => const RpCrystalIcon(
+                            icon: Icons.photo_outlined, boxSize: 34),
+                      ),
+                    ),
                     title: Text('صورة #${i + 1}', overflow: TextOverflow.ellipsis),
                     subtitle: Text(
-                      _galleryImages[i] == _coverImageUrl ? 'الصورة الرئيسية' : 'صورة معرض',
+                      _galleryImages[i] == _coverImageUrl
+                          ? 'الصورة الرئيسية · مرفوعة'
+                          : 'صورة معرض · مرفوعة',
                     ),
                     trailing: Wrap(
                       spacing: 2,
@@ -1005,23 +1355,68 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                   ListTile(
                     dense: true,
                     leading: const RpCrystalIcon(
-                        icon: Icons.play_circle_outline, boxSize: 34),
+                        icon: Icons.play_circle_outline, boxSize: 38),
                     title: Text((_videos[i]['title'] ?? 'فيديو').toString()),
-                    subtitle: Text((_videos[i]['category'] ?? '').toString()),
-                    trailing: IconButton(
-                      tooltip: 'حذف الفيديو',
-                      icon: Icon(Icons.delete_outline,
-                          size: 18, color: iconColor),
-                      onPressed: () async {
-                        if (await _confirmDelete('الفيديو')) {
-                          setState(() => _videos.removeAt(i));
-                        }
-                      },
+                    subtitle: Text(
+                      '${(_videos[i]['category'] ?? '').toString()} · مرفوع',
+                    ),
+                    trailing: Wrap(
+                      spacing: 2,
+                      children: [
+                        IconButton(
+                          tooltip: 'معاينة الفيديو',
+                          icon: Icon(Icons.play_arrow_outlined,
+                              size: 18, color: iconColor),
+                          onPressed: () {
+                            showDialog<void>(
+                              context: context,
+                              builder: (_) => Directionality(
+                                textDirection: TextDirection.rtl,
+                                child: Dialog(
+                                  child: RpVideoPlayerCard(
+                                    url: (_videos[i]['url'] ?? '').toString(),
+                                    title:
+                                        (_videos[i]['title'] ?? '').toString(),
+                                    category: (_videos[i]['category'] ?? '')
+                                        .toString(),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        if (i > 0)
+                          IconButton(
+                            tooltip: 'تحريك للأعلى',
+                            icon: Icon(Icons.arrow_upward_outlined,
+                                size: 18, color: iconColor),
+                            onPressed: () {
+                              setState(() {
+                                final item = _videos.removeAt(i);
+                                _videos.insert(i - 1, item);
+                              });
+                            },
+                          ),
+                        IconButton(
+                          tooltip: 'حذف الفيديو',
+                          icon: Icon(Icons.delete_outline,
+                              size: 18, color: iconColor),
+                          onPressed: () async {
+                            if (await _confirmDelete('الفيديو')) {
+                              setState(() => _videos.removeAt(i));
+                            }
+                          },
+                        ),
+                      ],
                     ),
                   ),
 
                 // 5. Amenities
-                _sectionHeader('خامساً: وسائل الراحة والخدمات', Icons.grid_view_outlined),
+                Container(
+                  key: _secAmenitiesKey,
+                  child: _sectionHeader(
+                      'خامساً: وسائل الراحة والخدمات', Icons.grid_view_outlined),
+                ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -1091,7 +1486,11 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 ),
 
                 // 6. Extra Specs & Publishing
-                _sectionHeader('سادساً: الخدمات الإضافية والنشر', Icons.settings_outlined),
+                Container(
+                  key: _secPublishKey,
+                  child: _sectionHeader(
+                      'سادساً: الخدمات الإضافية والنشر', Icons.settings_outlined),
+                ),
                 TextFormField(
                   controller: _elevatorsCtrl,
                   decoration: const InputDecoration(

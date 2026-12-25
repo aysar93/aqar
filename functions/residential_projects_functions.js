@@ -209,28 +209,65 @@ async function rpSaveProjectCore(request, opts = {}) {
     }
   }
 
+  const existingData = existingSnap.exists ? (existingSnap.data() || {}) : {};
+  const strField = (key, fallback = '') =>
+    d[key] !== undefined ? String(d[key] || '').trim() : String(existingData[key] || fallback).trim();
+  const numField = (key, fallback = 0) =>
+    d[key] !== undefined && Number.isFinite(Number(d[key]))
+      ? Number(d[key])
+      : (Number.isFinite(Number(existingData[key])) ? Number(existingData[key]) : fallback);
+
   const payload = {
     projectId,
     name,
-    city: String(d.city || (existingSnap.exists ? existingSnap.data().city : 'الأنبار')).trim(),
-    area: String(d.area || (existingSnap.exists ? existingSnap.data().area : '')).trim(),
-    projectType: String(d.projectType || (existingSnap.exists ? existingSnap.data().projectType : 'residential_complex')).trim(),
+    nameEn: strField('nameEn'),
+    commercialName: strField('commercialName'),
+    shortDescription: strField('shortDescription'),
+    city: strField('city', 'الأنبار'),
+    district: strField('district'),
+    area: strField('area'),
+    neighborhood: strField('neighborhood'),
+    detailedAddress: strField('detailedAddress'),
+    nearestLandmark: strField('nearestLandmark'),
+    mapUrl: strField('mapUrl'),
+    projectType: strField('projectType', 'residential_complex'),
     description,
-    constructionStatus: String(d.constructionStatus || (existingSnap.exists ? existingSnap.data().constructionStatus : 'under_construction')).trim(),
-    deliveryDate: String(d.deliveryDate || (existingSnap.exists ? existingSnap.data().deliveryDate : '')).trim(),
-    startingPrice: Number.isFinite(Number(d.startingPrice)) ? Number(d.startingPrice) : (existingSnap.exists ? Number(existingSnap.data().startingPrice || 0) : 0),
-    priceApproved: d.priceApproved === true || (existingSnap.exists && existingSnap.data().priceApproved === true && d.priceApproved !== false),
-    legalDocsVerified: d.legalDocsVerified === true || (existingSnap.exists && existingSnap.data().legalDocsVerified === true && d.legalDocsVerified !== false),
-    existingAmenities: Array.isArray(d.existingAmenities) ? d.existingAmenities.map(String) : (existingSnap.exists ? existingSnap.data().existingAmenities || [] : []),
-    plannedAmenities: Array.isArray(d.plannedAmenities) ? d.plannedAmenities.map(String) : (existingSnap.exists ? existingSnap.data().plannedAmenities || [] : []),
-    paymentPlans: Array.isArray(d.paymentPlans) ? d.paymentPlans : (existingSnap.exists ? existingSnap.data().paymentPlans || [] : []),
-    milestones: Array.isArray(d.milestones) ? d.milestones : (existingSnap.exists ? existingSnap.data().milestones || [] : []),
+    constructionStatus: strField('constructionStatus', 'under_construction'),
+    constructionStartYear: strField('constructionStartYear'),
+    deliveryDate: strField('deliveryDate'),
+    completionPercentage: numField('completionPercentage', 0),
+    licenseNumber: strField('licenseNumber'),
+    developerName: strField('developerName'),
+    developerDescription: strField('developerDescription'),
+    contractorName: strField('contractorName'),
+    additionalInfo: strField('additionalInfo'),
+    totalLandArea: numField('totalLandArea', 0),
+    towersCount: numField('towersCount', 0),
+    elevatorsInfo: strField('elevatorsInfo'),
+    parkingInfo: strField('parkingInfo'),
+    generatorsInfo: strField('generatorsInfo'),
+    energySystem: strField('energySystem'),
+    waterSystem: strField('waterSystem'),
+    securitySystems: strField('securitySystems'),
+    sharedServices: strField('sharedServices'),
+    ownershipTerms: strField('ownershipTerms'),
+    maintenanceDetails: strField('maintenanceDetails'),
+    startingPrice: numField('startingPrice', 0),
+    priceApproved: d.priceApproved === true || (existingData.priceApproved === true && d.priceApproved !== false),
+    legalDocsVerified: d.legalDocsVerified === true || (existingData.legalDocsVerified === true && d.legalDocsVerified !== false),
+    existingAmenities: Array.isArray(d.existingAmenities) ? d.existingAmenities.map(String) : (existingData.existingAmenities || []),
+    plannedAmenities: Array.isArray(d.plannedAmenities) ? d.plannedAmenities.map(String) : (existingData.plannedAmenities || []),
+    paymentPlans: Array.isArray(d.paymentPlans) ? d.paymentPlans : (existingData.paymentPlans || []),
+    milestones: Array.isArray(d.milestones) ? d.milestones : (existingData.milestones || []),
     faqs: faqsList,
-    coverImageUrl: String(d.coverImageUrl || (existingSnap.exists ? existingSnap.data().coverImageUrl : '')).trim(),
-    mediaUrls: Array.isArray(d.mediaUrls) ? d.mediaUrls.map(String) : (existingSnap.exists ? existingSnap.data().mediaUrls || [] : []),
-    masterPlanUrls: Array.isArray(d.masterPlanUrls) ? d.masterPlanUrls.map(String) : (existingSnap.exists ? existingSnap.data().masterPlanUrls || [] : []),
-    latitude: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : (existingSnap.exists ? existingSnap.data().latitude || null : null),
-    longitude: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : (existingSnap.exists ? existingSnap.data().longitude || null : null),
+    coverImageUrl: strField('coverImageUrl'),
+    mediaUrls: Array.isArray(d.mediaUrls) ? d.mediaUrls.map(String) : (existingData.mediaUrls || []),
+    mediaItems: Array.isArray(d.mediaItems) ? d.mediaItems : (existingData.mediaItems || []),
+    videos: Array.isArray(d.videos) ? d.videos : (existingData.videos || []),
+    masterPlanUrls: Array.isArray(d.masterPlanUrls) ? d.masterPlanUrls.map(String) : (existingData.masterPlanUrls || []),
+    masterPlanType: strField('masterPlanType', 'image'),
+    latitude: Number.isFinite(Number(d.latitude)) ? Number(d.latitude) : (existingData.latitude || null),
+    longitude: Number.isFinite(Number(d.longitude)) ? Number(d.longitude) : (existingData.longitude || null),
     ownerUid,
     managedByPlatformOnly: !ownerUid,
     managerUid,
@@ -2182,6 +2219,112 @@ exports.rpManageDocumentAndComplaint = onCall((req) => rpManageDocumentAndCompla
 exports.rpGetDashboardMetricsAndReports = onCall((req) => rpGetDashboardMetricsAndReportsCore(req));
 exports.rpManageAppointment = onCall((req) => rpManageAppointmentCore(req));
 
+// 13. G121 Residential Banners Management (Admin-only write; links strictly to published projects)
+async function rpManageBannerCore(request, opts = {}) {
+  const db = getDb(opts);
+  const uid = requireAuth(request);
+  const actor = await getActorContext(db, uid);
+  if (!actor.isAdmin) {
+    throw new HttpsError('permission-denied', 'إدارة بنرات المشاريع محصورة بالإدارة الرئيسية');
+  }
+  const d = request.data || {};
+  const action = String(d.action || 'save').trim();
+
+  if (action === 'delete') {
+    const bannerId = String(d.bannerId || '').trim();
+    if (!bannerId) throw new HttpsError('invalid-argument', 'معرف البنر مطلوب');
+    await db.collection('rp_banners').doc(bannerId).delete();
+    await writeAudit(db, { action: 'rp_banner_deleted', actorUid: uid, actorRole: 'admin', targetType: 'banner', targetId: bannerId });
+    return { bannerId, deleted: true };
+  }
+
+  if (action === 'reorder') {
+    const items = Array.isArray(d.items) ? d.items : [];
+    const batch = db.batch();
+    for (const item of items) {
+      const bId = String(item && item.bannerId ? item.bannerId : '').trim();
+      if (!bId) continue;
+      batch.set(db.collection('rp_banners').doc(bId), {
+        order: Number(item.order || 0),
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+    await batch.commit();
+    return { reordered: items.length };
+  }
+
+  const projectId = String(d.projectId || '').trim();
+  const title = String(d.title || '').trim();
+  const imageUrl = String(d.imageUrl || '').trim();
+  if (!projectId || !title) {
+    throw new HttpsError('invalid-argument', 'المجمع المرتبط وعنوان البنر مطلوبان');
+  }
+  const projSnap = await db.collection('rp_projects').doc(projectId).get();
+  if (!projSnap.exists) {
+    throw new HttpsError('not-found', 'المجمع المرتبط غير موجود');
+  }
+  const proj = projSnap.data() || {};
+  const isActive = d.isActive !== false;
+  if (isActive && (proj.status !== 'published' || proj.isVisible !== true)) {
+    throw new HttpsError('failed-precondition', 'لا يمكن تفعيل بنر لمجمع غير منشور');
+  }
+
+  const bannerId = String(d.bannerId || '').trim() || db.collection('rp_banners').doc().id;
+  const payload = {
+    bannerId,
+    projectId,
+    title,
+    subtitle: String(d.subtitle || '').trim(),
+    ctaText: String(d.ctaText || 'عرض المشروع').trim(),
+    imageUrl: imageUrl || String(proj.coverImageUrl || '').trim(),
+    isActive,
+    order: Number(d.order || 0),
+    startDateMs: d.startDateMs !== undefined && d.startDateMs !== null ? Number(d.startDateMs) : null,
+    endDateMs: d.endDateMs !== undefined && d.endDateMs !== null ? Number(d.endDateMs) : null,
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: uid,
+  };
+  await db.collection('rp_banners').doc(bannerId).set(payload, { merge: true });
+  await writeAudit(db, { action: 'rp_banner_saved', actorUid: uid, actorRole: 'admin', projectId, targetType: 'banner', targetId: bannerId });
+  return { bannerId, projectId, isActive };
+}
+
+// 14. G121 Official Sales Center Settings (Platform Mediation Channel ONLY — never exposes Owner PII)
+async function rpSaveSalesCenterSettingsCore(request, opts = {}) {
+  const db = getDb(opts);
+  const uid = requireAuth(request);
+  const actor = await getActorContext(db, uid);
+  if (!actor.isAdmin) {
+    throw new HttpsError('permission-denied', 'إعدادات مركز المبيعات محصورة بالإدارة الرئيسية');
+  }
+  const d = request.data || {};
+  const projectId = String(d.projectId || '').trim() || null;
+  const docId = projectId ? `sales_center_${projectId}` : 'sales_center';
+  const centerName = String(d.centerName || 'مركز مبيعات عقارات الأنبار').trim();
+  const payload = {
+    docId,
+    projectId,
+    centerName,
+    officialPhone: String(d.officialPhone || '').trim(),
+    officialWhatsapp: String(d.officialWhatsapp || '').trim(),
+    workingHours: String(d.workingHours || '').trim(),
+    shortDescription: String(d.shortDescription || '').trim(),
+    contactMessage: String(d.contactMessage || '').trim(),
+    isEnabled: d.isEnabled !== false,
+    channelOrder: Array.isArray(d.channelOrder) && d.channelOrder.length > 0
+      ? d.channelOrder.map(String)
+      : ['appointment', 'mediation', 'phone', 'whatsapp'],
+    updatedAt: FieldValue.serverTimestamp(),
+    updatedBy: uid,
+  };
+  await db.collection('rp_settings').doc(docId).set(payload, { merge: true });
+  await writeAudit(db, { action: 'rp_sales_center_saved', actorUid: uid, actorRole: 'admin', projectId, targetType: 'settings', targetId: docId });
+  return { docId, projectId, isEnabled: payload.isEnabled };
+}
+
+exports.rpManageBanner = onCall((req) => rpManageBannerCore(req));
+exports.rpSaveSalesCenterSettings = onCall((req) => rpSaveSalesCenterSettingsCore(req));
+
 // 12. G62/G63 Scheduled Appointment Reminders (Asia/Baghdad, Cursor-Paginated Batches, Atomic Claim, Per-Recipient Delivery Tracking, Retry-Safe, PII-Free)
 const STALE_CLAIM_MS = 5 * 60 * 1000;
 
@@ -2426,3 +2569,5 @@ exports._rpManageDocumentAndComplaintCore = rpManageDocumentAndComplaintCore;
 exports._rpGetDashboardMetricsAndReportsCore = rpGetDashboardMetricsAndReportsCore;
 exports._rpManageAppointmentCore = rpManageAppointmentCore;
 exports._rpSendAppointmentRemindersCore = rpSendAppointmentRemindersCore;
+exports._rpManageBannerCore = rpManageBannerCore;
+exports._rpSaveSalesCenterSettingsCore = rpSaveSalesCenterSettingsCore;

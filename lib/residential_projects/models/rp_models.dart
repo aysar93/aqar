@@ -660,3 +660,112 @@ class RpDashboardMetrics {
     );
   }
 }
+
+class RpBanner {
+  final String bannerId;
+  final String projectId;
+  final String title;
+  final String subtitle;
+  final String ctaText;
+  final String imageUrl;
+  final bool isActive;
+  final int order;
+  final int? startDateMs;
+  final int? endDateMs;
+
+  const RpBanner({
+    required this.bannerId,
+    required this.projectId,
+    required this.title,
+    this.subtitle = '',
+    this.ctaText = 'عرض المشروع',
+    this.imageUrl = '',
+    this.isActive = true,
+    this.order = 0,
+    this.startDateMs,
+    this.endDateMs,
+  });
+
+  bool isCurrentlyScheduled([int? nowMs]) {
+    if (!isActive) return false;
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    if (startDateMs != null && now < startDateMs!) return false;
+    if (endDateMs != null && now > endDateMs!) return false;
+    return true;
+  }
+
+  factory RpBanner.fromMap(Map<String, dynamic> m) {
+    return RpBanner(
+      bannerId: (m['bannerId'] ?? m['id'] ?? '').toString(),
+      projectId: (m['projectId'] ?? m['targetId'] ?? '').toString(),
+      title: (m['title'] ?? '').toString(),
+      subtitle: (m['subtitle'] ?? '').toString(),
+      ctaText: (m['ctaText'] ?? 'عرض المشروع').toString().trim().isEmpty
+          ? 'عرض المشروع'
+          : (m['ctaText'] ?? 'عرض المشروع').toString(),
+      imageUrl: (m['imageUrl'] ?? '').toString(),
+      isActive: m['isActive'] != false,
+      order: (m['order'] is num) ? (m['order'] as num).toInt() : 0,
+      startDateMs:
+          m['startDateMs'] is num ? (m['startDateMs'] as num).toInt() : null,
+      endDateMs: m['endDateMs'] is num ? (m['endDateMs'] as num).toInt() : null,
+    );
+  }
+}
+
+class RpSalesCenterSettings {
+  final String docId;
+  final String? projectId;
+  final String centerName;
+  final String officialPhone;
+  final String officialWhatsapp;
+  final String workingHours;
+  final String shortDescription;
+  final String contactMessage;
+  final bool isEnabled;
+  final List<String> channelOrder;
+
+  const RpSalesCenterSettings({
+    this.docId = 'sales_center',
+    this.projectId,
+    this.centerName = 'مركز مبيعات عقارات الأنبار',
+    this.officialPhone = '',
+    this.officialWhatsapp = '',
+    this.workingHours = '',
+    this.shortDescription =
+        'تتم جميع المعاينات والطلبات حصراً عبر منصة عقارات الأنبار لحماية حقوق الطرفين.',
+    this.contactMessage = '',
+    this.isEnabled = true,
+    this.channelOrder = const ['appointment', 'mediation', 'phone', 'whatsapp'],
+  });
+
+  bool get hasDirectChannel =>
+      officialPhone.trim().isNotEmpty || officialWhatsapp.trim().isNotEmpty;
+
+  factory RpSalesCenterSettings.fromMap(Map<String, dynamic> m) {
+    final orderList = m['channelOrder'] is List
+        ? (m['channelOrder'] as List).map((e) => e.toString()).toList()
+        : const ['appointment', 'mediation', 'phone', 'whatsapp'];
+    return RpSalesCenterSettings(
+      docId: (m['docId'] ?? 'sales_center').toString(),
+      projectId: m['projectId']?.toString(),
+      centerName: (m['centerName'] ?? 'مركز مبيعات عقارات الأنبار')
+              .toString()
+              .trim()
+              .isEmpty
+          ? 'مركز مبيعات عقارات الأنبار'
+          : (m['centerName'] ?? 'مركز مبيعات عقارات الأنبار').toString(),
+      officialPhone: (m['officialPhone'] ?? '').toString(),
+      officialWhatsapp: (m['officialWhatsapp'] ?? '').toString(),
+      workingHours: (m['workingHours'] ?? '').toString(),
+      shortDescription: (m['shortDescription'] ??
+              'تتم جميع المعاينات والطلبات حصراً عبر منصة عقارات الأنبار لحماية حقوق الطرفين.')
+          .toString(),
+      contactMessage: (m['contactMessage'] ?? '').toString(),
+      isEnabled: m['isEnabled'] != false,
+      channelOrder: orderList.isEmpty
+          ? const ['appointment', 'mediation', 'phone', 'whatsapp']
+          : orderList,
+    );
+  }
+}

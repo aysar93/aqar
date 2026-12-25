@@ -1139,8 +1139,9 @@ match /payment_account_audit/{entry} {
 }
 match /settings/{document} {
 
-  // الجميع يستطيع قراءة الإعدادات ما عدا booking_categories_audit (للأدمن فقط لحماية سجل التعديلات)
-  allow read: if document != 'booking_categories_audit' || isAdmin();
+  // الجميع يستطيع قراءة الإعدادات ما عدا booking_categories_audit (للأدمن فقط) و property_publish_limits (خادم فقط عبر Cloud Functions)
+  allow read: if document != 'property_publish_limits' &&
+    (document != 'booking_categories_audit' || isAdmin());
 
   // ==================================================
   // تحديث عداد العقارات
@@ -1182,15 +1183,17 @@ match /settings/{document} {
     // الأدمن يستطيع تحديث بقية إعدادات التطبيق (مع تقييد حقول booking_categories و booking_categories_public)
     (
       isAdmin() &&
+      document != 'property_publish_limits' &&
       ((document != 'booking_categories' && document != 'booking_categories_public') ||
         request.resource.data.keys().hasOnly(['chalet', 'farm', 'hall', 'other', 'updatedAt']))
     );
 
-  // إنشاء أو حذف مستندات settings للأدمن فقط (مع تقييد حقول booking_categories و booking_categories_public)
+  // إنشاء أو حذف مستندات settings للأدمن فقط (مع استبعاد property_publish_limits وتقييد حقول booking_categories و booking_categories_public)
   allow create: if isAdmin() &&
+    document != 'property_publish_limits' &&
     ((document != 'booking_categories' && document != 'booking_categories_public') ||
       request.resource.data.keys().hasOnly(['chalet', 'farm', 'hall', 'other', 'updatedAt']));
-  allow delete: if isAdmin();
+  allow delete: if isAdmin() && document != 'property_publish_limits';
 }
 
 // ==================================================
@@ -1679,6 +1682,16 @@ match /rp_projects/{projectId} {
   allow write: if false;
 }
 
+match /rp_banners/{bannerId} {
+  allow read: if resource.data.isActive == true || (activeUser() && isAdmin());
+  allow write: if false;
+}
+
+match /rp_settings/{docId} {
+  allow read: if docId == 'sales_center' || docId.matches('sales_center_.*') || (activeUser() && isAdmin());
+  allow write: if false;
+}
+
 match /rp_buildings/{buildingId} {
   allow read: if (
     resource.data.projectId is string &&
@@ -1828,9 +1841,9 @@ match /rp_appointment_slots/{slotId} {
   allow read, write: if false;
 }
 
-// Central Property Publish Limits (server-authoritative writes only).
+// Central Property Publish Limits (server-authoritative reads/writes only via Cloud Functions).
 match /settings/property_publish_limits {
-  allow read: if activeUser() && isAdmin();
+  allow read: if false;
   allow write: if false;
 }
 match /property_publish_user_limits/{targetUid} {

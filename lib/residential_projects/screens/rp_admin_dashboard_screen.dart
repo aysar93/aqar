@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import '../widgets/rp_admin_banners_sales_views.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
@@ -60,9 +61,10 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'المشرفون', icon: Icons.supervisor_account_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'الوثائق والعقود', icon: Icons.description_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'المحتوى والوسائط', icon: Icons.perm_media_outlined),
+    RpPortalSection(group: 'الإدارة والمحتوى', title: 'بنرات المشاريع', icon: Icons.view_carousel_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'الشكاوى والنزاعات', icon: Icons.gavel_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'سجل التدقيق', icon: Icons.history_outlined),
-    RpPortalSection(group: 'الإدارة والمحتوى', title: 'الإعدادات', icon: Icons.settings_outlined),
+    RpPortalSection(group: 'الإدارة والمحتوى', title: 'إعدادات مركز المبيعات', icon: Icons.support_agent_outlined),
   ];
 
   @override
@@ -258,10 +260,10 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
           leading: IconButton(
-            tooltip: 'قائمة الأقسام',
-            icon: const Icon(Icons.menu_outlined,
-                size: 24, color: RpPalette.iconOnDark),
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            tooltip: 'رجوع',
+            icon: const Icon(Icons.arrow_forward_outlined,
+                size: 22, color: RpPalette.iconOnDark),
+            onPressed: () => Navigator.maybePop(context),
           ),
           title: const Text('إدارة المشاريع السكنية'),
           actions: [
@@ -284,6 +286,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
             RpPortalSectionBar(
               section: _sections[_selectedSection],
               cardBg: cardBg,
+              menuTooltip: 'قائمة الأقسام',
               onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
             ),
             Expanded(
@@ -547,6 +550,12 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
       );
     }
 
+    if (_selectedSection == 15) {
+      return RpAdminBannersView(projects: _projects, service: _service);
+    }
+    if (_selectedSection == 18) {
+      return RpAdminSalesCenterView(projects: _projects, service: _service);
+    }
     List<Map<String, dynamic>> rows;
     String emptyMsg;
     if (_selectedSection == 4 || _selectedSection == 6) {
@@ -561,7 +570,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     } else if (_selectedSection == 13) {
       rows = _documents;
       emptyMsg = 'لا توجد مستندات للمراجعة حالياً';
-    } else if (_selectedSection == 15) {
+    } else if (_selectedSection == 16) {
       rows = _complaints;
       emptyMsg = 'لا توجد شكاوى مفتوحة حالياً';
     } else {

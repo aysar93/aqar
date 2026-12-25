@@ -20,6 +20,7 @@ class RpHeroGallery extends StatefulWidget {
     required this.onShare,
     required this.onToggleFavorite,
     required this.onOpenMap,
+    this.showTopActions = true,
   });
 
   final List<String> images;
@@ -29,6 +30,7 @@ class RpHeroGallery extends StatefulWidget {
   final VoidCallback onShare;
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenMap;
+  final bool showTopActions;
 
   @override
   State<RpHeroGallery> createState() => _RpHeroGalleryState();
@@ -143,39 +145,40 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
             ),
           ),
           // Top Overlaid Actions (RTL: Back on start/right, Share & Fav on end/left)
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            left: 14,
-            right: 14,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _HeroCircleAction(
-                  tooltip: 'رجوع',
-                  icon: Icons.arrow_forward_outlined,
-                  onTap: widget.onBack,
-                ),
-                Row(
-                  children: [
-                    _HeroCircleAction(
-                      tooltip: 'مشاركة المجمع',
-                      icon: Icons.share_outlined,
-                      onTap: widget.onShare,
-                    ),
-                    const SizedBox(width: 8),
-                    _HeroCircleAction(
-                      tooltip: 'المفضلة',
-                      icon: widget.isFavorite
-                          ? Icons.favorite_outlined
-                          : Icons.favorite_border_outlined,
-                      isActive: widget.isFavorite,
-                      onTap: widget.onToggleFavorite,
-                    ),
-                  ],
-                ),
-              ],
+          if (widget.showTopActions)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              left: 14,
+              right: 14,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _HeroCircleAction(
+                    tooltip: 'رجوع',
+                    icon: Icons.arrow_forward_outlined,
+                    onTap: widget.onBack,
+                  ),
+                  Row(
+                    children: [
+                      _HeroCircleAction(
+                        tooltip: 'مشاركة المجمع',
+                        icon: Icons.share_outlined,
+                        onTap: widget.onShare,
+                      ),
+                      const SizedBox(width: 8),
+                      _HeroCircleAction(
+                        tooltip: 'المفضلة',
+                        icon: widget.isFavorite
+                            ? Icons.favorite_outlined
+                            : Icons.favorite_border_outlined,
+                        isActive: widget.isFavorite,
+                        onTap: widget.onToggleFavorite,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
           // Bottom-center Map + Photo Count pills + Page dots
           Positioned(
             bottom: 12,
@@ -427,6 +430,198 @@ class _RpVideoPlayerCardState extends State<RpVideoPlayerCard> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class RpMediaGalleryEntry {
+  final String categoryKey; // photos | videos | plans | milestones | amenities
+  final String title;
+  final String url;
+  final bool isVideo;
+  final bool isPlan;
+
+  const RpMediaGalleryEntry({
+    required this.categoryKey,
+    required this.title,
+    required this.url,
+    this.isVideo = false,
+    this.isPlan = false,
+  });
+}
+
+/// Categorized horizontal media gallery for Complex Details:
+/// الكل | الصور | الفيديوهات | المخططات | مراحل الإنشاء | المرافق
+class RpCategorizedMediaGallery extends StatefulWidget {
+  const RpCategorizedMediaGallery({
+    super.key,
+    required this.entries,
+    required this.onOpenPlan,
+  });
+
+  final List<RpMediaGalleryEntry> entries;
+  final VoidCallback onOpenPlan;
+
+  @override
+  State<RpCategorizedMediaGallery> createState() =>
+      _RpCategorizedMediaGalleryState();
+}
+
+class _RpCategorizedMediaGalleryState extends State<RpCategorizedMediaGallery> {
+  String _selectedCat = 'all';
+
+  static const _tabs = [
+    MapEntry('all', 'الكل'),
+    MapEntry('photos', 'الصور'),
+    MapEntry('videos', 'الفيديوهات'),
+    MapEntry('plans', 'المخططات'),
+    MapEntry('milestones', 'مراحل الإنشاء'),
+    MapEntry('amenities', 'المرافق'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.entries.isEmpty) return const SizedBox.shrink();
+    final filtered = _selectedCat == 'all'
+        ? widget.entries
+        : widget.entries.where((e) => e.categoryKey == _selectedCat).toList();
+    final photoUrls = widget.entries
+        .where((e) => !e.isVideo && !e.isPlan && e.url.isNotEmpty)
+        .map((e) => e.url)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'معرض المجمع والمخططات (${widget.entries.length})',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final t in _tabs)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ChoiceChip(
+                    label: Text(t.value),
+                    selected: _selectedCat == t.key,
+                    selectedColor: RpPalette.gold,
+                    onSelected: (_) => setState(() => _selectedCat = t.key),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (filtered.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('لا توجد عناصر في هذا التصنيف حالياً.',
+                style: TextStyle(fontSize: 12)),
+          )
+        else
+          SizedBox(
+            height: 146,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: filtered.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, i) {
+                final item = filtered[i];
+                return SizedBox(
+                  width: 164,
+                  child: Card(
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                    child: InkWell(
+                      onTap: () {
+                        if (item.isPlan) {
+                          widget.onOpenPlan();
+                        } else if (item.isVideo) {
+                          showDialog<void>(
+                            context: context,
+                            builder: (_) => Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: Dialog(
+                                child: RpVideoPlayerCard(
+                                  url: item.url,
+                                  title: item.title,
+                                ),
+                              ),
+                            ),
+                          );
+                        } else {
+                          final idx = photoUrls.indexOf(item.url);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => RpFullscreenGalleryScreen(
+                                images: photoUrls.isEmpty
+                                    ? [item.url]
+                                    : photoUrls,
+                                initialIndex: idx < 0 ? 0 : idx,
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (!item.isVideo && item.url.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: item.url,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, __, ___) => Container(
+                                color: RpPalette.navy.withValues(alpha: 0.8),
+                                child: const Icon(Icons.broken_image_outlined,
+                                    color: RpPalette.iconOnDark),
+                              ),
+                            )
+                          else
+                            Container(
+                              color: RpPalette.navy,
+                              child: Icon(
+                                item.isVideo
+                                    ? Icons.play_circle_outline
+                                    : Icons.map_outlined,
+                                size: 38,
+                                color: RpPalette.iconOnDark,
+                              ),
+                            ),
+                          Positioned(
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 6),
+                              color: RpPalette.navy.withValues(alpha: 0.72),
+                              child: Text(
+                                item.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 }

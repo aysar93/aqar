@@ -1,6 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
@@ -28,6 +28,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
   late final RpService _service = widget.service ?? RpService();
 
   List<RpUnit> _units = [];
+  RpSalesCenterSettings _salesCenter = const RpSalesCenterSettings();
   bool _loadingUnits = true;
   bool _isFavorite = false;
   bool _descExpanded = false;
@@ -38,11 +39,50 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    _loadExtras();
     if (widget.initialUnits != null) {
       _units = widget.initialUnits!;
       _loadingUnits = false;
     } else {
       _loadUnits();
+    }
+  }
+
+  Future<void> _loadExtras() async {
+    try {
+      final results = await Future.wait([
+        _service
+            .isProjectFavorite(widget.project.projectId)
+            .catchError((_) => false),
+        _service
+            .fetchSalesCenterSettings(projectId: widget.project.projectId)
+            .catchError((_) => const RpSalesCenterSettings()),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _isFavorite = results[0] as bool;
+        _salesCenter = results[1] as RpSalesCenterSettings;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleFavorite() async {
+    try {
+      final nowFav =
+          await _service.toggleProjectFavorite(widget.project.projectId);
+      if (mounted) setState(() => _isFavorite = nowFav);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is StateError
+                  ? e.message.toString()
+                  : 'تعذر تحديث المفضلة حالياً.',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -142,14 +182,16 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
     );
   }
 
-  void _shareProject() {
-    final p = widget.project;
-    Clipboard.setData(
-      ClipboardData(text: '${p.name} — ${p.city} ${p.area} | عقارات الأنبار'),
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم نسخ رابط ومعلومات المجمع للمشاركة')),
-    );
+  Future<void> _shareProject() async {
+    try {
+      await _service.shareProject(widget.project);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر مشاركة رابط المجمع حالياً')),
+        );
+      }
+    }
   }
 
   void _openReportProblemSheet() {
@@ -237,16 +279,81 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'مركز مبيعات عقارات الأنبار (الوسيط الرسمي)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Text(
+                  _salesCenter.centerName,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'تتم جميع المعاينات والطلبات حصراً عبر منصة عقارات الأنبار لحماية حقوق الطرفين.',
-                  style: TextStyle(fontSize: 12),
+                Text(
+                  _salesCenter.shortDescription.isNotEmpty
+                      ? _salesCenter.shortDescription
+                      : 'تتم جميع المعاينات والطلبات حصراً عبر منصة عقارات الأنبار لحماية حقوق الطرفين.',
+                  style: const TextStyle(fontSize: 12),
                 ),
+                if (_salesCenter.workingHours.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'ساعات العمل: ${_salesCenter.workingHours}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+                if (_salesCenter.contactMessage.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _salesCenter.contactMessage,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 14),
+                if (!_salesCenter.isEnabled)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'التواصل المباشر غير متاح حالياً؛ يمكنك تقديم طلب معاينة أو وساطة عبر المنصة.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                if (_salesCenter.isEnabled &&
+                    _salesCenter.officialPhone.isNotEmpty) ...[
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: RpPalette.navy,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onPressed: () async {
+                      final uri = Uri.parse(
+                          'tel:${_salesCenter.officialPhone.trim()}');
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri);
+                      }
+                    },
+                    icon: const Icon(Icons.phone_outlined,
+                        size: 18, color: RpPalette.iconOnDark),
+                    label: Text(
+                        'الاتصال بمركز المبيعات (${_salesCenter.officialPhone})'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (_salesCenter.isEnabled &&
+                    _salesCenter.officialWhatsapp.isNotEmpty) ...[
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final clean = _salesCenter.officialWhatsapp
+                          .replaceAll(RegExp(r'[^0-9+]'), '');
+                      final uri = Uri.parse('https://wa.me/$clean');
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri,
+                            mode: LaunchMode.externalApplication);
+                      }
+                    },
+                    icon: Icon(Icons.chat_outlined,
+                        size: 18, color: RpPalette.iconColor(context)),
+                    label: const Text('واتساب مركز المبيعات الرسمي'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: RpPalette.gold,
@@ -459,30 +566,120 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
     final width = MediaQuery.of(context).size.width;
     final amenityCols = width >= 700 ? 4 : (width < 340 ? 2 : 3);
 
+    final galleryEntries = <RpMediaGalleryEntry>[
+      for (var i = 0; i < _heroImages.length; i++)
+        RpMediaGalleryEntry(
+          categoryKey: 'photos',
+          title: i == 0 ? 'الصورة الرئيسية' : 'صورة #$i',
+          url: _heroImages[i],
+        ),
+      for (final v in p.videos)
+        RpMediaGalleryEntry(
+          categoryKey: 'videos',
+          title: (v['title'] ?? 'فيديو المجمع').toString(),
+          url: (v['url'] ?? '').toString(),
+          isVideo: true,
+        ),
+      for (var i = 0; i < p.masterPlanUrls.length; i++)
+        RpMediaGalleryEntry(
+          categoryKey: 'plans',
+          title: 'مخطط الأرض #${i + 1}',
+          url: p.masterPlanUrls[i],
+          isPlan: true,
+        ),
+      for (final m in p.milestones)
+        if ((m['imageUrl'] ?? '').toString().isNotEmpty)
+          RpMediaGalleryEntry(
+            categoryKey: 'milestones',
+            title: (m['title'] ?? 'مرحلة إنشاء').toString(),
+            url: (m['imageUrl'] ?? '').toString(),
+          ),
+    ];
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: bg,
-        body: ListView(
+        body: CustomScrollView(
           key: const ValueKey('rp_details_list'),
-          padding: const EdgeInsets.only(bottom: 92),
-          children: [
-            // 1–4. Hero Gallery + Back + Share + Favorite + Map + Photo Count
-            RpHeroGallery(
-              images: _heroImages,
-              totalMediaCount: _heroImages.length + p.videos.length,
-              isFavorite: _isFavorite,
-              onBack: () => Navigator.maybePop(context),
-              onShare: _shareProject,
-              onToggleFavorite: () => setState(() => _isFavorite = !_isFavorite),
-              onOpenMap: _openMap,
+          slivers: [
+            // 1–4. Collapsing SliverAppBar Hero Gallery + Persistent Back / Share / Favorite
+            SliverAppBar(
+              expandedHeight: 310,
+              pinned: true,
+              backgroundColor: RpPalette.navy,
+              foregroundColor: Colors.white,
+              leading: Padding(
+                padding: const EdgeInsets.all(6),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.maybePop(context),
+                  child: const Tooltip(
+                    message: 'رجوع',
+                    child: RpCrystalIcon(
+                      icon: Icons.arrow_forward_outlined,
+                      boxSize: 36,
+                      borderRadius: 18,
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _shareProject,
+                    child: const Tooltip(
+                      message: 'مشاركة المجمع',
+                      child: RpCrystalIcon(
+                        icon: Icons.share_outlined,
+                        boxSize: 36,
+                        borderRadius: 18,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 10, top: 6, bottom: 6),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _toggleFavorite,
+                    child: Tooltip(
+                      message: 'المفضلة',
+                      child: RpCrystalIcon(
+                        icon: _isFavorite
+                            ? Icons.favorite_outlined
+                            : Icons.favorite_border_outlined,
+                        boxSize: 36,
+                        borderRadius: 18,
+                        isActive: _isFavorite,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              flexibleSpace: FlexibleSpaceBar(
+                background: RpHeroGallery(
+                  images: _heroImages,
+                  totalMediaCount: _heroImages.length + p.videos.length,
+                  isFavorite: _isFavorite,
+                  showTopActions: false,
+                  onBack: () => Navigator.maybePop(context),
+                  onShare: _shareProject,
+                  onToggleFavorite: _toggleFavorite,
+                  onOpenMap: _openMap,
+                ),
+              ),
             ),
 
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                   // 5–7. Name, Status Badge & Location
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -712,21 +909,13 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     ),
                   ),
 
-                  // 17. Videos (if available)
-                  if (p.videos.isNotEmpty) ...[
+                  // 17. Categorized Gallery & Videos
+                  if (galleryEntries.isNotEmpty) ...[
                     const SizedBox(height: 14),
-                    Text(
-                      'فيديوهات المشروع (${p.videos.length})',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold),
+                    RpCategorizedMediaGallery(
+                      entries: galleryEntries,
+                      onOpenPlan: _openMasterPlan,
                     ),
-                    const SizedBox(height: 8),
-                    for (final v in p.videos)
-                      RpVideoPlayerCard(
-                        url: (v['url'] ?? '').toString(),
-                        title: (v['title'] ?? '').toString(),
-                        category: (v['category'] ?? '').toString(),
-                      ),
                   ],
 
                   // 18. Construction Milestones (if available)
@@ -874,7 +1063,8 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                           size: 16, color: iconColor),
                     ),
                   ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

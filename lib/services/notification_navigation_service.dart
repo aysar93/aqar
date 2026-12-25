@@ -13,12 +13,15 @@ import '../office/screens/office_profile_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../screens/admin/admin_chat_screen.dart';
+import '../residential_projects/models/rp_models.dart';
+import '../residential_projects/screens/rp_project_details_screen.dart';
 
 enum NotificationDestinationKind {
   booking,
   bookingVenue,
   property,
   office,
+  residentialProject,
   chat,
   notificationsInbox,
 }
@@ -85,6 +88,7 @@ class NotificationNavigationService {
     final type = (data['type'] ?? 'general').toString().trim();
     final propertyId = (data['propertyId'] ?? '').toString().trim();
     final officeId = (data['officeId'] ?? '').toString().trim();
+    final projectId = (data['projectId'] ?? '').toString().trim();
     final chatId = (data['chatId'] ?? '').toString().trim();
     final venueId = (data['venueId'] ?? '').toString().trim();
 
@@ -123,6 +127,16 @@ class NotificationNavigationService {
           return NotificationDestination(
             kind: NotificationDestinationKind.office,
             targetId: officeId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      case 'rp_project':
+        if (projectId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.residentialProject,
+            targetId: projectId,
           );
         }
         return const NotificationDestination(
@@ -402,6 +416,12 @@ class NotificationNavigationService {
             );
           }
           break;
+        case 'rp_project':
+          final projectId = (data['projectId'] ?? '').toString().trim();
+          if (projectId.isNotEmpty) {
+            await _openResidentialProject(context, projectId);
+          }
+          break;
 
         // ============================
         // رسالة محادثة
@@ -678,6 +698,39 @@ class NotificationNavigationService {
           context,
           'تعذر فتح المكتب',
         );
+      }
+    }
+  }
+
+  static Future<void> _openResidentialProject(
+    BuildContext context,
+    String projectId,
+  ) async {
+    try {
+      final snap =
+          await _firestore.collection('rp_projects').doc(projectId).get();
+      if (!snap.exists || snap.data() == null) {
+        if (context.mounted) {
+          _showMessage(context, 'المجمع السكني غير موجود أو غير متاح');
+        }
+        return;
+      }
+      final project = RpProject.fromMap({...snap.data()!, 'projectId': snap.id});
+      if (project.status != 'published' || !project.isVisible) {
+        if (context.mounted) {
+          _showMessage(context, 'المجمع غير متاح للعرض حالياً');
+        }
+        return;
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RpProjectDetailsScreen(project: project),
+        ),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        _showMessage(context, 'تعذر فتح المجمع السكني');
       }
     }
   }

@@ -126,25 +126,28 @@ class RpPortalDrawer extends StatelessWidget {
   }
 }
 
-/// Compact header strip showing the active section and a quick trigger to open the vertical drawer.
+/// Compact header strip showing a lowered 3-line drawer trigger on the right
+/// (never overlapping the AppBar Back button and with zero duplicate left button).
 class RpPortalSectionBar extends StatelessWidget {
   const RpPortalSectionBar({
     super.key,
     required this.section,
     required this.cardBg,
     required this.onOpenMenu,
+    this.menuTooltip = 'قائمة الأقسام',
   });
 
   final RpPortalSection section;
   final Color cardBg;
   final VoidCallback onOpenMenu;
+  final String menuTooltip;
 
   @override
   Widget build(BuildContext context) {
     final iconColor = RpPalette.iconColor(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
       decoration: BoxDecoration(
         color: cardBg,
         border: Border(
@@ -153,6 +156,14 @@ class RpPortalSectionBar extends StatelessWidget {
       ),
       child: Row(
         children: [
+          IconButton(
+            tooltip: menuTooltip,
+            padding: const EdgeInsets.only(top: 2),
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: Icon(Icons.menu_outlined, size: 22, color: iconColor),
+            onPressed: onOpenMenu,
+          ),
+          const SizedBox(width: 6),
           Icon(section.icon, size: 18, color: iconColor),
           const SizedBox(width: 8),
           Expanded(
@@ -165,11 +176,6 @@ class RpPortalSectionBar extends StatelessWidget {
                 fontSize: 13,
               ),
             ),
-          ),
-          TextButton.icon(
-            onPressed: onOpenMenu,
-            icon: Icon(Icons.menu_outlined, size: 16, color: iconColor),
-            label: const Text('الأقسام', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
