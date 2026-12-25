@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 import '../widgets/rp_structure_management_view.dart';
 import 'rp_appointments_screens.dart';
+import 'rp_complex_edit_screen.dart';
 
 class RpAdminDashboardScreen extends StatefulWidget {
   const RpAdminDashboardScreen({
@@ -39,6 +41,8 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
   bool _saving = false;
   String? _error;
   int _selectedSection = 0;
+  String _projectSearch = '';
+  String _projectStatusFilter = 'all';
 
   static const List<RpPortalSection> _sections = [
     RpPortalSection(group: 'نظرة عامة', title: 'لوحة المؤشرات', icon: Icons.dashboard_outlined),
@@ -112,38 +116,18 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
   }
 
   Future<void> _openProjectFormDialog({RpProject? existing}) async {
-    final isEdit = existing != null;
-    final payload = await showDialog<Map<String, dynamic>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _RpProjectFormDialog(existing: existing),
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RpComplexEditScreen(
+          service: _service,
+          project: existing,
+          metrics: _metrics,
+        ),
+      ),
     );
-
-    if (payload != null && !_saving) {
-      setState(() => _saving = true);
-      try {
-        await _service.saveProject(payload);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(isEdit
-                  ? 'تم تحديث بيانات المشروع بنجاح'
-                  : 'تم حفظ المشروع بنجاح'),
-            ),
-          );
-        }
-        await _load();
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تعذر حفظ المشروع حالياً، يرجى المحاولة لاحقاً.'),
-            ),
-          );
-        }
-      } finally {
-        if (mounted) setState(() => _saving = false);
-      }
+    if (saved == true && mounted) {
+      await _load();
     }
   }
 
@@ -487,29 +471,79 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
           ),
         );
       }
-      return ListView.builder(
+      final filteredProjects = _projects.where((p) {
+        final q = _projectSearch.trim().toLowerCase();
+        if (q.isNotEmpty &&
+            !p.name.toLowerCase().contains(q) &&
+            !p.city.toLowerCase().contains(q) &&
+            !p.area.toLowerCase().contains(q)) {
+          return false;
+        }
+        if (_projectStatusFilter != 'all' && p.status != _projectStatusFilter) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+      return ListView(
         padding: const EdgeInsets.all(12),
-        itemCount: _projects.length,
-        itemBuilder: (_, i) {
-          final p = _projects[i];
-          return Card(
-            color: cardBg,
-            child: ListTile(
-              leading: Icon(Icons.apartment_outlined,
-                  size: RpPalette.iconSize, color: iconColor),
-              title: Text(p.name),
-              subtitle: Text(
-                  '${p.city}${p.area.isNotEmpty ? ' · ${p.area}' : ''} · ${RpLabels.projectStatus(p.status)} · ${p.managedByPlatformOnly ? 'إدارة المنصة بالكامل' : 'مرتبط بمالك'}'),
-              trailing: IconButton(
-                tooltip: 'تعديل المشروع',
-                icon: Icon(Icons.edit_outlined,
-                    size: RpPalette.iconSize, color: iconColor),
-                onPressed: () => _openProjectFormDialog(existing: p),
-              ),
-              onTap: () => _openProjectFormDialog(existing: p),
+        children: [
+          TextField(
+            decoration: const InputDecoration(
+              hintText: 'ابحث باسم المجمع أو المدينة أو المنطقة...',
+              prefixIcon: Icon(Icons.search_outlined),
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-          );
-        },
+            onChanged: (v) => setState(() => _projectSearch = v),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _projectStatusFilter,
+            decoration: const InputDecoration(
+              labelText: 'تصفية حسب الحالة',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: const [
+              DropdownMenuItem(value: 'all', child: Text('جميع الحالات')),
+              DropdownMenuItem(value: 'published', child: Text('منشور')),
+              DropdownMenuItem(value: 'draft', child: Text('مسودة')),
+              DropdownMenuItem(value: 'pending_review', child: Text('قيد المراجعة')),
+              DropdownMenuItem(value: 'paused', child: Text('متوقف مؤقتاً')),
+              DropdownMenuItem(value: 'hidden', child: Text('غير معروض')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _projectStatusFilter = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          if (filteredProjects.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: Text('لا توجد مجمعات مطابقة للبحث')),
+            )
+          else
+            for (final p in filteredProjects)
+              Card(
+                color: cardBg,
+                child: ListTile(
+                  leading: const RpCrystalIcon(
+                      icon: Icons.apartment_outlined, boxSize: 38),
+                  title: Text(p.name),
+                  subtitle: Text(
+                      '${p.city}${p.area.isNotEmpty ? ' · ${p.area}' : ''} · ${RpLabels.projectStatus(p.status)} · ${p.managedByPlatformOnly ? 'إدارة المنصة بالكامل' : 'مرتبط بمالك'}'),
+                  trailing: IconButton(
+                    tooltip: 'تعديل بيانات المجمع',
+                    icon: Icon(Icons.edit_outlined,
+                        size: RpPalette.iconSize, color: iconColor),
+                    onPressed: () => _openProjectFormDialog(existing: p),
+                  ),
+                  onTap: () => _openProjectFormDialog(existing: p),
+                ),
+              ),
+        ],
       );
     }
 
@@ -695,8 +729,8 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
 }
 
 class _RpProjectFormDialog extends StatefulWidget {
-  const _RpProjectFormDialog({this.existing});
-  final RpProject? existing;
+  const _RpProjectFormDialog();
+  final RpProject? existing = null;
 
   @override
   State<_RpProjectFormDialog> createState() => _RpProjectFormDialogState();

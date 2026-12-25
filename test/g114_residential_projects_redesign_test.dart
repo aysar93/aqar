@@ -79,18 +79,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('مجمع النور السكني'), findsOneWidget);
 
-    // Multi-step Create Project form
+    // Office-style Create Project form
     await tester.tap(find.byTooltip('إنشاء مشروع'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'اسم المشروع *'), 'مجمع الأمل');
-    await tester.enterText(find.widgetWithText(TextField, 'المنطقة'), 'الفلوجة');
-    await tester.tap(find.text('التالي'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'السعر الابتدائي (د.ع — اختياري)'), '85000000');
-    await tester.tap(find.text('التالي'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'وصف المشروع (اختياري)'), 'وصف تجريبي متكامل');
-    await tester.tap(find.text('حفظ المشروع'));
+    expect(find.text('إضافة مجمع سكني'), findsOneWidget);
+    final editScroll = find.byType(Scrollable).first;
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'اسم المجمع بالعربية *'), 'مجمع الأمل');
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'وصف تفصيلي للمجمع'),
+        'وصف تجريبي متكامل');
+    await tester.scrollUntilVisible(
+        find.widgetWithText(TextFormField, 'المنطقة'), 250,
+        scrollable: editScroll);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'المنطقة'), 'الفلوجة');
+    await tester.scrollUntilVisible(
+        find.widgetWithText(TextFormField, 'السعر الابتدائي المرجعي (د.ع)'), 250,
+        scrollable: editScroll);
+    await tester.enterText(
+        find.widgetWithText(TextFormField, 'السعر الابتدائي المرجعي (د.ع)'),
+        '85000000');
+    await tester.tap(find.byTooltip('حفظ التعديلات'));
     await tester.pumpAndSettle();
 
     expect(savedPayload, isNotNull);

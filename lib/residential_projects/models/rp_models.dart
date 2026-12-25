@@ -74,13 +74,32 @@ class RpLabels {
       case 'pending_review':
         return 'قيد المراجعة';
       case 'paused':
-        return 'متوقف';
+        return 'متوقف مؤقتاً';
       case 'hidden':
-        return 'مخفي';
+        return 'غير معروض';
       case 'archived':
         return 'مؤرشف';
       default:
         return 'مسودة';
+    }
+  }
+
+  static String constructionStatus(String status) {
+    switch (status) {
+      case 'planning':
+        return 'قيد التخطيط';
+      case 'under_construction':
+        return 'تحت الإنشاء';
+      case 'available':
+        return 'متاح للحجز أو الشراء';
+      case 'completed':
+        return 'مكتمل';
+      case 'paused':
+        return 'متوقف مؤقتاً';
+      case 'hidden':
+        return 'غير معروض';
+      default:
+        return 'تحت الإنشاء';
     }
   }
 
@@ -187,12 +206,38 @@ class RpLabels {
 class RpProject {
   final String projectId;
   final String name;
+  final String nameEn;
+  final String commercialName;
+  final String shortDescription;
   final String city;
+  final String district;
   final String area;
+  final String neighborhood;
+  final String detailedAddress;
+  final String nearestLandmark;
+  final String mapUrl;
   final String projectType;
   final String description;
   final String constructionStatus;
+  final String constructionStartYear;
   final String deliveryDate;
+  final int completionPercentage;
+  final String licenseNumber;
+  final String developerName;
+  final String developerDescription;
+  final String contractorName;
+  final String additionalInfo;
+  final double totalLandArea;
+  final int towersCount;
+  final String elevatorsInfo;
+  final String parkingInfo;
+  final String generatorsInfo;
+  final String energySystem;
+  final String waterSystem;
+  final String securitySystems;
+  final String sharedServices;
+  final String ownershipTerms;
+  final String maintenanceDetails;
   final double startingPrice;
   final bool priceApproved;
   final bool legalDocsVerified;
@@ -203,7 +248,10 @@ class RpProject {
   final List<Map<String, dynamic>> faqs;
   final String coverImageUrl;
   final List<String> mediaUrls;
+  final List<Map<String, dynamic>> mediaItems;
+  final List<Map<String, dynamic>> videos;
   final List<String> masterPlanUrls;
+  final String masterPlanType;
   final double? latitude;
   final double? longitude;
   final String status;
@@ -214,12 +262,38 @@ class RpProject {
   const RpProject({
     required this.projectId,
     required this.name,
+    this.nameEn = '',
+    this.commercialName = '',
+    this.shortDescription = '',
     this.city = 'الأنبار',
+    this.district = '',
     this.area = '',
+    this.neighborhood = '',
+    this.detailedAddress = '',
+    this.nearestLandmark = '',
+    this.mapUrl = '',
     this.projectType = 'residential_complex',
     this.description = '',
     this.constructionStatus = 'under_construction',
+    this.constructionStartYear = '',
     this.deliveryDate = '',
+    this.completionPercentage = 0,
+    this.licenseNumber = '',
+    this.developerName = '',
+    this.developerDescription = '',
+    this.contractorName = '',
+    this.additionalInfo = '',
+    this.totalLandArea = 0,
+    this.towersCount = 0,
+    this.elevatorsInfo = '',
+    this.parkingInfo = '',
+    this.generatorsInfo = '',
+    this.energySystem = '',
+    this.waterSystem = '',
+    this.securitySystems = '',
+    this.sharedServices = '',
+    this.ownershipTerms = '',
+    this.maintenanceDetails = '',
     this.startingPrice = 0,
     this.priceApproved = false,
     this.legalDocsVerified = false,
@@ -230,7 +304,10 @@ class RpProject {
     this.faqs = const [],
     this.coverImageUrl = '',
     this.mediaUrls = const [],
+    this.mediaItems = const [],
+    this.videos = const [],
     this.masterPlanUrls = const [],
+    this.masterPlanType = 'image',
     this.latitude,
     this.longitude,
     this.status = 'draft',
@@ -252,13 +329,44 @@ class RpProject {
     return RpProject(
       projectId: (m['projectId'] ?? '').toString(),
       name: (m['name'] ?? '').toString(),
+      nameEn: (m['nameEn'] ?? '').toString(),
+      commercialName: (m['commercialName'] ?? '').toString(),
+      shortDescription: (m['shortDescription'] ?? '').toString(),
       city: (m['city'] ?? 'الأنبار').toString(),
+      district: (m['district'] ?? '').toString(),
       area: (m['area'] ?? '').toString(),
+      neighborhood: (m['neighborhood'] ?? '').toString(),
+      detailedAddress: (m['detailedAddress'] ?? '').toString(),
+      nearestLandmark: (m['nearestLandmark'] ?? '').toString(),
+      mapUrl: (m['mapUrl'] ?? '').toString(),
       projectType: (m['projectType'] ?? 'residential_complex').toString(),
       description: (m['description'] ?? '').toString(),
       constructionStatus:
           (m['constructionStatus'] ?? 'under_construction').toString(),
+      constructionStartYear: (m['constructionStartYear'] ?? '').toString(),
       deliveryDate: (m['deliveryDate'] ?? '').toString(),
+      completionPercentage: (m['completionPercentage'] is num)
+          ? (m['completionPercentage'] as num).toInt()
+          : 0,
+      licenseNumber: (m['licenseNumber'] ?? '').toString(),
+      developerName: (m['developerName'] ?? '').toString(),
+      developerDescription: (m['developerDescription'] ?? '').toString(),
+      contractorName: (m['contractorName'] ?? '').toString(),
+      additionalInfo: (m['additionalInfo'] ?? '').toString(),
+      totalLandArea: (m['totalLandArea'] is num)
+          ? (m['totalLandArea'] as num).toDouble()
+          : 0,
+      towersCount:
+          (m['towersCount'] is num) ? (m['towersCount'] as num).toInt() : 0,
+      elevatorsInfo: (m['elevatorsInfo'] ?? '').toString(),
+      parkingInfo: (m['parkingInfo'] ?? '').toString(),
+      generatorsInfo: (m['generatorsInfo'] ?? '').toString(),
+      energySystem: (m['energySystem'] ?? '').toString(),
+      waterSystem: (m['waterSystem'] ?? '').toString(),
+      securitySystems: (m['securitySystems'] ?? '').toString(),
+      sharedServices: (m['sharedServices'] ?? '').toString(),
+      ownershipTerms: (m['ownershipTerms'] ?? '').toString(),
+      maintenanceDetails: (m['maintenanceDetails'] ?? '').toString(),
       startingPrice: (m['startingPrice'] is num)
           ? (m['startingPrice'] as num).toDouble()
           : 0,
@@ -271,7 +379,10 @@ class RpProject {
       faqs: mapList(m['faqs']),
       coverImageUrl: (m['coverImageUrl'] ?? '').toString(),
       mediaUrls: strList(m['mediaUrls']),
+      mediaItems: mapList(m['mediaItems']),
+      videos: mapList(m['videos']),
       masterPlanUrls: strList(m['masterPlanUrls']),
+      masterPlanType: (m['masterPlanType'] ?? 'image').toString(),
       latitude: (m['latitude'] is num) ? (m['latitude'] as num).toDouble() : null,
       longitude:
           (m['longitude'] is num) ? (m['longitude'] as num).toDouble() : null,

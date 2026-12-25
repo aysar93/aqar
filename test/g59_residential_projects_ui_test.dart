@@ -97,11 +97,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('المرافق والخدمات'));
+    await tester.scrollUntilVisible(
+      find.text('وسائل الراحة'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('المرافق والخدمات'));
-    await tester.pumpAndSettle();
-    expect(find.text('المرافق المتوفرة فعلياً'), findsOneWidget);
+    expect(find.text('وسائل الراحة'), findsOneWidget);
     expect(find.text('المرافق المخطط لها مستقبلاً'), findsOneWidget);
     expect(find.text('أمن 24 ساعة'), findsOneWidget);
     expect(find.text('مدرسة دولية'), findsOneWidget);
