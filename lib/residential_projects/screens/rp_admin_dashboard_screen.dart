@@ -620,14 +620,30 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
         onCreateSale: (item) async {
           final projId = (item['projectId'] ?? '').toString();
           final reqId = (item['requestId'] ?? '').toString();
-          if (projId.isEmpty) return;
+          final unitId = (item['unitId'] ?? '').toString();
+          final agreedPrice =
+              num.tryParse((item['agreedPrice'] ?? '0').toString()) ?? 0;
+          if (projId.isEmpty || reqId.isEmpty || unitId.isEmpty || agreedPrice <= 0) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'لإعداد صفقة بيع يجب تحديد الوحدة والسعر المتفق عليه من شاشة العروض.',
+                  ),
+                ),
+              );
+            }
+            return;
+          }
           await _runMutation(
             () => _service.manageSaleAndCommission({
-              'mode': 'record_sale',
+              'action': 'prepare_sale',
               'projectId': projId,
+              'unitId': unitId,
               'requestId': reqId,
+              'agreedPrice': agreedPrice,
             }),
-            successMessage: 'تم تسجيل طلب البيع للمراجعة النهائية',
+            successMessage: 'تم تجهيز ملف الصفقة للمراجعة النهائية',
           );
         },
       );
@@ -782,13 +798,28 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                 ? TextButton(
                     onPressed: _saving
                         ? null
-                        : () => _runMutation(
+                        : () {
+                            final agId =
+                                (item['agreementId'] ?? '').toString().trim();
+                            if (agId.isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'يرجى ربط اتفاقية عمولة معتمدة بالصفقة قبل الاعتماد النهائي.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            _runMutation(
                               () => _service.manageSaleAndCommission({
-                                'mode': 'approve_sale',
+                                'action': 'admin_complete_sale',
                                 'saleId': id,
+                                'agreementId': agId,
                               }),
                               successMessage: 'تم اعتماد البيع النهائي بنجاح',
-                            ),
+                            );
+                          },
                     child: const Text('اعتماد البيع'),
                   )
                 : _selectedSection == 13
