@@ -599,7 +599,11 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
           backgroundColor: RpPalette.navy,
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
-          title: const Text('المشاريع العقارية'),
+          titleSpacing: 0,
+          title: const Text(
+            'المشاريع العقارية',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
           actions: [
             IconButton(
               tooltip: 'المفضلة',
@@ -730,8 +734,7 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                 );
                               },
                               decoration: InputDecoration(
-                                hintText:
-                                    'ابحث باسم المجمع أو المنطقة أو المطور...',
+                                hintText: 'ابحث عن مجمع سكني...',
                                 prefixIcon: Icon(Icons.search_outlined,
                                     size: RpPalette.iconSize, color: iconColor),
                                 suffixIcon: _searchCtrl.text.isNotEmpty

@@ -31,6 +31,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
   List<Map<String, dynamic>> _complaints = [];
   List<Map<String, dynamic>> _appointments = [];
   bool _loading = true;
+  bool _saving = false;
   String? _error;
   int _selectedIdx = 0;
 
@@ -212,14 +213,36 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
                   '${a['confirmedDate'] ?? a['requestedDate'] ?? ''} · ${a['confirmedTime'] ?? a['requestedTime'] ?? ''} · ${RpLabels.appointmentStatus(status)}'),
               trailing: (status == 'confirmed' || status == 'rescheduled')
                   ? TextButton(
-                      onPressed: () async {
-                        await _service.manageAppointment({
-                          'action': 'complete',
-                          'appointmentId': id,
-                          'meetingOutcome': 'تمت المعاينة بنجاح',
-                        });
-                        await _load();
-                      },
+                      onPressed: _saving
+                          ? null
+                          : () async {
+                              setState(() => _saving = true);
+                              try {
+                                await _service.manageAppointment({
+                                  'action': 'complete',
+                                  'appointmentId': id,
+                                  'meetingOutcome': 'تمت المعاينة بنجاح',
+                                });
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content:
+                                            Text('تم تسجيل إتمام اللقاء بنجاح')),
+                                  );
+                                }
+                                await _load();
+                              } catch (_) {
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content: Text(
+                                            'تعذر تسجيل اللقاء حالياً، حاول مجدداً.')),
+                                  );
+                                }
+                              } finally {
+                                if (mounted) setState(() => _saving = false);
+                              }
+                            },
                       child: const Text('تسجيل اللقاء'),
                     )
                   : null,
@@ -257,7 +280,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
     } else if (_selectedIdx == 13) {
       rows = _complaints;
     } else {
-      rows = _selectedIdx == 4
+      rows = _selectedIdx == 6
           ? _requests.where((r) => r['status'] == 'new').toList()
           : _requests;
     }

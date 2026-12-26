@@ -9,6 +9,7 @@ import '../widgets/rp_portal_drawer.dart';
 import '../widgets/rp_structure_management_view.dart';
 import 'rp_appointments_screens.dart';
 import 'rp_complex_edit_screen.dart';
+import 'rp_project_details_screen.dart';
 
 class RpAdminDashboardScreen extends StatefulWidget {
   const RpAdminDashboardScreen({
@@ -538,11 +539,32 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                   title: Text(p.name),
                   subtitle: Text(
                       '${p.city}${p.area.isNotEmpty ? ' · ${p.area}' : ''} · ${RpLabels.projectStatus(p.status)} · ${p.managedByPlatformOnly ? 'إدارة المنصة بالكامل' : 'مرتبط بمالك'}'),
-                  trailing: IconButton(
-                    tooltip: 'تعديل بيانات المجمع',
-                    icon: Icon(Icons.edit_outlined,
-                        size: RpPalette.iconSize, color: iconColor),
-                    onPressed: () => _openProjectFormDialog(existing: p),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'معاينة المجمع',
+                        icon: Icon(Icons.visibility_outlined,
+                            size: RpPalette.iconSize, color: iconColor),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => RpProjectDetailsScreen(
+                                project: p,
+                                service: _service,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'تعديل بيانات المجمع',
+                        icon: Icon(Icons.edit_outlined,
+                            size: RpPalette.iconSize, color: iconColor),
+                        onPressed: () => _openProjectFormDialog(existing: p),
+                      ),
+                    ],
                   ),
                   onTap: () => _openProjectFormDialog(existing: p),
                 ),
@@ -729,14 +751,47 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                 '')
             .toString();
         final status = (item['status'] ?? '').toString();
+        final projId = (item['projectId'] ?? '').toString();
+        final projName = _projects
+            .where((p) => p.projectId == projId)
+            .map((p) => p.name)
+            .firstOrNull;
+        final itemTitle = (item['title'] ?? '').toString().trim();
+        final amount = item['salePrice'] ?? item['amount'] ?? item['commissionAmount'];
+        final rate = item['commissionRate'] ?? item['rate'];
+        final displayTitle = itemTitle.isNotEmpty
+            ? itemTitle
+            : (projName != null ? '$title · $projName ($id)' : '$title · $id');
+        final subParts = <String>[
+          'الحالة: ${status.isEmpty ? 'جديد' : status}',
+          if (projName != null && itemTitle.isNotEmpty) 'المجمع: $projName',
+          if (amount != null) 'المبلغ: $amount',
+          if (rate != null) 'النسبة: $rate%',
+        ];
         return Card(
           color: cardBg,
           child: ListTile(
             leading: Icon(Icons.fact_check_outlined,
                 size: RpPalette.iconSize, color: iconColor),
-            title: Text('$title · $id'),
-            subtitle: Text('الحالة: $status'),
-            trailing: _selectedSection == 13
+            title: Text(displayTitle),
+            subtitle: Text(subParts.join(' · ')),
+            trailing: _selectedSection == 8 &&
+                    status != 'approved' &&
+                    status != 'completed' &&
+                    id.isNotEmpty
+                ? TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () => _runMutation(
+                              () => _service.manageSaleAndCommission({
+                                'mode': 'approve_sale',
+                                'saleId': id,
+                              }),
+                              successMessage: 'تم اعتماد البيع النهائي بنجاح',
+                            ),
+                    child: const Text('اعتماد البيع'),
+                  )
+                : _selectedSection == 13
                 ? TextButton(
                     onPressed: () => _openDocumentReviewDialog(item),
                     child: const Text('مراجعة'),
