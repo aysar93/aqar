@@ -273,7 +273,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
               mainAxisSize: MainAxisSize.min,

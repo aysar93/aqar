@@ -357,6 +357,14 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
       final file = File(picked.path);
       final bytes = await file.length();
       if (!mounted) return;
+      if (bytes > 150 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('حجم الفيديو يتجاوز الحد المسموح (150 ميجابايت).'),
+          ),
+        );
+        return;
+      }
       final sizeMb = (bytes / (1024 * 1024)).toStringAsFixed(1);
 
       final titleCtrl = TextEditingController(

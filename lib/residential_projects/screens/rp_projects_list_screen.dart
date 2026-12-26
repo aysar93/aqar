@@ -819,6 +819,30 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                       ],
 
                       const SizedBox(height: 12),
+                      if (_projects.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'المجمعات السكنية (${filtered.length})',
+                                  style: TextStyle(
+                                    color: textColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ),
+                              if (_hasActiveFilters && filtered.isNotEmpty)
+                                TextButton(
+                                  onPressed: _clearFilters,
+                                  child: const Text('مسح الفلاتر'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (_projects.isEmpty)
                         Card(
                           color: cardBg,
@@ -1074,7 +1098,14 @@ class _RpComplexCard extends StatefulWidget {
 }
 
 class _RpComplexCardState extends State<_RpComplexCard> {
+  final PageController _pageCtrl = PageController();
   int _imgIndex = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
 
   List<String> get _cardImages {
     final imgs = <String>[];
@@ -1125,6 +1156,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                     )
                   else
                     PageView.builder(
+                      controller: _pageCtrl,
                       itemCount: imgs.length,
                       onPageChanged: (i) => setState(() => _imgIndex = i),
                       itemBuilder: (_, i) => CachedNetworkImage(
@@ -1147,6 +1179,68 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                         ),
                       ),
                     ),
+                  if (imgs.length > 1) ...[
+                    Positioned(
+                      right: 8,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: InkWell(
+                          onTap: () {
+                            final prev = (_imgIndex - 1 + imgs.length) % imgs.length;
+                            _pageCtrl.animateToPage(
+                              prev,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut,
+                            );
+                          },
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 8,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: InkWell(
+                          onTap: () {
+                            final next = (_imgIndex + 1) % imgs.length;
+                            _pageCtrl.animateToPage(
+                              next,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut,
+                            );
+                          },
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.42),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   Positioned(
                     top: 10,
                     right: 10,

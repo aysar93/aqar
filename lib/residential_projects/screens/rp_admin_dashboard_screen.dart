@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_admin_banners_sales_views.dart';
+import '../widgets/rp_admin_sections_views.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
@@ -550,18 +551,96 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
       );
     }
 
+    if (_selectedSection == 4 || _selectedSection == 6) {
+      return RpAdminRequestsView(
+        requests: _requests,
+        projects: _projects,
+        cardBg: cardBg,
+        onSendMessage: (item) async {
+          final reqId = (item['requestId'] ?? '').toString();
+          if (reqId.isEmpty) return;
+          final msg = await showDialog<Map<String, dynamic>>(
+            context: context,
+            builder: (_) => RpMediationMessageDialog(
+              requestId: reqId,
+              defaultChannel: 'customer',
+              allowChannelSwitch: true,
+              allowInternalNote: true,
+              service: _service,
+            ),
+          );
+          if (msg != null) {
+            await _runMutation(
+              () => _service.sendMediationMessage(
+                requestId: msg['requestId'] as String,
+                channel: msg['channel'] as String,
+                text: msg['text'] as String,
+                isInternalNote: msg['isInternalNote'] as bool,
+              ),
+              successMessage: 'تم إرسال الرسالة بنجاح',
+            );
+          }
+        },
+        onCreateOffer: (item) async {
+          final reqId = (item['requestId'] ?? '').toString();
+          if (reqId.isEmpty) return;
+          final offer = await showDialog<Map<String, dynamic>>(
+            context: context,
+            builder: (_) => RpCreateOfferDialog(requestId: reqId),
+          );
+          if (offer != null) {
+            await _runMutation(
+              () => _service.manageOffer(offer),
+              successMessage: 'تم إنشاء العرض بنجاح',
+            );
+          }
+        },
+        onCreateSale: (item) async {
+          final projId = (item['projectId'] ?? '').toString();
+          final reqId = (item['requestId'] ?? '').toString();
+          if (projId.isEmpty) return;
+          await _runMutation(
+            () => _service.manageSaleAndCommission({
+              'mode': 'record_sale',
+              'projectId': projId,
+              'requestId': reqId,
+            }),
+            successMessage: 'تم تسجيل طلب البيع للمراجعة النهائية',
+          );
+        },
+      );
+    }
+    if (_selectedSection == 14) {
+      return RpAdminMediaOverviewView(
+        projects: _projects,
+        cardBg: cardBg,
+        onEditProject: (p) => _openProjectFormDialog(existing: p),
+      );
+    }
     if (_selectedSection == 15) {
       return RpAdminBannersView(projects: _projects, service: _service);
     }
     if (_selectedSection == 18) {
       return RpAdminSalesCenterView(projects: _projects, service: _service);
     }
+    if (_selectedSection == 10 || _selectedSection == 17) {
+      return RpAdminReportsAndAuditView(
+        title: title,
+        metrics: _metrics,
+        projects: _projects,
+        requests: _requests,
+        appointments: _appointments,
+        sales: _sales,
+        commissions: _commissions,
+        complaints: _complaints,
+        offersCount: _offers.length,
+        reservationsCount: _reservations.length,
+        cardBg: cardBg,
+      );
+    }
     List<Map<String, dynamic>> rows;
     String emptyMsg;
-    if (_selectedSection == 4 || _selectedSection == 6) {
-      rows = _requests;
-      emptyMsg = 'لا توجد طلبات وساطة حالياً';
-    } else if (_selectedSection == 8) {
+    if (_selectedSection == 8) {
       rows = _sales;
       emptyMsg = 'لا توجد مبيعات مسجلة حالياً';
     } else if (_selectedSection == 9) {
@@ -574,20 +653,18 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
       rows = _complaints;
       emptyMsg = 'لا توجد شكاوى مفتوحة حالياً';
     } else {
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            color: cardBg,
-            child: ListTile(
-              leading: Icon(Icons.admin_panel_settings_outlined,
-                  size: RpPalette.iconSize, color: iconColor),
-              title: Text('$title — ملخص حي'),
-              subtitle: Text(
-                  'المشاريع: ${_metrics.totalProjects} · المباني: ${_metrics.buildings} · الوحدات: ${_metrics.units} · المواعيد: ${_appointments.length} · العروض: ${_offers.length} · الحجوزات: ${_reservations.length}'),
-            ),
-          ),
-        ],
+      return RpAdminReportsAndAuditView(
+        title: title,
+        metrics: _metrics,
+        projects: _projects,
+        requests: _requests,
+        appointments: _appointments,
+        sales: _sales,
+        commissions: _commissions,
+        complaints: _complaints,
+        offersCount: _offers.length,
+        reservationsCount: _reservations.length,
+        cardBg: cardBg,
       );
     }
 
@@ -664,7 +741,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                     onPressed: () => _openDocumentReviewDialog(item),
                     child: const Text('مراجعة'),
                   )
-                : _selectedSection == 15
+                : _selectedSection == 16
                     ? TextButton(
                         onPressed: () => _openComplaintResolveDialog(item),
                         child: const Text('معالجة'),
