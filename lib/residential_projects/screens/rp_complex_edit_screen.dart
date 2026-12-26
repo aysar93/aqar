@@ -72,7 +72,8 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
       TextEditingController(text: widget.project?.additionalInfo ?? '');
 
   // 2. Location
-  late String _city = widget.project?.city.isNotEmpty == true
+  late String _city = (widget.project?.city.isNotEmpty == true &&
+          _cities.contains(widget.project!.city))
       ? widget.project!.city
       : 'الرمادي';
   late final _districtCtrl =
@@ -128,10 +129,37 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
       TextEditingController(text: widget.project?.maintenanceDetails ?? '');
 
   // Status & Type
-  late String _projectType = widget.project?.projectType ?? 'residential_complex';
+  static const _allowedProjectTypes = {
+    'residential_complex',
+    'towers',
+    'villas',
+    'mixed_use',
+  };
+  static const _allowedConstructionStatuses = {
+    'under_construction',
+    'completed',
+    'planned',
+    'paused',
+  };
+  static const _allowedPublishStatuses = {
+    'draft',
+    'pending_review',
+    'published',
+    'paused',
+    'hidden',
+  };
+  late String _projectType =
+      _allowedProjectTypes.contains(widget.project?.projectType)
+          ? widget.project!.projectType
+          : 'residential_complex';
   late String _constructionStatus =
-      widget.project?.constructionStatus ?? 'under_construction';
-  late String _publishStatus = widget.project?.status ?? 'draft';
+      _allowedConstructionStatuses.contains(widget.project?.constructionStatus)
+          ? widget.project!.constructionStatus
+          : 'under_construction';
+  late String _publishStatus =
+      _allowedPublishStatuses.contains(widget.project?.status)
+          ? widget.project!.status
+          : 'draft';
   late bool _priceApproved = widget.project?.priceApproved ?? false;
   late bool _legalDocsVerified = widget.project?.legalDocsVerified ?? false;
 
@@ -162,6 +190,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
   final _secPublishKey = GlobalKey();
 
   static const _cities = [
+    'الأنبار',
     'الرمادي',
     'الفلوجة',
     'هيت',

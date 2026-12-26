@@ -267,7 +267,11 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                 size: 22, color: RpPalette.iconOnDark),
             onPressed: () => Navigator.maybePop(context),
           ),
-          title: const Text('إدارة المشاريع السكنية'),
+          titleSpacing: 0,
+          title: const Text(
+            'إدارة المشاريع السكنية',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
           actions: [
             IconButton(
               tooltip: 'إنشاء مشروع',

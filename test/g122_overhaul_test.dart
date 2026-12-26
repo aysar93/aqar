@@ -1,4 +1,5 @@
 import 'package:aqar/residential_projects/models/rp_models.dart';
+import 'package:aqar/residential_projects/screens/rp_complex_edit_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_projects_list_screen.dart';
 import 'package:aqar/residential_projects/services/rp_service.dart';
 import 'package:aqar/residential_projects/widgets/rp_admin_sections_views.dart';
@@ -133,5 +134,37 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('حالة المشاريع والمخزون'), findsOneWidget);
+  });
+
+  testWidgets('G125 RpComplexEditScreen renders in Dark Mode with city Anbar',
+      (tester) async {
+    final service = RpService(callOverride: (_, __) async => {});
+    const proj = RpProject(
+      projectId: 'g125_test_proj_pub',
+      name: 'G125 TEST PROJECT — مجمع النور السكني',
+      nameEn: 'G125 Test Project',
+      description: 'وصف تجريبي للمشروع السكني',
+      city: 'الأنبار',
+      area: 'التأميم',
+      projectType: 'residential_complex',
+      constructionStatus: 'under_construction',
+      completionPercentage: 70,
+      totalLandArea: 28000,
+      towersCount: 3,
+      startingPrice: 130000000,
+      coverImageUrl: 'https://example.com/cover.jpg',
+      mediaUrls: ['https://example.com/1.jpg'],
+      existingAmenities: ['أمن وحراسة', 'مساحات خضراء'],
+      status: 'published',
+      isVisible: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: RpComplexEditScreen(project: proj, service: service),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('تعديل بيانات المجمع'), findsOneWidget);
   });
 }
