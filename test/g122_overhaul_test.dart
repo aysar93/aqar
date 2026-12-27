@@ -3,6 +3,7 @@ import 'package:aqar/residential_projects/screens/rp_complex_edit_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_projects_list_screen.dart';
 import 'package:aqar/residential_projects/services/rp_service.dart';
 import 'package:aqar/residential_projects/widgets/rp_admin_sections_views.dart';
+import 'package:aqar/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -160,7 +161,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData.dark(),
+        theme: AppTheme.darkTheme,
         home: RpComplexEditScreen(project: proj, service: service),
       ),
     );

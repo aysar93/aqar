@@ -136,10 +136,12 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
     'mixed_use',
   };
   static const _allowedConstructionStatuses = {
+    'planning',
     'under_construction',
+    'available',
     'completed',
-    'planned',
     'paused',
+    'hidden',
   };
   static const _allowedPublishStatuses = {
     'draft',
@@ -287,6 +289,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: RpPalette.gold,
                 foregroundColor: RpPalette.navy,
+                minimumSize: const Size(0, 42),
               ),
               onPressed: () => Navigator.pop(ctx, _ComplexExitChoice.save),
               child: const Text('حفظ'),
@@ -458,6 +461,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: RpPalette.gold,
                     foregroundColor: RpPalette.navy,
+                    minimumSize: const Size(0, 42),
                   ),
                   onPressed: () => Navigator.pop(ctx, true),
                   child: const Text('رفع الفيديو'),
@@ -468,14 +472,16 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
         ),
       );
       if (confirmed != true || !mounted) {
-        titleCtrl.dispose();
+        Future<void>.delayed(
+            const Duration(milliseconds: 300), titleCtrl.dispose);
         return;
       }
 
       final title = titleCtrl.text.trim().isEmpty
           ? 'فيديو المجمع'
           : titleCtrl.text.trim();
-      titleCtrl.dispose();
+      Future<void>.delayed(
+          const Duration(milliseconds: 300), titleCtrl.dispose);
 
       final projId = widget.project?.projectId.isNotEmpty == true
           ? widget.project!.projectId
@@ -669,6 +675,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: RpPalette.gold,
                   foregroundColor: RpPalette.navy,
+                  minimumSize: const Size(0, 42),
                 ),
                 onPressed: () {
                   final u = urlCtrl.text.trim();
@@ -689,8 +696,10 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
         ),
       ),
     );
-    titleCtrl.dispose();
-    urlCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 300), () {
+      titleCtrl.dispose();
+      urlCtrl.dispose();
+    });
     if (res != null && mounted) {
       setState(() => _videos.add(res));
     }
@@ -710,6 +719,9 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
               child: const Text('إلغاء'),
             ),
             ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                minimumSize: const Size(0, 42),
+              ),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text('تأكيد الحذف'),
             ),
@@ -1268,6 +1280,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: RpPalette.gold,
                         foregroundColor: RpPalette.navy,
+                        minimumSize: const Size(0, 44),
                       ),
                       onPressed: _isUploadingMedia
                           ? null
@@ -1295,6 +1308,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: RpPalette.navy,
                         foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 44),
                       ),
                       onPressed: _isUploadingMedia
                           ? null
@@ -1509,6 +1523,9 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                     ),
                     const SizedBox(width: 8),
                     ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                      ),
                       onPressed: () {
                         final txt = _customAmenityCtrl.text.trim();
                         if (txt.isEmpty) return;
