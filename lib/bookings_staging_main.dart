@@ -18,6 +18,7 @@ import 'providers/user_provider.dart';
 import 'package:provider/provider.dart';
 import 'theme/app_theme.dart';
 import 'services/deep_link_service.dart';
+import 'services/notification_navigation_service.dart';
 import 'moderation/user_blocks.dart';
 import 'representatives/services/referral_context_service.dart';
 import 'reels/services/reel_service.dart';
@@ -72,7 +73,7 @@ Future<void> endBookingStagingSession({
   }
 }
 
-final _stagingNavigator = GlobalKey<NavigatorState>();
+final _stagingNavigator = NotificationNavigationService.navigatorKey;
 RemoteMessage? _pendingNotification;
 bool _stagingSessionReady = false;
 String? _lastNotificationKey;
@@ -91,6 +92,21 @@ String? _extractBookingId(Map<String, dynamic>? data) {
 }
 
 Future<void> _openNotification(RemoteMessage message) async {
+  final msgType = (message.data['type'] ?? '').toString().trim();
+  if (msgType.startsWith('rp_')) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null ||
+        !_stagingSessionReady ||
+        _stagingNavigator.currentState == null) {
+      _pendingNotification = message;
+      return;
+    }
+    await NotificationNavigationService.handlePushNotification(
+      Map<String, dynamic>.from(message.data),
+    );
+    return;
+  }
+
   final bookingId = _extractBookingId(message.data);
   if (bookingId == null) {
     final context = _stagingNavigator.currentContext;
@@ -173,6 +189,7 @@ void _handleForegroundMessage(RemoteMessage message) {
   final body =
       message.notification?.body ?? message.data['body']?.toString() ?? '';
   final bookingId = _extractBookingId(message.data);
+  final isRp = (message.data['type'] ?? '').toString().trim().startsWith('rp_');
   final context = _stagingNavigator.currentContext;
   if (context == null || !context.mounted) return;
 
@@ -190,9 +207,9 @@ void _handleForegroundMessage(RemoteMessage message) {
                 style: const TextStyle(fontSize: 12, fontFamily: 'Cairo')),
         ],
       ),
-      action: bookingId != null
+      action: (bookingId != null || isRp)
           ? SnackBarAction(
-              label: 'عرض الحجز',
+              label: isRp ? 'عرض' : 'عرض الحجز',
               textColor: const Color(0xFFC5A16B),
               onPressed: () => _openNotification(message),
             )
@@ -504,7 +521,19 @@ class _LoginState extends State<_StagingLogin> {
         if (!ok) return;
       }
       if (!mounted) return;
-      await Navigator.push(context, MaterialPageRoute(builder: builder));
+      _stagingSessionReady = true;
+      final navigation =
+          Navigator.push(context, MaterialPageRoute(builder: builder));
+      final notification = _pendingNotification;
+      _pendingNotification = null;
+      if (notification != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (FirebaseAuth.instance.currentUser != null) {
+            _openNotification(notification);
+          }
+        });
+      }
+      await navigation;
     } catch (e) {
       if (mounted) {
         setState(() => error = 'تعذر الدخول: $e');
