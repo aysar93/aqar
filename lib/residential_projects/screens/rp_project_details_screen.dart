@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
+import '../widgets/rp_design_system.dart';
 import '../widgets/rp_map_masterplan_view.dart';
 import '../widgets/rp_media_gallery.dart';
 import 'rp_appointments_screens.dart';
@@ -596,11 +597,13 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
           ),
     ];
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: bg,
-        body: CustomScrollView(
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: bg,
+          body: CustomScrollView(
           key: const ValueKey('rp_details_list'),
           slivers: [
             // 1–4. Collapsing SliverAppBar Hero Gallery + Persistent Back / Share / Favorite
@@ -617,7 +620,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   child: const Tooltip(
                     message: 'رجوع',
                     child: RpCrystalIcon(
-                      icon: Icons.arrow_forward_outlined,
+                      icon: Icons.arrow_back_rounded,
                       boxSize: 36,
                       borderRadius: 18,
                     ),
@@ -785,7 +788,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: Icon(Icons.arrow_back_ios_new_outlined,
+                      trailing: Icon(Icons.arrow_forward_ios_rounded,
                           size: 16, color: iconColor),
                     ),
                   ),
@@ -1059,7 +1062,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       subtitle: const Text(
                         'سعر أو صور أو موقع غير صحيح؟ ملاحظاتك تساعدنا على التحسين.',
                       ),
-                      trailing: Icon(Icons.arrow_back_ios_new_outlined,
+                      trailing: Icon(Icons.arrow_forward_ios_rounded,
                           size: 16, color: iconColor),
                     ),
                   ),
@@ -1104,6 +1107,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }

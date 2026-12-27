@@ -260,6 +260,8 @@ async function rpSaveProjectCore(request, opts = {}) {
     paymentPlans: Array.isArray(d.paymentPlans) ? d.paymentPlans : (existingData.paymentPlans || []),
     milestones: Array.isArray(d.milestones) ? d.milestones : (existingData.milestones || []),
     faqs: faqsList,
+    logoUrl: strField('logoUrl'),
+    homeImageUrl: strField('homeImageUrl'),
     coverImageUrl: strField('coverImageUrl'),
     mediaUrls: Array.isArray(d.mediaUrls) ? d.mediaUrls.map(String) : (existingData.mediaUrls || []),
     mediaItems: Array.isArray(d.mediaItems) ? d.mediaItems : (existingData.mediaItems || []),
@@ -588,7 +590,49 @@ async function rpSaveStructureCore(request, opts = {}) {
     unitPayload.createdAt = FieldValue.serverTimestamp();
     unitPayload.createdBy = uid;
   }
-  await unitRef.set(unitPayload, { merge: true });
+  const makeUnitLockId = (pId, bId, num) =>
+    `ulock_${crypto.createHash('sha256').update(`${pId}::${bId}::${String(num || '').trim().toLowerCase()}`).digest('hex').slice(0, 24)}`;
+
+  const newLockId = makeUnitLockId(projectId, buildingId, unitNumber);
+  const newLockRef = db.collection('rp_unit_number_locks').doc(newLockId);
+  const oldLockId = existingUnit && existingUnit.unitNumber && existingUnit.buildingId
+    ? makeUnitLockId(projectId, existingUnit.buildingId, existingUnit.unitNumber)
+    : null;
+  const oldLockRef = oldLockId && oldLockId !== newLockId
+    ? db.collection('rp_unit_number_locks').doc(oldLockId)
+    : null;
+
+  await db.runTransaction(async (tx) => {
+    const dupQuery = db.collection('rp_units')
+      .where('projectId', '==', projectId)
+      .where('buildingId', '==', buildingId)
+      .where('unitNumber', '==', unitNumber)
+      .limit(2);
+    const reads = [tx.get(newLockRef), tx.get(dupQuery)];
+    if (oldLockRef) reads.push(tx.get(oldLockRef));
+    const [newLockSnap, dupSnap, oldLockSnap] = await Promise.all(reads);
+
+    if (newLockSnap.exists && newLockSnap.data().unitId !== unitId) {
+      throw new HttpsError('already-exists', 'رقم الوحدة مستخدم مسبقاً في هذا المبنى؛ يرجى اختيار رقم وحدة فريد');
+    }
+    const legacyDup = dupSnap.docs.find((doc) => doc.id !== unitId);
+    if (legacyDup) {
+      throw new HttpsError('already-exists', 'رقم الوحدة مستخدم مسبقاً في هذا المبنى؛ يرجى اختيار رقم وحدة فريد');
+    }
+
+    if (oldLockRef && oldLockSnap && oldLockSnap.exists && oldLockSnap.data().unitId === unitId) {
+      tx.delete(oldLockRef);
+    }
+    tx.set(newLockRef, {
+      projectId,
+      buildingId,
+      unitId,
+      unitNumber,
+      normalizedUnitNumber: unitNumber.toLowerCase(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.set(unitRef, unitPayload, { merge: true });
+  });
 
   await writeAudit(db, {
     action: existingUnit ? 'unit_updated' : 'unit_created',

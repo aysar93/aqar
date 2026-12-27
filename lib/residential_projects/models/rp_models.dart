@@ -246,6 +246,8 @@ class RpProject {
   final List<Map<String, dynamic>> paymentPlans;
   final List<Map<String, dynamic>> milestones;
   final List<Map<String, dynamic>> faqs;
+  final String logoUrl;
+  final String homeImageUrl;
   final String coverImageUrl;
   final List<String> mediaUrls;
   final List<Map<String, dynamic>> mediaItems;
@@ -302,6 +304,8 @@ class RpProject {
     this.paymentPlans = const [],
     this.milestones = const [],
     this.faqs = const [],
+    this.logoUrl = '',
+    this.homeImageUrl = '',
     this.coverImageUrl = '',
     this.mediaUrls = const [],
     this.mediaItems = const [],
@@ -377,6 +381,8 @@ class RpProject {
       paymentPlans: mapList(m['paymentPlans']),
       milestones: mapList(m['milestones']),
       faqs: mapList(m['faqs']),
+      logoUrl: (m['logoUrl'] ?? '').toString(),
+      homeImageUrl: (m['homeImageUrl'] ?? '').toString(),
       coverImageUrl: (m['coverImageUrl'] ?? '').toString(),
       mediaUrls: strList(m['mediaUrls']),
       mediaItems: mapList(m['mediaItems']),

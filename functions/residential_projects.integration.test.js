@@ -507,4 +507,27 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'no_show', appointmentId: apptMgrA.appointmentId, meetingOutcome: 'لم يحضر العميل',
   }), { firestore: db });
   assert.equal(noShowOut.status, 'no_show');
+
+  // 8. G129: Prevent duplicate & concurrent duplicate unitNumber within same project/building
+  await assert.rejects(
+    () => _rpSaveStructureCore(callReq(adminUid, {
+      entityType: 'unit', projectId: pCreated.projectId, buildingId: b.buildingId, floorId: f.floorId,
+      unitNumber: 'a-102', unitType: 'apartment', price: 150000000, status: 'available',
+    }), { firestore: db }),
+    /مستخدم مسبقاً/
+  );
+  const raceUnits = await Promise.allSettled([
+    _rpSaveStructureCore(callReq(adminUid, {
+      entityType: 'unit', projectId: pCreated.projectId, buildingId: b.buildingId, floorId: f.floorId,
+      unitNumber: 'RACE-101', unitType: 'apartment', price: 130000000, status: 'available',
+    }), { firestore: db }),
+    _rpSaveStructureCore(callReq(adminUid, {
+      entityType: 'unit', projectId: pCreated.projectId, buildingId: b.buildingId, floorId: f.floorId,
+      unitNumber: 'race-101', unitType: 'apartment', price: 130000000, status: 'available',
+    }), { firestore: db }),
+  ]);
+  const raceSuccess = raceUnits.filter((r) => r.status === 'fulfilled').length;
+  const raceRejected = raceUnits.filter((r) => r.status === 'rejected').length;
+  assert.equal(raceSuccess, 1, 'Exactly one concurrent unitNumber creation must succeed');
+  assert.equal(raceRejected, 1, 'Duplicate concurrent unitNumber creation must be rejected');
 });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import '../widgets/rp_design_system.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 
@@ -107,7 +108,9 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
     final bg = isDark ? RpPalette.navy : RpPalette.pearl;
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
 
-    return Directionality(
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
         key: _scaffoldKey,
@@ -124,8 +127,8 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
           leading: IconButton(
             tooltip: 'رجوع',
-            icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                size: 20, color: RpPalette.iconOnDark),
+            icon: const Icon(Icons.arrow_back_rounded,
+                size: 22, color: RpPalette.iconOnDark),
             onPressed: () => Navigator.maybePop(context),
           ),
           title: const Text('بوابة مشرف المشاريع السكنية'),
@@ -154,6 +157,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 

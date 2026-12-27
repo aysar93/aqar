@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import '../widgets/rp_design_system.dart';
 
 /// G61 Customer Calendar Appointment Booking Screen (100% Free, Zero Deposit).
 class RpRequestAppointmentScreen extends StatefulWidget {
@@ -106,16 +107,24 @@ class _RpRequestAppointmentScreenState
     final iconColor = RpPalette.iconColor(context);
     final now = DateTime.now();
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: bg,
-        appBar: AppBar(
-          backgroundColor: RpPalette.navy,
-          foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
-          title: const Text('طلب موعد معاينة'),
-        ),
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: bg,
+          appBar: AppBar(
+            backgroundColor: RpPalette.navy,
+            foregroundColor: Colors.white,
+            iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
+            leading: IconButton(
+              tooltip: 'رجوع',
+              icon: const Icon(Icons.arrow_back_rounded,
+                  size: 22, color: RpPalette.iconOnDark),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            title: const Text('طلب موعد معاينة'),
+          ),
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
@@ -312,6 +321,7 @@ class _RpRequestAppointmentScreenState
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -422,15 +432,23 @@ class _RpCustomerAppointmentsScreenState
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
     final iconColor = RpPalette.iconColor(context);
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: bg,
-        appBar: AppBar(
-          backgroundColor: RpPalette.navy,
-          foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
-          title: const Text('مواعيدي'),
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: bg,
+          appBar: AppBar(
+            backgroundColor: RpPalette.navy,
+            foregroundColor: Colors.white,
+            iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
+            leading: IconButton(
+              tooltip: 'رجوع',
+              icon: const Icon(Icons.arrow_back_rounded,
+                  size: 22, color: RpPalette.iconOnDark),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            title: const Text('مواعيدي'),
           actions: [
             IconButton(
               tooltip: 'تحديث',
@@ -531,6 +549,7 @@ class _RpCustomerAppointmentsScreenState
                         },
                       ),
       ),
+    ),
     );
   }
 }

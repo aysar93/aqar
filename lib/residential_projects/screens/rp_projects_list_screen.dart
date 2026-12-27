@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
+import '../widgets/rp_design_system.dart';
 import 'rp_appointments_screens.dart';
 import 'rp_project_details_screen.dart';
 
@@ -591,18 +592,26 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
     final filtered = _filtered;
     final banners = _activeProjectBanners;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        backgroundColor: bg,
-        appBar: AppBar(
-          backgroundColor: RpPalette.navy,
-          foregroundColor: Colors.white,
-          iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
-          titleSpacing: 0,
-          title: const Text(
-            'المشاريع العقارية',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: bg,
+          appBar: AppBar(
+            backgroundColor: RpPalette.navy,
+            foregroundColor: Colors.white,
+            iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
+            leading: IconButton(
+              tooltip: 'رجوع',
+              icon: const Icon(Icons.arrow_back_rounded,
+                  size: 22, color: RpPalette.iconOnDark),
+              onPressed: () => Navigator.maybePop(context),
+            ),
+            titleSpacing: 0,
+            title: const Text(
+              'المشاريع العقارية',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           actions: [
             IconButton(
@@ -922,6 +931,7 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                     ],
                   ),
       ),
+    ),
     );
   }
 }
@@ -1112,7 +1122,11 @@ class _RpComplexCardState extends State<_RpComplexCard> {
 
   List<String> get _cardImages {
     final imgs = <String>[];
-    if (widget.project.coverImageUrl.isNotEmpty) {
+    if (widget.project.homeImageUrl.isNotEmpty) {
+      imgs.add(widget.project.homeImageUrl);
+    }
+    if (widget.project.coverImageUrl.isNotEmpty &&
+        !imgs.contains(widget.project.coverImageUrl)) {
       imgs.add(widget.project.coverImageUrl);
     }
     for (final u in widget.project.mediaUrls) {

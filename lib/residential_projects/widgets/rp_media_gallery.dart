@@ -155,7 +155,7 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
                 children: [
                   _HeroCircleAction(
                     tooltip: 'رجوع',
-                    icon: Icons.arrow_forward_outlined,
+                    icon: Icons.arrow_back_rounded,
                     onTap: widget.onBack,
                   ),
                   Row(

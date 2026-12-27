@@ -4,6 +4,7 @@ import '../services/rp_service.dart';
 import '../widgets/rp_admin_banners_sales_views.dart';
 import '../widgets/rp_admin_sections_views.dart';
 import '../widgets/rp_crystal_theme.dart';
+import '../widgets/rp_design_system.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 import '../widgets/rp_structure_management_view.dart';
@@ -246,10 +247,12 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     final bg = isDark ? RpPalette.navy : RpPalette.pearl;
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Scaffold(
-        key: _scaffoldKey,
+    return Theme(
+      data: RpDesignSystem.theme(context),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          key: _scaffoldKey,
         backgroundColor: bg,
         drawer: RpPortalDrawer(
           headerTitle: 'أقسام المشاريع السكنية',
@@ -263,7 +266,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
           iconTheme: const IconThemeData(color: RpPalette.iconOnDark),
           leading: IconButton(
             tooltip: 'رجوع',
-            icon: const Icon(Icons.arrow_forward_outlined,
+            icon: const Icon(Icons.arrow_back_rounded,
                 size: 22, color: RpPalette.iconOnDark),
             onPressed: () => Navigator.maybePop(context),
           ),
@@ -305,6 +308,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
