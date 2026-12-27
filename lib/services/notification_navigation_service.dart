@@ -312,26 +312,28 @@ class NotificationNavigationService {
       if (type.startsWith('rp_') && type != 'rp_project') {
         final targetRole = (data['targetRole'] ?? '').toString().trim();
         final projectId = (data['projectId'] ?? '').toString().trim();
-        if (targetRole == 'admin') {
+        final allowedRole = await _canOpenResidentialRoleTarget(targetRole);
+        if (!context.mounted) return;
+        if (targetRole == 'admin' && allowedRole) {
           await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const RpAdminDashboardScreen()),
           );
-        } else if (targetRole == 'manager') {
+        } else if (targetRole == 'manager' && allowedRole) {
           await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const RpManagerPortalScreen()),
           );
-        } else if (targetRole == 'owner') {
+        } else if (targetRole == 'owner' && allowedRole) {
           await Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const RpOwnerPortalScreen()),
           );
-        } else if (type.contains('appointment')) {
+        } else if (type.contains('appointment') && targetRole != 'admin' && targetRole != 'manager' && targetRole != 'owner') {
           await Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) =>
                   RpCustomerAppointmentsScreen(service: RpService()),
             ),
           );
-        } else if (projectId.isNotEmpty) {
+        } else if (projectId.isNotEmpty && !projectId.contains('/')) {
           await _openResidentialProject(context, projectId);
         } else {
           await Navigator.of(context).push(
@@ -497,6 +499,40 @@ class NotificationNavigationService {
       }
     } finally {
       _navigationInProgress = false;
+    }
+  }
+
+  /// Validates that a deep-link `targetRole` matches the signed-in user's
+  /// server-stored role/assignments before opening a privileged portal.
+  static Future<bool> _canOpenResidentialRoleTarget(String targetRole) async {
+    if (targetRole != 'admin' &&
+        targetRole != 'manager' &&
+        targetRole != 'owner') {
+      return true;
+    }
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid.isEmpty) return false;
+      final db = FirebaseFirestore.instance;
+      final userSnap = await db.collection('users').doc(uid).get();
+      final userData = userSnap.data() ?? const <String, dynamic>{};
+      final isAdmin =
+          userData['isAdmin'] == true || userData['role'] == 'admin';
+      if (targetRole == 'admin') return isAdmin;
+      if (isAdmin) return true;
+      if (targetRole == 'manager') {
+        return userData['canManageResidentialProjects'] == true ||
+            (userData['assignedResidentialProjectIds'] is List &&
+                (userData['assignedResidentialProjectIds'] as List).isNotEmpty);
+      }
+      if (targetRole == 'owner') {
+        return userData['isResidentialProjectOwner'] == true ||
+            (userData['ownedResidentialProjectIds'] is List &&
+                (userData['ownedResidentialProjectIds'] as List).isNotEmpty);
+      }
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
