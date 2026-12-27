@@ -1383,8 +1383,9 @@ async function rpManageSaleAndCommissionCore(request, opts = {}) {
 
     await writeAudit(db, { action: 'sale_completed_and_commission_due', actorUid: uid, actorRole: 'admin', projectId: out.projectId, targetType: 'sale', targetId: saleId, details: out });
     if (out.ownerUid) {
-      await emitNotification(db, {
+      await emitNotificationSafe(db, {
         recipientUid: out.ownerUid,
+        targetRole: 'owner',
         title: 'تم اعتماد صفقة بيع في مشروعك',
         body: `تم إتمام البيع بنجاح وتحديث سجل العمولات في لوحة المشروع (${saleId}).`,
         type: 'rp_sale_completed',

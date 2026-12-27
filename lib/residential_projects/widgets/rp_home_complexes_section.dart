@@ -198,7 +198,7 @@ class _HomeResidentialComplexesSectionState
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'اكتشف المجمعات السكنية وتعرّف على وحداتها ومراحل إنشائها',
+                                'اكتشف المجمعات ووحداتها',
                                 textAlign: TextAlign.right,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

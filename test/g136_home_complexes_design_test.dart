@@ -34,7 +34,7 @@ void main() {
     await tester.pump();
     expect(find.text('المجمعات السكنية'), findsNothing);
     expect(
-      find.text('اكتشف المجمعات السكنية وتعرّف على وحداتها ومراحل إنشائها'),
+      find.text('اكتشف المجمعات ووحداتها'),
       findsNothing,
     );
     expect(find.text('عرض الكل'), findsNothing);
@@ -56,7 +56,7 @@ void main() {
     await tester.pump();
     expect(find.text('المجمعات السكنية'), findsOneWidget);
     expect(
-      find.text('اكتشف المجمعات السكنية وتعرّف على وحداتها ومراحل إنشائها'),
+      find.text('اكتشف المجمعات ووحداتها'),
       findsOneWidget,
     );
     expect(find.text('عرض الكل'), findsOneWidget);
