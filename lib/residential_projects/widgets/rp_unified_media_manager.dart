@@ -342,20 +342,21 @@ class _RpUnifiedMediaManagerState extends State<RpUnifiedMediaManager> {
                         labelColor: isDark ? RpPalette.gold : RpPalette.navy,
                         unselectedLabelColor: icColor,
                         indicatorColor: RpPalette.gold,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                         tabs: const [
                           Tab(
                             icon: Icon(Icons.photo_library_outlined, size: 18),
-                            text: 'الصور (متعدد)',
+                            text: 'الصور',
                           ),
                           Tab(
                             icon: Icon(Icons.videocam_outlined, size: 18),
-                            text: 'الفيديوهات (حتى 150MB)',
+                            text: 'الفيديو (150MB)',
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
                       SizedBox(
-                        height: 150,
+                        height: 176,
                         child: TabBarView(
                           children: [
                             _PickerTabBody(
@@ -653,8 +654,8 @@ class _RpUnifiedMediaManagerState extends State<RpUnifiedMediaManager> {
               children: [
                 Text(
                   item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  softWrap: true,
                   style: const TextStyle(
                       fontSize: 12.5, fontWeight: FontWeight.w700),
                 ),

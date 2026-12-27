@@ -304,8 +304,13 @@ class RpPrimaryButton extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              textAlign: TextAlign.center,
+              softWrap: true,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                height: 1.3,
+              ),
             ),
           ),
         ],

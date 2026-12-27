@@ -35,29 +35,29 @@ class RpCrystalIcon extends StatelessWidget {
 
     final bgGradient = isActive
         ? [
-            RpPalette.gold.withValues(alpha: isDark ? 0.24 : 0.20),
+            RpPalette.gold.withValues(alpha: isDark ? 0.26 : 0.22),
             RpPalette.gold.withValues(alpha: isDark ? 0.08 : 0.06),
           ]
         : isDark
             ? [
-                Colors.white.withValues(alpha: 0.14),
-                Colors.white.withValues(alpha: 0.05),
+                Colors.white.withValues(alpha: 0.16),
+                Colors.white.withValues(alpha: 0.04),
               ]
             : [
-                Colors.white.withValues(alpha: 0.78),
-                RpPalette.pearl.withValues(alpha: 0.45),
+                Colors.white.withValues(alpha: 0.88),
+                RpPalette.pearl.withValues(alpha: 0.52),
               ];
 
     final borderColor = isActive
-        ? RpPalette.gold.withValues(alpha: 0.55)
+        ? RpPalette.gold.withValues(alpha: 0.62)
         : (isDark
-            ? Colors.white.withValues(alpha: 0.18)
-            : RpPalette.iconLight.withValues(alpha: 0.22));
+            ? Colors.white.withValues(alpha: 0.22)
+            : RpPalette.iconLight.withValues(alpha: 0.24));
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
         child: Container(
           width: boxSize,
           height: boxSize,
@@ -72,15 +72,219 @@ class RpCrystalIcon extends StatelessWidget {
             border: Border.all(color: borderColor, width: 1),
             boxShadow: [
               BoxShadow(
-                color: RpPalette.navy.withValues(alpha: isDark ? 0.22 : 0.06),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
+                color: RpPalette.navy.withValues(alpha: isDark ? 0.24 : 0.07),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+              BoxShadow(
+                color: Colors.white.withValues(alpha: isDark ? 0.05 : 0.65),
+                blurRadius: 2,
+                offset: const Offset(0, -1),
               ),
             ],
           ),
           alignment: Alignment.center,
           child: Icon(icon, size: size, color: iconColor),
         ),
+      ),
+    );
+  }
+}
+
+/// Shared Crystal Glass section header used across all Residential Projects screens.
+class RpCrystalSectionHeader extends StatelessWidget {
+  const RpCrystalSectionHeader({
+    super.key,
+    required this.title,
+    required this.icon,
+    this.subtitle,
+    this.trailing,
+    this.isActive = false,
+    this.padding = const EdgeInsets.only(top: 18, bottom: 10),
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData icon;
+  final Widget? trailing;
+  final bool isActive;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: padding,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          RpCrystalIcon(
+            icon: icon,
+            boxSize: 40,
+            borderRadius: 12,
+            size: 20,
+            isActive: isActive,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? RpPalette.pearl : RpPalette.navy,
+                  ),
+                ),
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: RpPalette.iconColor(context),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Uniform, responsive, non-truncating Crystal Glass Amenities Grid.
+/// Supports both read-only display (Details) and interactive selection (Editor).
+/// Each row uses [IntrinsicHeight] so cards in the same row match height while
+/// expanding naturally for long Arabic names without clipping or ellipsis.
+class RpAmenitiesGrid extends StatelessWidget {
+  const RpAmenitiesGrid({
+    super.key,
+    required this.items,
+    this.selectedNames = const <String>{},
+    this.selectable = false,
+    this.onToggle,
+  });
+
+  final List<RpAmenityItem> items;
+  final Set<String> selectedNames;
+  final bool selectable;
+  final ValueChanged<String>? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final cols = w >= 680 ? 4 : (w >= 340 ? 3 : 2);
+        final rows = <Widget>[];
+
+        for (var i = 0; i < items.length; i += cols) {
+          final rowItems = items.sublist(
+            i,
+            (i + cols) > items.length ? items.length : (i + cols),
+          );
+          rows.add(
+            Padding(
+              padding: EdgeInsets.only(bottom: i + cols < items.length ? 8 : 0),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < cols; c++) ...[
+                      if (c > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: c < rowItems.length
+                            ? _buildCard(context, rowItems[c], isDark)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
+    );
+  }
+
+  Widget _buildCard(BuildContext context, RpAmenityItem item, bool isDark) {
+    final selected = selectable ? selectedNames.contains(item.name) : false;
+    final bgColor = selected
+        ? RpPalette.gold.withValues(alpha: isDark ? 0.16 : 0.12)
+        : (isDark ? const Color(0xFF1E293B) : Colors.white);
+    final borderColor = selected
+        ? RpPalette.gold.withValues(alpha: 0.78)
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.14)
+            : RpPalette.iconLight.withValues(alpha: 0.22));
+    final textColor = isDark ? RpPalette.pearl : RpPalette.navy;
+
+    final card = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: selected ? 1.4 : 1),
+        boxShadow: [
+          BoxShadow(
+            color: RpPalette.navy.withValues(alpha: isDark ? 0.18 : 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RpCrystalIcon(
+            icon: item.icon,
+            boxSize: 36,
+            borderRadius: 11,
+            size: 19,
+            isActive: selected,
+          ),
+          const SizedBox(height: 7),
+          Text(
+            item.name,
+            textAlign: TextAlign.center,
+            softWrap: true,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: textColor,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!selectable || onToggle == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => onToggle!(item.name),
+        child: card,
       ),
     );
   }

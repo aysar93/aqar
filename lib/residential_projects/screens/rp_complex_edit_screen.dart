@@ -614,21 +614,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
   }
 
   Widget _sectionHeader(String title, IconData icon) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 18, bottom: 10),
-      child: Row(
-        children: [
-          RpCrystalIcon(icon: icon, boxSize: 36, borderRadius: 10),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-    );
+    return RpCrystalSectionHeader(title: title, icon: icon);
   }
 
   @override
@@ -1136,45 +1122,25 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                   child: _sectionHeader(
                       'خامساً: وسائل الراحة والخدمات', Icons.grid_view_outlined),
                 ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final a in RpAmenityCatalog.presets)
-                      FilterChip(
-                        avatar: Icon(a.icon, size: 16, color: iconColor),
-                        label: Text(a.name),
-                        selected: _selectedAmenities.contains(a.name),
-                        onSelected: (sel) {
-                          setState(() {
-                            if (sel) {
-                              if (!_selectedAmenities.contains(a.name)) {
-                                _selectedAmenities.add(a.name);
-                              }
-                            } else {
-                              _selectedAmenities.remove(a.name);
-                            }
-                          });
-                        },
-                      ),
+                RpAmenitiesGrid(
+                  items: [
+                    ...RpAmenityCatalog.presets,
                     for (final custom in _selectedAmenities.where(
                       (s) => !RpAmenityCatalog.presets.any((p) => p.name == s),
                     ))
-                      FilterChip(
-                        avatar: Icon(
-                          RpAmenityCatalog.iconFor(custom),
-                          size: 16,
-                          color: iconColor,
-                        ),
-                        label: Text(custom),
-                        selected: true,
-                        onSelected: (sel) {
-                          if (!sel) {
-                            setState(() => _selectedAmenities.remove(custom));
-                          }
-                        },
-                      ),
+                      RpAmenityItem(custom, RpAmenityCatalog.iconFor(custom)),
                   ],
+                  selectedNames: _selectedAmenities.toSet(),
+                  selectable: true,
+                  onToggle: (name) {
+                    setState(() {
+                      if (_selectedAmenities.contains(name)) {
+                        _selectedAmenities.remove(name);
+                      } else {
+                        _selectedAmenities.add(name);
+                      }
+                    });
+                  },
                 ),
                 const SizedBox(height: 10),
                 Row(

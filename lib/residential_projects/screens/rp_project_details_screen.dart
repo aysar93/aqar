@@ -564,8 +564,6 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
         .toSet()
         .toList();
     final filteredUnits = _filteredUnits;
-    final width = MediaQuery.of(context).size.width;
-    final amenityCols = width >= 700 ? 4 : (width < 340 ? 2 : 3);
 
     final galleryEntries = <RpMediaGalleryEntry>[
       for (var i = 0; i < _heroImages.length; i++)
@@ -821,59 +819,20 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       ),
                     ),
 
-                  const SizedBox(height: 14),
-                  // 15. Amenities Crystal Grid (Real amenities only, zero duplicates)
-                  const Text(
-                    'وسائل الراحة',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  const RpCrystalSectionHeader(
+                    title: 'وسائل الراحة',
+                    icon: Icons.grid_view_outlined,
+                    padding: EdgeInsets.only(top: 14, bottom: 8),
                   ),
-                  const SizedBox(height: 8),
                   if (uniqueAmenities.isEmpty)
                     Text('لم تُضف خدمات أو مرافق متوفرة بعد.',
                         style: TextStyle(color: iconColor))
                   else
-                    GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: amenityCols,
-                        mainAxisSpacing: 8,
-                        crossAxisSpacing: 8,
-                        childAspectRatio: 1.35,
-                      ),
-                      itemCount: uniqueAmenities.length,
-                      itemBuilder: (_, i) {
-                        final label = uniqueAmenities[i];
-                        return Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: cardBg,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Colors.grey.withValues(alpha: 0.18),
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              RpCrystalIcon(
-                                icon: RpAmenityCatalog.iconFor(label),
-                                boxSize: 34,
-                                borderRadius: 10,
-                                size: 18,
-                              ),
-                              const SizedBox(height: 5),
-                              Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                    RpAmenitiesGrid(
+                      items: [
+                        for (final label in uniqueAmenities)
+                          RpAmenityItem(label, RpAmenityCatalog.iconFor(label)),
+                      ],
                     ),
 
                   if (p.plannedAmenities.isNotEmpty) ...[
