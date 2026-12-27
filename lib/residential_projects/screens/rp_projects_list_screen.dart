@@ -5,6 +5,7 @@ import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_design_system.dart';
+import '../widgets/rp_notifications_center.dart';
 import 'rp_appointments_screens.dart';
 import 'rp_project_details_screen.dart';
 
@@ -614,6 +615,7 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           actions: [
+            const RpNotificationBellButton(roleFilter: 'customer'),
             IconButton(
               tooltip: 'المفضلة',
               icon: Icon(

@@ -95,7 +95,7 @@ async function writeAudit(db, { action, actorUid, actorRole, projectId = null, t
   });
 }
 
-async function emitNotification(db, { recipientUid, title, body, type, projectId = null, requestId = null, dedupeKey = null }) {
+async function emitNotification(db, { recipientUid, targetRole = null, title, body, type, projectId = null, requestId = null, dedupeKey = null }) {
   if (!recipientUid) return;
   const safeTitle = sanitizeNotificationText(title);
   const safeBody = sanitizeNotificationText(body);
@@ -104,8 +104,11 @@ async function emitNotification(db, { recipientUid, title, body, type, projectId
   await db.collection('notifications').doc(notifId).set({
     userId: recipientUid,
     recipientId: recipientUid,
+    system: 'residential_projects',
+    ...(targetRole ? { targetRole } : {}),
     title: safeTitle,
     body: safeBody,
+    message: safeBody,
     type,
     projectId,
     requestId,
@@ -113,6 +116,39 @@ async function emitNotification(db, { recipientUid, title, body, type, projectId
     read: false,
     createdAt: FieldValue.serverTimestamp(),
   }, { merge: true });
+}
+
+async function getAdminUids(db) {
+  const [byRole, byFlag] = await Promise.all([
+    db.collection('users').where('role', '==', 'admin').limit(25).get(),
+    db.collection('users').where('isAdmin', '==', true).limit(25).get(),
+  ]);
+  const ids = new Set();
+  for (const d of byRole.docs) ids.add(d.id);
+  for (const d of byFlag.docs) ids.add(d.id);
+  return [...ids];
+}
+
+async function emitAdminNotifications(db, { title, body, type, projectId = null, requestId = null, dedupeKey = null, excludeUid = null }) {
+  try {
+    const adminUids = await getAdminUids(db);
+    await Promise.all(
+      adminUids
+        .filter((id) => id && id !== excludeUid)
+        .map((adminUid) =>
+          emitNotificationSafe(db, {
+            recipientUid: adminUid,
+            targetRole: 'admin',
+            title,
+            body,
+            type,
+            projectId,
+            requestId,
+            dedupeKey: dedupeKey ? `${dedupeKey}_${adminUid}` : null,
+          }),
+        ),
+    );
+  } catch (_) {}
 }
 
 // Secondary notification dispatch must NEVER fail an already-committed core mutation
@@ -718,24 +754,49 @@ async function rpSubmitMediationRequestCore(request, opts = {}) {
 
   await batch.commit();
 
-  // Notify assigned Manager & Customer (ZERO PII leaked in notifications)
+  // Notify Admin(s), assigned Manager, Owner (sanitized — ZERO customer PII), and Customer
+  await emitAdminNotifications(db, {
+    title: 'طلب جديد على مشروع سكني',
+    body: `تم استلام طلب وساطة جديد (${requestCode}) على مشروع ${project.name}`,
+    type: 'rp_new_request',
+    projectId,
+    requestId,
+    dedupeKey: `rp_req_admin_${requestId}`,
+    excludeUid: uid,
+  });
   if (project.managerUid) {
-    await emitNotification(db, {
+    await emitNotificationSafe(db, {
       recipientUid: project.managerUid,
+      targetRole: 'manager',
       title: 'طلب وساطة جديد لمشروع سكني',
       body: `تم استلام طلب جديد (${requestCode}) على مشروع ${project.name}`,
       type: 'rp_new_request',
       projectId,
       requestId,
+      dedupeKey: `rp_req_mgr_${requestId}_${project.managerUid}`,
     });
   }
-  await emitNotification(db, {
+  if (project.ownerUid) {
+    await emitNotificationSafe(db, {
+      recipientUid: project.ownerUid,
+      targetRole: 'owner',
+      title: 'طلب جديد على مشروعك عبر المنصة',
+      body: `ورد طلب وساطة جديد (${requestCode}) على مشروعك ${project.name} وتتم متابعته عبر عقارات الأنبار.`,
+      type: 'rp_owner_request_notice',
+      projectId,
+      requestId,
+      dedupeKey: `rp_req_owner_${requestId}_${project.ownerUid}`,
+    });
+  }
+  await emitNotificationSafe(db, {
     recipientUid: uid,
+    targetRole: 'customer',
     title: 'تم استلام طلبك بنجاح',
     body: `رقم طلبك هو ${requestCode} وسيتواصل معك فريق عقارات الأنبار قريباً.`,
     type: 'rp_request_confirmed',
     projectId,
     requestId,
+    dedupeKey: `rp_req_cust_${requestId}_${uid}`,
   });
 
   await writeAudit(db, {
@@ -1241,6 +1302,17 @@ async function rpManageSaleAndCommissionCore(request, opts = {}) {
     });
 
     await writeAudit(db, { action: 'sale_prepared', actorUid: uid, actorRole: actor.isAdmin ? 'admin' : 'manager', projectId, targetType: 'sale', targetId: saleId });
+    if (!res.idempotent) {
+      await emitAdminNotifications(db, {
+        title: 'ملف بيع بانتظار اعتماد الإدارة',
+        body: `تم تجهيز ملف البيع (${saleId}) على المشروع وهو بانتظار المراجعة والاعتماد النهائي.`,
+        type: 'rp_sale_pending_approval',
+        projectId,
+        requestId,
+        dedupeKey: `rp_sale_prep_admin_${saleId}`,
+        excludeUid: uid,
+      });
+    }
     return res;
   }
 
@@ -1386,6 +1458,28 @@ async function rpManageDocumentAndComplaintCore(request, opts = {}) {
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+    await emitAdminNotifications(db, {
+      title: 'مستند جديد بانتظار المراجعة',
+      body: `تم رفع مستند (${docType}) للمشروع وهو بانتظار مراجعة الإدارة.`,
+      type: 'rp_document_pending_review',
+      projectId,
+      requestId: documentId,
+      dedupeKey: `rp_doc_sub_admin_${documentId}`,
+      excludeUid: uid,
+    });
+    const pData = pSnap.data() || {};
+    if (pData.managerUid && pData.managerUid !== uid) {
+      await emitNotificationSafe(db, {
+        recipientUid: pData.managerUid,
+        targetRole: 'manager',
+        title: 'مستند جديد في المشروع المسند إليك',
+        body: `تم رفع مستند (${docType}) للمشروع ${pData.name || projectId}.`,
+        type: 'rp_document_submitted',
+        projectId,
+        requestId: documentId,
+        dedupeKey: `rp_doc_sub_mgr_${documentId}_${pData.managerUid}`,
+      });
+    }
     return { documentId, status: 'pending_review' };
   }
 
@@ -1714,9 +1808,19 @@ async function rpManageAppointmentCore(request, opts = {}) {
     });
 
     if (!out.idempotent) {
+      await emitAdminNotifications(db, {
+        title: 'طلب موعد معاينة جديد',
+        body: `وصل طلب موعد جديد (${out.referenceCode}) لمشروع ${project.name} بتاريخ ${requestedDate} الساعة ${requestedTime}.`,
+        type: 'rp_appointment_requested',
+        projectId,
+        requestId: appointmentId,
+        dedupeKey: `rp_appt_req_admin_${appointmentId}`,
+        excludeUid: uid,
+      });
       if (project.managerUid) {
         await emitNotificationSafe(db, {
           recipientUid: project.managerUid,
+          targetRole: 'manager',
           title: 'طلب موعد معاينة جديد',
           body: `وصل طلب موعد جديد (${out.referenceCode}) لمشروع ${project.name} بتاريخ ${requestedDate} الساعة ${requestedTime}.`,
           type: 'rp_appointment_requested',
@@ -1727,6 +1831,7 @@ async function rpManageAppointmentCore(request, opts = {}) {
       }
       await emitNotificationSafe(db, {
         recipientUid: uid,
+        targetRole: 'customer',
         title: 'تم استلام طلب موعدك',
         body: 'تم إرسال طلب موعدك إلى الإدارة، وسيتم إشعارك بعد مراجعة الموعد وتأكيده.',
         type: 'rp_appointment_received',

@@ -5,6 +5,7 @@ import '../widgets/rp_admin_banners_sales_views.dart';
 import '../widgets/rp_admin_sections_views.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_design_system.dart';
+import '../widgets/rp_notifications_center.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 import '../widgets/rp_structure_management_view.dart';
@@ -276,6 +277,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           actions: [
+            const RpNotificationBellButton(roleFilter: 'admin'),
             IconButton(
               tooltip: 'إنشاء مشروع',
               icon: const Icon(Icons.add_business_outlined,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_design_system.dart';
+import '../widgets/rp_notifications_center.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 
@@ -130,6 +131,7 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
           ),
           title: const Text('بوابة مالك المشروع السكني'),
           actions: [
+            const RpNotificationBellButton(roleFilter: 'owner'),
             IconButton(
               tooltip: 'تحديث',
               icon: const Icon(Icons.refresh_outlined,

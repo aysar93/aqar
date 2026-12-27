@@ -14,7 +14,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../screens/admin/admin_chat_screen.dart';
 import '../residential_projects/models/rp_models.dart';
+import '../residential_projects/screens/rp_admin_dashboard_screen.dart';
+import '../residential_projects/screens/rp_appointments_screens.dart';
+import '../residential_projects/screens/rp_manager_portal_screen.dart';
+import '../residential_projects/screens/rp_owner_portal_screen.dart';
 import '../residential_projects/screens/rp_project_details_screen.dart';
+import '../residential_projects/services/rp_service.dart';
+import '../residential_projects/widgets/rp_notifications_center.dart';
 
 enum NotificationDestinationKind {
   booking,
@@ -91,6 +97,13 @@ class NotificationNavigationService {
     final projectId = (data['projectId'] ?? '').toString().trim();
     final chatId = (data['chatId'] ?? '').toString().trim();
     final venueId = (data['venueId'] ?? '').toString().trim();
+
+    if (type.startsWith('rp_')) {
+      return NotificationDestination(
+        kind: NotificationDestinationKind.residentialProject,
+        targetId: projectId.isNotEmpty ? projectId : type,
+      );
+    }
 
     switch (type) {
       case 'booking_venue':
@@ -295,6 +308,39 @@ class NotificationNavigationService {
         'officeId=$officeId, '
         'chatId=$chatId',
       );
+
+      if (type.startsWith('rp_') && type != 'rp_project') {
+        final targetRole = (data['targetRole'] ?? '').toString().trim();
+        final projectId = (data['projectId'] ?? '').toString().trim();
+        if (targetRole == 'admin') {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpAdminDashboardScreen()),
+          );
+        } else if (targetRole == 'manager') {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpManagerPortalScreen()),
+          );
+        } else if (targetRole == 'owner') {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpOwnerPortalScreen()),
+          );
+        } else if (type.contains('appointment')) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  RpCustomerAppointmentsScreen(service: RpService()),
+            ),
+          );
+        } else if (projectId.isNotEmpty) {
+          await _openResidentialProject(context, projectId);
+        } else {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+                builder: (_) => const RpNotificationsCenterScreen()),
+          );
+        }
+        return;
+      }
 
       switch (type) {
         case 'booking':

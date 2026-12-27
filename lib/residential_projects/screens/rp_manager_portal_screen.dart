@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_design_system.dart';
+import '../widgets/rp_notifications_center.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
 
@@ -133,6 +134,7 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
           ),
           title: const Text('بوابة مشرف المشاريع السكنية'),
           actions: [
+            const RpNotificationBellButton(roleFilter: 'manager'),
             IconButton(
               tooltip: 'تحديث',
               icon: const Icon(Icons.refresh_outlined,
