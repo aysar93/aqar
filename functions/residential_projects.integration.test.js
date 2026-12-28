@@ -329,10 +329,11 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
   }), { firestore: db });
 
   // Reject any deposit/fee on appointment
+  const futureApptDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   await assert.rejects(
     () => _rpManageAppointmentCore(callReq(customerUid, {
       action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
-      requestedDate: '2026-12-28', requestedTime: '10:00', depositAmount: 50000,
+      requestedDate: futureApptDate, requestedTime: '10:00', depositAmount: 50000,
     }), { firestore: db }),
     /مجاني بالكامل/
   );
@@ -340,7 +341,7 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
   // Customer requests free appointment + idempotency check
   const appt1 = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
-    requestedDate: '2026-12-28', requestedTime: '10:00', appointmentType: 'unit_viewing',
+    requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'unit_viewing',
     customerNotes: 'أرغب بمعاينة الشقة صباحاً', idempotencyKey: 'g61_appt_1',
   }), { firestore: db });
   assert.equal(appt1.status, 'pending_review');
@@ -349,7 +350,7 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
 
   const appt1Retry = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
-    requestedDate: '2026-12-28', requestedTime: '10:00', appointmentType: 'unit_viewing',
+    requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'unit_viewing',
     idempotencyKey: 'g61_appt_1',
   }), { firestore: db });
   assert.equal(appt1Retry.idempotent, true);
@@ -377,7 +378,7 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
 
   const appt2 = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
-    requestedDate: '2026-12-28', requestedTime: '10:00', appointmentType: 'project_viewing',
+    requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'project_viewing',
     idempotencyKey: 'g61_appt_2_conflict',
   }), { firestore: db });
   await assert.rejects(
