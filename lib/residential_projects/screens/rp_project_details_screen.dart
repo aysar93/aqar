@@ -786,8 +786,6 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      trailing: Icon(Icons.arrow_forward_ios_rounded,
-                          size: 16, color: iconColor),
                     ),
                   ),
 
@@ -901,6 +899,90 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       ),
                   ],
 
+                  const SizedBox(height: 14),
+                  // 18b. Buildings & Floor Plans (real project/unit data only)
+                  if (p.towersCount > 0 ||
+                      p.masterPlanUrls.isNotEmpty ||
+                      _units.any((u) => u.buildingId.trim().isNotEmpty)) ...[
+                    Builder(
+                      builder: (context) {
+                        final buildingIds = _units
+                            .map((u) => u.buildingId.trim())
+                            .where((b) => b.isNotEmpty)
+                            .toSet()
+                            .toList();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const RpCrystalSectionHeader(
+                              title: 'المباني والمخططات',
+                              icon: Icons.domain_outlined,
+                              padding: EdgeInsets.only(top: 4, bottom: 8),
+                            ),
+                            if (buildingIds.isEmpty)
+                              Card(
+                                color: cardBg,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: BorderSide(
+                                    color: iconColor.withValues(alpha: 0.16),
+                                  ),
+                                ),
+                                child: ListTile(
+                                  onTap: p.masterPlanUrls.isNotEmpty
+                                      ? _openMasterPlan
+                                      : null,
+                                  leading: Icon(Icons.apartment_outlined,
+                                      size: 20, color: iconColor),
+                                  title: Text(
+                                    p.towersCount > 0
+                                        ? 'عدد المباني: ${p.towersCount}'
+                                        : 'مخطط المشروع العام',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14),
+                                  ),
+                                  subtitle: p.masterPlanUrls.isNotEmpty
+                                      ? const Text('اضغط لعرض المخطط')
+                                      : null,
+                                ),
+                              )
+                            else
+                              for (final bId in buildingIds)
+                                Card(
+                                  color: cardBg,
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    side: BorderSide(
+                                      color: iconColor.withValues(alpha: 0.16),
+                                    ),
+                                  ),
+                                  child: ListTile(
+                                    onTap: p.masterPlanUrls.isNotEmpty
+                                        ? _openMasterPlan
+                                        : null,
+                                    leading: Icon(Icons.apartment_outlined,
+                                        size: 20, color: iconColor),
+                                    title: Text(
+                                      'المبنى $bId',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14),
+                                    ),
+                                    subtitle: Text(
+                                      '${_units.where((u) => u.buildingId.trim() == bId).length} وحدات مسجلة',
+                                      style: TextStyle(
+                                          fontSize: 12, color: iconColor),
+                                    ),
+                                  ),
+                                ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+
                   const SizedBox(height: 16),
                   // 19. Residential Units Section + Type & Bedroom Filters
                   Text(
@@ -1009,10 +1091,18 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   // 21. Report a problem card
                   Card(
                     color: RpPalette.gold.withValues(alpha: 0.10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: RpPalette.gold.withValues(alpha: 0.28),
+                      ),
+                    ),
                     child: ListTile(
                       onTap: _openReportProblemSheet,
-                      leading: const RpCrystalIcon(
-                        icon: Icons.report_problem_outlined,
+                      leading: Icon(
+                        Icons.report_problem_outlined,
+                        size: 20,
+                        color: iconColor,
                       ),
                       title: const Text(
                         'أبلغ عن مشكلة',
@@ -1021,8 +1111,6 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       subtitle: const Text(
                         'سعر أو صور أو موقع غير صحيح؟ ملاحظاتك تساعدنا على التحسين.',
                       ),
-                      trailing: Icon(Icons.arrow_forward_ios_rounded,
-                          size: 16, color: iconColor),
                     ),
                   ),
                   ],
@@ -1086,29 +1174,31 @@ class _StatCrystalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconColor = RpPalette.iconColor(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withValues(alpha: 0.18)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: iconColor.withValues(alpha: 0.16)),
       ),
       child: Column(
         children: [
-          RpCrystalIcon(icon: icon, boxSize: 34, borderRadius: 10, size: 18),
+          Icon(icon, size: 18, color: iconColor),
           const SizedBox(height: 6),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
           ),
+          const SizedBox(height: 2),
           Text(
             label,
             style: TextStyle(
               fontSize: 11,
-              color: RpPalette.iconColor(context),
+              color: iconColor,
             ),
           ),
         ],
@@ -1133,99 +1223,102 @@ class _UnitCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconColor = RpPalette.iconColor(context);
-    return Card(
-      color: cardBg,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (unit.images.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: CachedNetworkImage(
-                      imageUrl: unit.images.first,
-                      width: 64,
-                      height: 64,
-                      fit: BoxFit.cover,
-                      errorWidget: (_, __, ___) => const RpCrystalIcon(
-                        icon: Icons.apartment_outlined,
-                        boxSize: 56,
-                      ),
-                    ),
-                  )
-                else
-                  const RpCrystalIcon(
-                    icon: Icons.apartment_outlined,
-                    boxSize: 52,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: iconColor.withValues(alpha: 0.16)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              RpCrystalBadge(label: RpLabels.unitStatus(unit.status)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  unit.price > 0
+                      ? fmtPrice(unit.price)
+                      : 'السعر عند الاستفسار',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDark ? RpPalette.gold : RpPalette.navy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
                   ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${RpLabels.unitType(unit.unitType)} · رقم ${unit.unitNumber}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        unit.price > 0
-                            ? fmtPrice(unit.price)
-                            : 'السعر عند الاستفسار',
-                        style: const TextStyle(
-                          color: RpPalette.gold,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                RpCrystalBadge(label: RpLabels.unitStatus(unit.status)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: [
-                _UnitSpec(
-                    icon: Icons.square_foot_outlined,
-                    text: '${unit.grossArea.toStringAsFixed(0)} م²',
-                    color: iconColor),
-                _UnitSpec(
-                    icon: Icons.bed_outlined,
-                    text: '${unit.bedrooms} غرف',
-                    color: iconColor),
-                _UnitSpec(
-                    icon: Icons.bathtub_outlined,
-                    text: '${unit.bathrooms} حمام',
-                    color: iconColor),
-              ],
-            ),
-            if (unit.status == 'available') ...[
-              const SizedBox(height: 10),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: RpPalette.gold,
-                    foregroundColor: RpPalette.navy,
-                  ),
-                  onPressed: onRequestViewing,
-                  icon: const Icon(Icons.calendar_today_outlined,
-                      size: 16, color: RpPalette.navy),
-                  label: const Text('طلب معاينة مجانية'),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _UnitSpec(
+                  icon: Icons.apartment_outlined,
+                  text: RpLabels.unitType(unit.unitType),
+                  color: iconColor,
+                ),
+              ),
+              Expanded(
+                child: _UnitSpec(
+                  icon: Icons.square_foot_outlined,
+                  text: '${unit.grossArea.toStringAsFixed(0)} م²',
+                  color: iconColor,
+                ),
+              ),
+              Expanded(
+                child: _UnitSpec(
+                  icon: Icons.bed_outlined,
+                  text: '${unit.bedrooms} غرف',
+                  color: iconColor,
+                ),
+              ),
+              Expanded(
+                child: _UnitSpec(
+                  icon: Icons.bathtub_outlined,
+                  text: '${unit.bathrooms} حمام',
+                  color: iconColor,
+                ),
+              ),
+            ],
+          ),
+          if (unit.unitNumber.isNotEmpty || unit.buildingId.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'رقم ${unit.unitNumber}${unit.buildingId.isNotEmpty ? ' · المبنى ${unit.buildingId}' : ''}${unit.floorId.isNotEmpty ? ' · الطابق ${unit.floorId}' : ''}',
+              style: TextStyle(fontSize: 12, color: iconColor),
+            ),
           ],
-        ),
+          if (unit.status == 'available') ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: RpPalette.gold,
+                  foregroundColor: RpPalette.navy,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: onRequestViewing,
+                icon: const Icon(Icons.calendar_today_outlined,
+                    size: 16, color: RpPalette.navy),
+                label: const Text(
+                  'طلب معاينة مجانية',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1244,13 +1337,28 @@ class _UnitSpec extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 4),
-        Text(text, style: const TextStyle(fontSize: 12)),
-      ],
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.14)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(height: 4),
+          Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
     );
   }
 }

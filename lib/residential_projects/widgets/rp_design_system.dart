@@ -244,7 +244,7 @@ class RpBackButton extends StatelessWidget {
   }
 }
 
-/// Direction-aware trailing forward drill-down chevron for lists & cards.
+/// G143: Visible directional chevrons are removed across Residential Complexes UI.
 class RpTrailingChevron extends StatelessWidget {
   const RpTrailingChevron({super.key, this.size = 20});
 
@@ -252,11 +252,7 @@ class RpTrailingChevron extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Icon(
-      Icons.arrow_forward_ios_rounded,
-      size: size - 4,
-      color: RpPalette.iconColor(context),
-    );
+    return const SizedBox.shrink();
   }
 }
 

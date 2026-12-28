@@ -10,9 +10,9 @@ class RpCrystalIcon extends StatelessWidget {
   const RpCrystalIcon({
     super.key,
     required this.icon,
-    this.size = RpPalette.iconSize,
-    this.boxSize = 40,
-    this.borderRadius = 12,
+    this.size = 18.0,
+    this.boxSize = 36,
+    this.borderRadius = 11,
     this.isActive = false,
     this.onDarkBackground = false,
     this.padding,
