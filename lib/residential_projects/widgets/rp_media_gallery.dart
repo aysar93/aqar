@@ -93,35 +93,74 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
                 ),
               ),
             )
+          else if (widget.images.length == 1)
+            GestureDetector(
+              onTap: () => _openFullscreen(0),
+              child: _HeroCoverTile(url: widget.images[0]),
+            )
           else
-            PageView.builder(
-              controller: _pageCtrl,
-              itemCount: widget.images.length,
-              onPageChanged: (i) => setState(() => _index = i),
-              itemBuilder: (_, i) {
-                final url = widget.images[i];
-                return GestureDetector(
-                  onTap: () => _openFullscreen(i),
-                  child: CachedNetworkImage(
-                    imageUrl: url,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(
-                      color: RpPalette.navy.withValues(alpha: 0.25),
-                      child: const Center(child: CircularProgressIndicator()),
-                    ),
-                    errorWidget: (_, __, ___) => Container(
-                      color: RpPalette.navy.withValues(alpha: 0.85),
-                      child: const Center(
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          size: 46,
-                          color: RpPalette.iconOnDark,
-                        ),
-                      ),
+            Directionality(
+              textDirection: TextDirection.rtl,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Main image on the RIGHT (RTL start)
+                  Expanded(
+                    flex: 2,
+                    child: GestureDetector(
+                      onTap: () => _openFullscreen(0),
+                      child: _HeroCoverTile(url: widget.images[0]),
                     ),
                   ),
-                );
-              },
+                  const SizedBox(width: 2),
+                  // Additional images on the LEFT (RTL end)
+                  Expanded(
+                    flex: 1,
+                    child: widget.images.length == 2
+                        ? GestureDetector(
+                            onTap: () => _openFullscreen(1),
+                            child: _HeroCoverTile(url: widget.images[1]),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _openFullscreen(1),
+                                  child: _HeroCoverTile(url: widget.images[1]),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => _openFullscreen(2),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      _HeroCoverTile(url: widget.images[2]),
+                                      if (widget.images.length > 3)
+                                        Container(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.48),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            '+${widget.images.length - 3}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 16,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
             ),
           // Top subtle scrim
           Positioned(
@@ -227,6 +266,34 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _HeroCoverTile extends StatelessWidget {
+  const _HeroCoverTile({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return CachedNetworkImage(
+      imageUrl: url,
+      fit: BoxFit.cover,
+      placeholder: (_, __) => Container(
+        color: RpPalette.navy.withValues(alpha: 0.25),
+        child: const Center(child: CircularProgressIndicator()),
+      ),
+      errorWidget: (_, __, ___) => Container(
+        color: RpPalette.navy.withValues(alpha: 0.85),
+        child: const Center(
+          child: Icon(
+            Icons.broken_image_outlined,
+            size: 36,
+            color: RpPalette.iconOnDark,
+          ),
+        ),
       ),
     );
   }

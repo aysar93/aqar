@@ -607,15 +607,10 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
             leading: IconButton(
               tooltip: 'رجوع',
               icon: const Icon(Icons.arrow_back_rounded,
-                  size: 22, color: RpPalette.iconOnDark),
+                  size: 20, color: RpPalette.iconOnDark),
               onPressed: () => Navigator.maybePop(context),
             ),
-            titleSpacing: 0,
-            title: const Text(
-              'المشاريع العقارية',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          actions: [
+            actions: [
             const RpNotificationBellButton(roleFilter: 'customer'),
             IconButton(
               tooltip: 'المفضلة',
@@ -684,52 +679,6 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
                     children: [
-                      // Editorial Header + Dynamic Count
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: RpPalette.navy,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: RpPalette.gold.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            const RpCrystalIcon(
-                              icon: Icons.apartment_outlined,
-                              boxSize: 44,
-                              onDarkBackground: true,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'المشاريع السكنية',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'اكتشف ${filtered.length} مشروعاً سكنياً موثقاً عبر وساطة عقارات الأنبار',
-                                    style: const TextStyle(
-                                      color: Color(0xFFCBD5E1),
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-
                       // Search + Filter + Sort Row
                       Row(
                         children: [
@@ -776,10 +725,27 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                             onTap: _openFilterSheet,
                             child: Tooltip(
                               message: 'تصفية النتائج',
-                              child: RpCrystalIcon(
-                                icon: Icons.tune_outlined,
-                                boxSize: 44,
-                                isActive: _hasActiveFilters,
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: _hasActiveFilters
+                                      ? RpPalette.gold.withValues(alpha: 0.16)
+                                      : cardBg,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _hasActiveFilters
+                                        ? RpPalette.gold
+                                        : iconColor.withValues(alpha: 0.18),
+                                  ),
+                                ),
+                                child: Icon(
+                                  Icons.tune_outlined,
+                                  size: 18,
+                                  color: _hasActiveFilters
+                                      ? RpPalette.gold
+                                      : iconColor,
+                                ),
                               ),
                             ),
                           ),
@@ -811,9 +777,21 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                   value: 'under_construction_first',
                                   child: Text('تحت الإنشاء أولاً')),
                             ],
-                            child: const RpCrystalIcon(
-                              icon: Icons.swap_vert_outlined,
-                              boxSize: 44,
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: iconColor.withValues(alpha: 0.18),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.swap_vert_outlined,
+                                size: 18,
+                                color: iconColor,
+                              ),
                             ),
                           ),
                         ],

@@ -773,9 +773,10 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     ),
                     child: ListTile(
                       onTap: _openMasterPlan,
-                      leading: const RpCrystalIcon(
-                        icon: Icons.map_outlined,
-                        isActive: true,
+                      leading: Icon(
+                        Icons.map_outlined,
+                        size: 18,
+                        color: iconColor,
                       ),
                       title: const Text(
                         'عرض مخطط الأرض',
@@ -826,11 +827,49 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     Text('لم تُضف خدمات أو مرافق متوفرة بعد.',
                         style: TextStyle(color: iconColor))
                   else
-                    RpAmenitiesGrid(
-                      items: [
-                        for (final label in uniqueAmenities)
-                          RpAmenityItem(label, RpAmenityCatalog.iconFor(label)),
-                      ],
+                    SingleChildScrollView(
+                      key: const ValueKey('rp_amenities_horizontal_strip'),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < uniqueAmenities.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 8),
+                            Container(
+                              constraints: const BoxConstraints(minWidth: 78),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: iconColor.withValues(alpha: 0.16),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    RpAmenityCatalog.iconFor(uniqueAmenities[i]),
+                                    size: 18,
+                                    color: iconColor,
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    uniqueAmenities[i],
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
 
                   if (p.plannedAmenities.isNotEmpty) ...[
@@ -861,11 +900,12 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     color: cardBg,
                     child: ListTile(
                       onTap: _openMap,
-                      leading: const RpCrystalIcon(icon: Icons.location_on_outlined),
+                      leading: Icon(Icons.location_on_outlined,
+                          size: 18, color: iconColor),
                       title: const Text('عرض موقع المجمع على الخريطة'),
                       subtitle: Text('${p.city}${p.area.isNotEmpty ? ' - ${p.area}' : ''}'),
                       trailing: Icon(Icons.open_in_new_outlined,
-                          size: 18, color: iconColor),
+                          size: 16, color: iconColor),
                     ),
                   ),
 
@@ -891,8 +931,8 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       Card(
                         color: cardBg,
                         child: ListTile(
-                          leading:
-                              const RpCrystalIcon(icon: Icons.construction_outlined),
+                          leading: Icon(Icons.construction_outlined,
+                              size: 18, color: iconColor),
                           title: Text((m['title'] ?? '').toString()),
                           subtitle: Text((m['percent'] ?? '').toString()),
                         ),
@@ -990,58 +1030,87 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.bold),
                   ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final entry in const [
-                          MapEntry('all', 'كل الأنواع'),
-                          MapEntry('apartment', 'شقة'),
-                          MapEntry('house', 'بيت'),
-                          MapEntry('villa', 'فيلا'),
-                          MapEntry('land', 'أرض'),
-                          MapEntry('shop', 'محل'),
-                          MapEntry('office', 'مكتب'),
-                        ])
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
-                            child: ChoiceChip(
-                              label: Text(entry.value),
-                              selected: _selectedUnitType == entry.key,
-                              selectedColor: RpPalette.gold,
-                              onSelected: (_) =>
-                                  setState(() => _selectedUnitType = entry.key),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (context) {
+                      const baseTypes = [
+                        MapEntry('all', 'كل الأنواع'),
+                        MapEntry('apartment', 'شقة'),
+                        MapEntry('house', 'بيت'),
+                        MapEntry('villa', 'فيلا'),
+                        MapEntry('land', 'أرض'),
+                        MapEntry('shop', 'محل'),
+                        MapEntry('office', 'مكتب'),
+                      ];
+                      final knownKeys = baseTypes.map((e) => e.key).toSet();
+                      final customTypes = _units
+                          .map((u) => u.unitType.trim())
+                          .where((t) => t.isNotEmpty && !knownKeys.contains(t))
+                          .toSet()
+                          .map((t) => MapEntry(t, RpLabels.unitType(t)))
+                          .toList();
+                      final allTypeEntries = [...baseTypes, ...customTypes];
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            height: 36,
+                            child: ListView.separated(
+                              key: const ValueKey('rp_unit_type_filters'),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: allTypeEntries.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 6),
+                              itemBuilder: (_, i) {
+                                final entry = allTypeEntries[i];
+                                final selected = _selectedUnitType == entry.key;
+                                return _CompactFilterPill(
+                                  label: entry.value,
+                                  selected: selected,
+                                  cardBg: cardBg,
+                                  iconColor: iconColor,
+                                  onTap: () => setState(
+                                      () => _selectedUnitType = entry.key),
+                                );
+                              },
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final entry in const [
-                          MapEntry<int?, String>(null, 'جميع الغرف'),
-                          MapEntry<int?, String>(1, '1 غرفة'),
-                          MapEntry<int?, String>(2, '2 غرف'),
-                          MapEntry<int?, String>(3, '3 غرف'),
-                          MapEntry<int?, String>(4, '4 غرف'),
-                          MapEntry<int?, String>(5, '5 غرف'),
-                          MapEntry<int?, String>(6, '+5 غرف'),
-                        ])
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
-                            child: FilterChip(
-                              label: Text(entry.value),
-                              selected: _selectedBedrooms == entry.key,
-                              onSelected: (_) =>
-                                  setState(() => _selectedBedrooms = entry.key),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 34,
+                            child: ListView.separated(
+                              key: const ValueKey('rp_unit_bedroom_filters'),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: 7,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 6),
+                              itemBuilder: (_, i) {
+                                const entries = [
+                                  MapEntry<int?, String>(null, 'جميع الغرف'),
+                                  MapEntry<int?, String>(1, '1 غرفة'),
+                                  MapEntry<int?, String>(2, '2 غرف'),
+                                  MapEntry<int?, String>(3, '3 غرف'),
+                                  MapEntry<int?, String>(4, '4 غرف'),
+                                  MapEntry<int?, String>(5, '5 غرف'),
+                                  MapEntry<int?, String>(6, '+5 غرف'),
+                                ];
+                                final entry = entries[i];
+                                final selected = _selectedBedrooms == entry.key;
+                                return _CompactFilterPill(
+                                  label: entry.value,
+                                  selected: selected,
+                                  cardBg: cardBg,
+                                  iconColor: iconColor,
+                                  onTap: () => setState(
+                                      () => _selectedBedrooms = entry.key),
+                                );
+                              },
                             ),
                           ),
-                      ],
-                    ),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   if (_loadingUnits)
@@ -1123,32 +1192,42 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
         bottomNavigationBar: SafeArea(
           top: false,
           child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
             decoration: BoxDecoration(
-              color: cardBg,
-              boxShadow: [
-                BoxShadow(
-                  color: RpPalette.navy.withValues(alpha: 0.10),
-                  blurRadius: 10,
-                  offset: const Offset(0, -2),
-                ),
-              ],
-            ),
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: RpPalette.gold,
-                foregroundColor: RpPalette.navy,
-                padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              color: cardBg.withValues(alpha: 0.96),
+              border: Border(
+                top: BorderSide(color: iconColor.withValues(alpha: 0.12)),
               ),
-              onPressed: () => _openSalesCenterSheet(),
-              icon: const Icon(Icons.support_agent_outlined,
-                  size: 20, color: RpPalette.navy),
-              label: const Text(
-                'التواصل مع مركز المبيعات',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 340),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: RpPalette.gold,
+                      foregroundColor: RpPalette.navy,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                    ),
+                    onPressed: () => _openSalesCenterSheet(),
+                    icon: const Icon(Icons.support_agent_outlined,
+                        size: 17, color: RpPalette.navy),
+                    label: const Text(
+                      'التواصل مع مركز المبيعات',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1358,6 +1437,63 @@ class _UnitSpec extends StatelessWidget {
             style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CompactFilterPill extends StatelessWidget {
+  const _CompactFilterPill({
+    required this.label,
+    required this.selected,
+    required this.cardBg,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color cardBg;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = selected
+        ? RpPalette.gold.withValues(alpha: isDark ? 0.22 : 0.18)
+        : cardBg;
+    final border = selected
+        ? RpPalette.gold
+        : iconColor.withValues(alpha: 0.20);
+    final textColor = selected
+        ? (isDark ? RpPalette.gold : RpPalette.navy)
+        : (isDark ? RpPalette.pearl : RpPalette.navy);
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: border, width: selected ? 1.2 : 1),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: textColor,
+            ),
+          ),
+        ),
       ),
     );
   }

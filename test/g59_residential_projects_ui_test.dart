@@ -70,7 +70,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('المشاريع السكنية'), findsOneWidget);
+    expect(find.text('المجمعات السكنية (1)'), findsOneWidget);
     expect(find.text('مجمع الأنبار السكني'), findsOneWidget);
 
     // 2. Customer 9-Tab Details (Dark Mode) — verifies Existing vs Planned Amenities separation

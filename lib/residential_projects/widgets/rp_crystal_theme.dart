@@ -10,9 +10,9 @@ class RpCrystalIcon extends StatelessWidget {
   const RpCrystalIcon({
     super.key,
     required this.icon,
-    this.size = 18.0,
-    this.boxSize = 36,
-    this.borderRadius = 11,
+    this.size = 16.0,
+    this.boxSize = 32,
+    this.borderRadius = 10,
     this.isActive = false,
     this.onDarkBackground = false,
     this.padding,
@@ -118,14 +118,12 @@ class RpCrystalSectionHeader extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          RpCrystalIcon(
-            icon: icon,
-            boxSize: 40,
-            borderRadius: 12,
-            size: 20,
-            isActive: isActive,
+          Icon(
+            icon,
+            size: 18,
+            color: isActive ? RpPalette.gold : RpPalette.iconColor(context),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

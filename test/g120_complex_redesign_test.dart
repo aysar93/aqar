@@ -113,11 +113,13 @@ void main() {
       // Unit type & room filtering
       await scrollTo(find.text('الوحدات السكنية (2)', skipOffstage: false));
       expect(find.text('الوحدات السكنية (2)'), findsOneWidget);
-      final villaChip =
-          find.widgetWithText(ChoiceChip, 'فيلا', skipOffstage: false);
+      final villaChip = find.descendant(
+        of: find.byKey(const ValueKey('rp_unit_type_filters')),
+        matching: find.text('فيلا'),
+      );
       await tester.ensureVisible(villaChip);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ChoiceChip, 'فيلا'));
+      await tester.tap(villaChip);
       await tester.pumpAndSettle();
       expect(find.text('الوحدات السكنية (1)'), findsOneWidget);
       expect(find.textContaining('V-201'), findsOneWidget);

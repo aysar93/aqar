@@ -111,6 +111,9 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('المجمعات السكنية (2)'), findsOneWidget);
         expect(find.text('مجمع الرمادي السكني'), findsOneWidget);
+        // G144: header card & truncated AppBar title must be removed
+        expect(find.text('المشاريع العقارية'), findsNothing);
+        expect(find.text('المشاريع السكنية'), findsNothing);
         expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
         expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
         expect(find.byIcon(Icons.arrow_forward_ios_rounded), findsNothing);
@@ -185,5 +188,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('المجمعات السكنية'), findsOneWidget);
     expect(find.text('مجمع الرمادي السكني'), findsOneWidget);
+  });
+
+  testWidgets('G144 horizontal amenities strip & interactive unit type/bedroom filters work cleanly',
+      (tester) async {
+    final projects = _sampleProjects();
+    final units = [
+      ..._sampleUnits(),
+      const RpUnit(
+        unitId: 'u2',
+        projectId: 'p1',
+        buildingId: 'B1',
+        floorId: 'F2',
+        unitNumber: 'V-202',
+        unitType: 'villa',
+        grossArea: 300,
+        bedrooms: 5,
+        bathrooms: 4,
+        price: 450000000,
+        status: 'available',
+      ),
+    ];
+    final service = _FakeRpService(projects, units);
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectDetailsScreen(
+            project: projects.first,
+            service: service,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('rp_amenities_horizontal_strip')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('rp_unit_type_filters')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rp_unit_bedroom_filters')), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -650));
+    await tester.pumpAndSettle();
+    expect(find.text('الوحدات السكنية (2)'), findsOneWidget);
+
+    // Tap 'فيلا' filter pill and verify count drops to 1
+    await tester.tap(find.descendant(
+      of: find.byKey(const ValueKey('rp_unit_type_filters')),
+      matching: find.text('فيلا'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('الوحدات السكنية (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
   });
 }
