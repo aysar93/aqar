@@ -98,12 +98,11 @@ class RpService {
     final snap = await FirebaseFirestore.instance
         .collection('rp_units')
         .where('projectId', isEqualTo: projectId)
+        .where('status',
+            whereIn: const ['available', 'reserved', 'under_sale', 'sold'])
         .limit(limit)
         .get();
-    return snap.docs
-        .map((d) => RpUnit.fromMap(d.data()))
-        .where((u) => u.status != 'unlisted')
-        .toList();
+    return snap.docs.map((d) => RpUnit.fromMap(d.data())).toList();
   }
 
   Future<List<RpBuilding>> fetchProjectBuildings(String projectId,
@@ -320,7 +319,7 @@ class RpService {
       _call('rpSaveSalesCenterSettings', data);
 
   String projectShareUrl(String projectId) =>
-      'https://aysar93.github.io/aqar-pages/project/?id=${Uri.encodeComponent(projectId)}';
+      'https://aqarat-alanbar.web.app/project/?id=${Uri.encodeComponent(projectId)}';
 
   Future<void> shareProject(RpProject project) async {
     final url = projectShareUrl(project.projectId);
