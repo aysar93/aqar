@@ -5,6 +5,7 @@ import '../widgets/rp_design_system.dart';
 import '../widgets/rp_notifications_center.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
+import '../widgets/rp_structure_management_view.dart';
 import 'rp_verification_screen.dart';
 
 class RpOwnerPortalScreen extends StatefulWidget {
@@ -131,7 +132,14 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
                 size: 22, color: RpPalette.iconOnDark),
             onPressed: () => Navigator.maybePop(context),
           ),
-          title: const Text('بوابة مالك المشروع السكني'),
+          title: const Text(
+            'بوابة مالك المشروع السكني',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
           actions: [
             const RpNotificationBellButton(roleFilter: 'owner'),
             IconButton(
@@ -269,7 +277,16 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
         ],
       );
     }
-    if (_selectedIdx == 1 || _selectedIdx == 2 || _selectedIdx == 3 || _selectedIdx == 4 || _selectedIdx == 5) {
+    if (_selectedIdx == 2 || _selectedIdx == 3) {
+      return RpStructureManagementView(
+        projects: _projects,
+        service: _service,
+        initialMode: _selectedIdx == 2 ? 'buildings_floors' : 'units',
+        onRefreshParent: _load,
+        metrics: _metrics,
+      );
+    }
+    if (_selectedIdx == 1 || _selectedIdx == 4 || _selectedIdx == 5) {
       if (_projects.isEmpty) {
         return const Center(child: Text('لا توجد مشاريع مرتبطة بحسابك حالياً'));
       }
@@ -278,13 +295,18 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
         itemCount: _projects.length,
         itemBuilder: (_, i) {
           final p = _projects[i];
+          final stageLabel = p.constructionStatus == 'completed'
+              ? 'مكتمل'
+              : p.constructionStatus == 'under_construction'
+                  ? 'تحت الإنشاء'
+                  : 'قيد التجهيز';
           return Card(
             child: ListTile(
               leading: Icon(Icons.apartment_outlined,
                   size: RpPalette.iconSize, color: iconColor),
               title: Text(p.name),
               subtitle: Text(
-                  '${p.city} · ${RpLabels.projectStatus(p.status)} · ${p.constructionStatus}'),
+                  '${p.city} · ${RpLabels.projectStatus(p.status)} · $stageLabel'),
             ),
           );
         },

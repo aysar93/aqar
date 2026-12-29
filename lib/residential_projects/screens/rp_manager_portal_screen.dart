@@ -132,7 +132,14 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
                 size: 22, color: RpPalette.iconOnDark),
             onPressed: () => Navigator.maybePop(context),
           ),
-          title: const Text('بوابة مشرف المشاريع السكنية'),
+          title: const Text(
+            'بوابة مشرف المشاريع السكنية',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
+          ),
           actions: [
             const RpNotificationBellButton(roleFilter: 'manager'),
             IconButton(
@@ -275,6 +282,18 @@ class _RpManagerPortalScreenState extends State<RpManagerPortalScreen> {
             ),
           );
         },
+      );
+    }
+    if (_selectedIdx == 7) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+      return RpMediationLogView(
+        projects: _projects,
+        requests: _requests,
+        service: _service,
+        cardBg: cardBg,
+        initialProjectId:
+            _projects.isNotEmpty ? _projects.first.projectId : null,
       );
     }
     List<Map<String, dynamic>> rows;
