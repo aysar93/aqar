@@ -549,13 +549,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(RpVerifiedBadge), findsOneWidget);
-    // G149: icon-only badge (no text label on page)
+    // G149/G150: icon-only badge (no text label on page); tapping opens dialog with approved G150 copy
     expect(find.text('مجمع موثّق'), findsNothing);
-    // Tapping badge opens dialog without explanatory paragraph
     await tester.tap(find.byType(RpVerifiedBadge));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('مجمع موثّق'), findsOneWidget);
-    expect(find.textContaining('تمت مراجعة المستندات'), findsNothing);
+    expect(find.text(RpVerifiedBadge.dialogBodyParagraph1), findsOneWidget);
+    expect(find.text(RpVerifiedBadge.dialogBodyParagraph2), findsOneWidget);
     await tester.tap(find.text('حسناً'));
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -605,6 +605,43 @@ void main() {
     expect(find.text('توثيق المجمع السكني'), findsOneWidget);
     expect(find.textContaining('مستند إكمال البناء أو الإشغال'), findsOneWidget);
     expect(find.textContaining('يرجى إرفاق إجازة البناء'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G150 complex card has zero BoxShadow around image and left-aligned price without overlap',
+      (tester) async {
+    final service = _FakeRpService(_sampleProjects(), _sampleUnits());
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectsListScreen(
+            service: service,
+            initialProjects: _sampleProjects(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final cardContainer = tester.widget<Container>(
+      find.byKey(const ValueKey('rp_complex_card_container')).first,
+    );
+    final dec = cardContainer.decoration as BoxDecoration;
+    expect(dec.boxShadow, isNull);
+
+    // Price is positioned cleanly on the left side of the RTL card without overlapping the name
+    final cardRect = tester.getRect(
+      find.byKey(const ValueKey('rp_complex_card_container')).first,
+    );
+    final nameRect = tester.getRect(find.text('مجمع الرمادي السكني').first);
+    final priceRect =
+        tester.getRect(find.byKey(const ValueKey('rp_complex_card_price')).first);
+    expect(priceRect.right, lessThanOrEqualTo(nameRect.left));
+    expect((priceRect.left - cardRect.left).abs(), lessThan(24));
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });

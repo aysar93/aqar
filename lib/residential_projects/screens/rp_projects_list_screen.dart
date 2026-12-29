@@ -1197,17 +1197,11 @@ class _RpComplexCardState extends State<_RpComplexCard> {
     final statusFg = statusBg == RpPalette.gold ? RpPalette.navy : Colors.white;
 
     return Container(
+      key: const ValueKey('rp_complex_card_container'),
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: widget.cardBg,
         borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: RpPalette.navy.withValues(alpha: isDark ? 0.24 : 0.07),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1363,17 +1357,21 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                       ),
                       if (p.startingPrice > 0) ...[
                         const SizedBox(width: 8),
-                        Flexible(
+                        Expanded(
                           flex: 2,
-                          child: Text(
-                            'من ${_fmtPriceShort(p.startingPrice)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end,
-                            style: TextStyle(
-                              color: isDark ? RpPalette.gold : RpPalette.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13.5,
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Text(
+                              'من ${_fmtPriceShort(p.startingPrice)}',
+                              key: const ValueKey('rp_complex_card_price'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: isDark ? RpPalette.gold : RpPalette.navy,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                              ),
                             ),
                           ),
                         ),
