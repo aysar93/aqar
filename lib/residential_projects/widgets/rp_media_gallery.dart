@@ -20,6 +20,7 @@ class RpHeroGallery extends StatefulWidget {
     required this.onShare,
     required this.onToggleFavorite,
     required this.onOpenMap,
+    this.logoUrl = '',
     this.showTopActions = true,
   });
 
@@ -30,6 +31,7 @@ class RpHeroGallery extends StatefulWidget {
   final VoidCallback onShare;
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenMap;
+  final String logoUrl;
   final bool showTopActions;
 
   @override
@@ -212,6 +214,39 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
               ],
             ),
           ),
+          if (widget.logoUrl.trim().isNotEmpty)
+            Positioned(
+              key: const ValueKey('rp_hero_complex_logo'),
+              bottom: 12,
+              right: 14,
+              child: Container(
+                width: 52,
+                height: 52,
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: RpPalette.gold.withValues(alpha: 0.72),
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: CachedNetworkImage(
+                  imageUrl: widget.logoUrl.trim(),
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
         ],
       ),
     );

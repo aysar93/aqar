@@ -502,6 +502,189 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                         ],
                       ),
 
+                      // Horizontal Swipeable Quick Filter Pills
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        height: 36,
+                        child: Builder(
+                          builder: (context) {
+                            final quickItems = <({
+                              String key,
+                              String label,
+                              IconData icon,
+                              bool selected,
+                              VoidCallback onTap,
+                            })>[
+                              (
+                                key: 'all',
+                                label: 'الكل',
+                                icon: Icons.apps_outlined,
+                                selected: _selectedType == 'الكل' &&
+                                    _selectedConstructionStatus == 'الكل' &&
+                                    !_onlyFavorites,
+                                onTap: () => setState(() {
+                                  _selectedType = 'الكل';
+                                  _selectedConstructionStatus = 'الكل';
+                                  _onlyFavorites = false;
+                                }),
+                              ),
+                              (
+                                key: 'residential_complex',
+                                label: 'مجمع سكني',
+                                icon: Icons.apartment_outlined,
+                                selected: _selectedType == 'residential_complex',
+                                onTap: () => setState(() {
+                                  _selectedType =
+                                      _selectedType == 'residential_complex'
+                                          ? 'الكل'
+                                          : 'residential_complex';
+                                }),
+                              ),
+                              (
+                                key: 'towers',
+                                label: 'أبراج سكنية',
+                                icon: Icons.location_city_outlined,
+                                selected: _selectedType == 'towers',
+                                onTap: () => setState(() {
+                                  _selectedType = _selectedType == 'towers'
+                                      ? 'الكل'
+                                      : 'towers';
+                                }),
+                              ),
+                              (
+                                key: 'villas',
+                                label: 'مجمع فلل',
+                                icon: Icons.villa_outlined,
+                                selected: _selectedType == 'villas',
+                                onTap: () => setState(() {
+                                  _selectedType = _selectedType == 'villas'
+                                      ? 'الكل'
+                                      : 'villas';
+                                }),
+                              ),
+                              (
+                                key: 'mixed_use',
+                                label: 'متعدد الاستخدام',
+                                icon: Icons.domain_outlined,
+                                selected: _selectedType == 'mixed_use',
+                                onTap: () => setState(() {
+                                  _selectedType = _selectedType == 'mixed_use'
+                                      ? 'الكل'
+                                      : 'mixed_use';
+                                }),
+                              ),
+                              (
+                                key: 'completed',
+                                label: 'مكتمل',
+                                icon: Icons.verified_outlined,
+                                selected:
+                                    _selectedConstructionStatus == 'completed',
+                                onTap: () => setState(() {
+                                  _selectedConstructionStatus =
+                                      _selectedConstructionStatus == 'completed'
+                                          ? 'الكل'
+                                          : 'completed';
+                                }),
+                              ),
+                              (
+                                key: 'under_construction',
+                                label: 'تحت الإنشاء',
+                                icon: Icons.construction_outlined,
+                                selected: _selectedConstructionStatus ==
+                                    'under_construction',
+                                onTap: () => setState(() {
+                                  _selectedConstructionStatus =
+                                      _selectedConstructionStatus ==
+                                              'under_construction'
+                                          ? 'الكل'
+                                          : 'under_construction';
+                                }),
+                              ),
+                              (
+                                key: 'available',
+                                label: 'متاح للبيع',
+                                icon: Icons.sell_outlined,
+                                selected:
+                                    _selectedConstructionStatus == 'available',
+                                onTap: () => setState(() {
+                                  _selectedConstructionStatus =
+                                      _selectedConstructionStatus == 'available'
+                                          ? 'الكل'
+                                          : 'available';
+                                }),
+                              ),
+                              (
+                                key: 'favorites',
+                                label: 'المفضلة',
+                                icon: Icons.favorite_border_outlined,
+                                selected: _onlyFavorites,
+                                onTap: () => setState(
+                                    () => _onlyFavorites = !_onlyFavorites),
+                              ),
+                            ];
+
+                            return ListView.separated(
+                              key: const ValueKey('rp_list_horizontal_filters'),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: quickItems.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (_, i) {
+                                final item = quickItems[i];
+                                final bg = item.selected
+                                    ? RpPalette.gold.withValues(
+                                        alpha: isDark ? 0.24 : 0.18)
+                                    : (isDark
+                                        ? Colors.white.withValues(alpha: 0.06)
+                                        : Colors.black.withValues(alpha: 0.04));
+                                final borderColor = item.selected
+                                    ? RpPalette.gold
+                                    : iconColor.withValues(alpha: 0.18);
+                                final fg = item.selected
+                                    ? (isDark ? RpPalette.gold : RpPalette.navy)
+                                    : textColor;
+                                return Material(
+                                  color: bg,
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: item.onTap,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(20),
+                                        border: Border.all(color: borderColor),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(item.icon,
+                                              size: 14, color: iconColor),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            item.label,
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: item.selected
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w600,
+                                              color: fg,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+
                       // Active Residential Banners
                       if (banners.isNotEmpty) ...[
                         const SizedBox(height: 12),
@@ -1354,20 +1537,25 @@ class _RpFilterBottomSheetState extends State<_RpFilterBottomSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        Text(title,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final o in options)
-              ChoiceChip(
+        SizedBox(
+          height: 38,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: options.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 6),
+            itemBuilder: (_, i) {
+              final o = options[i];
+              return ChoiceChip(
                 label: Text(o.value, style: const TextStyle(fontSize: 12)),
                 selected: selected == o.key,
                 selectedColor: RpPalette.gold.withValues(alpha: 0.25),
                 onSelected: (_) => setState(() => onSelect(o.key)),
-              ),
-          ],
+              );
+            },
+          ),
         ),
         const SizedBox(height: 10),
       ],
@@ -1491,16 +1679,24 @@ class _RpFilterBottomSheetState extends State<_RpFilterBottomSheet> {
                 if (widget.allAmenities.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   const Text('الخدمات ووسائل الراحة',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final a in widget.allAmenities)
-                        FilterChip(
-                          label: Text(a, style: const TextStyle(fontSize: 12)),
+                  SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: widget.allAmenities.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) {
+                        final a = widget.allAmenities[i];
+                        return FilterChip(
+                          label: Text(
+                            RpAmenityCatalog.displayLabel(a),
+                            style: const TextStyle(fontSize: 12),
+                          ),
                           selected: _amenities.contains(a),
+                          selectedColor: RpPalette.gold.withValues(alpha: 0.25),
                           onSelected: (sel) => setState(() {
                             if (sel) {
                               _amenities.add(a);
@@ -1508,8 +1704,9 @@ class _RpFilterBottomSheetState extends State<_RpFilterBottomSheet> {
                               _amenities.remove(a);
                             }
                           }),
-                        ),
-                    ],
+                        );
+                      },
+                    ),
                   ),
                 ],
                 const SizedBox(height: 14),

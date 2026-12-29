@@ -387,4 +387,120 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });
+
+  testWidgets(
+      'G147 single-row summary (Units|Prices|Areas), hero logo presence/absence, and horizontal filters',
+      (tester) async {
+    final service = _FakeRpService(_sampleProjects(), _sampleUnits());
+
+    // 1. Single-row summary & hero logo across 360/390/428/768
+    const projectWithLogo = RpProject(
+      projectId: 'p_logo',
+      name: 'مجمع الشعار',
+      city: 'الرمادي',
+      status: 'published',
+      isVisible: true,
+      constructionStatus: 'completed',
+      startingPrice: 240000000,
+      availableUnitsCount: 3,
+      logoUrl: 'https://example.com/logo.png',
+      mediaUrls: ['https://example.com/hero.jpg'],
+    );
+    const projectNoLogo = RpProject(
+      projectId: 'p_nologo',
+      name: 'مجمع بدون شعار',
+      city: 'الرمادي',
+      status: 'published',
+      isVisible: true,
+      constructionStatus: 'completed',
+      startingPrice: 240000000,
+      availableUnitsCount: 3,
+      logoUrl: '',
+      mediaUrls: ['https://example.com/hero.jpg'],
+    );
+
+    for (final width in [360.0, 390.0, 428.0, 768.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: RpProjectDetailsScreen(
+              project: projectWithLogo,
+              service: service,
+              initialUnits: _sampleUnits(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final unitsY = tester.getCenter(find.text('الوحدات')).dy;
+      final pricesY = tester.getCenter(find.text('الأسعار')).dy;
+      final areasY = tester.getCenter(find.text('المساحات')).dy;
+      expect((unitsY - pricesY).abs(), lessThan(8.0));
+      expect((pricesY - areasY).abs(), lessThan(8.0));
+      expect(find.byKey(const ValueKey('rp_hero_complex_logo')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+
+    // Without logo: no empty box rendered
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectDetailsScreen(
+            project: projectNoLogo,
+            service: service,
+            initialUnits: _sampleUnits(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('rp_hero_complex_logo')), findsNothing);
+
+    // 2. Horizontal swipeable filters + search bar integration
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectsListScreen(
+            service: service,
+            initialProjects: _sampleProjects(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('rp_list_horizontal_filters')),
+        findsOneWidget);
+    final filterScroll = find.descendant(
+      of: find.byKey(const ValueKey('rp_list_horizontal_filters')),
+      matching: find.byType(Scrollable),
+    );
+    final completedPill = find.descendant(
+      of: find.byKey(const ValueKey('rp_list_horizontal_filters')),
+      matching: find.text('مكتمل'),
+    );
+    await tester.scrollUntilVisible(completedPill, 150, scrollable: filterScroll);
+    await tester.pumpAndSettle();
+    await tester.tap(completedPill);
+    await tester.pumpAndSettle();
+    expect(find.text('المجمعات السكنية (1)'), findsOneWidget);
+    final allPill = find.descendant(
+      of: find.byKey(const ValueKey('rp_list_horizontal_filters')),
+      matching: find.text('الكل'),
+    );
+    await tester.scrollUntilVisible(allPill, -150, scrollable: filterScroll);
+    await tester.pumpAndSettle();
+    await tester.tap(allPill);
+    await tester.pumpAndSettle();
+    expect(find.text('المجمعات السكنية (2)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
 }

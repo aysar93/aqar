@@ -668,6 +668,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   images: _heroImages,
                   totalMediaCount: _heroImages.length + p.videos.length,
                   isFavorite: _isFavorite,
+                  logoUrl: p.logoUrl,
                   showTopActions: false,
                   onBack: () => Navigator.maybePop(context),
                   onShare: _shareProject,
@@ -733,98 +734,57 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   const SizedBox(height: 14),
                   // 8–11. Editorial 3-Column Summary Strip (Units, Price Range, Area Range)
                   Container(
+                    key: const ValueKey('rp_summary_single_row'),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 12),
+                        horizontal: 6, vertical: 10),
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: BorderRadius.circular(14),
                       border:
                           Border.all(color: iconColor.withValues(alpha: 0.10)),
                     ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (constraints.maxWidth < 360) {
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _StatCrystalCard(
-                                      icon: Icons.apartment_outlined,
-                                      value: '$totalUnits وحدات',
-                                      label: 'الوحدات',
-                                      cardBg: cardBg,
-                                    ),
-                                  ),
-                                  Expanded(
-                                    child: _StatCrystalCard(
-                                      icon: Icons.square_foot_outlined,
-                                      value: _computedAreaRange(),
-                                      label: 'المساحات',
-                                      cardBg: cardBg,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Divider(
-                                height: 14,
-                                thickness: 1,
-                                color: iconColor.withValues(alpha: 0.12),
-                              ),
-                              _StatCrystalCard(
-                                icon: Icons.payments_outlined,
-                                value: _computedPriceRange(),
-                                label: 'الأسعار',
-                                cardBg: cardBg,
-                              ),
-                            ],
-                          );
-                        }
-                        return IntrinsicHeight(
-                          child: Row(
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: _StatCrystalCard(
-                                  icon: Icons.apartment_outlined,
-                                  value: '$totalUnits وحدات',
-                                  label: 'الوحدات',
-                                  cardBg: cardBg,
-                                ),
-                              ),
-                              VerticalDivider(
-                                width: 10,
-                                thickness: 1,
-                                color: iconColor.withValues(alpha: 0.14),
-                              ),
-                              Expanded(
-                                flex: 4,
-                                child: _StatCrystalCard(
-                                  icon: Icons.payments_outlined,
-                                  value: _computedPriceRange(),
-                                  label: 'الأسعار',
-                                  cardBg: cardBg,
-                                ),
-                              ),
-                              VerticalDivider(
-                                width: 10,
-                                thickness: 1,
-                                color: iconColor.withValues(alpha: 0.14),
-                              ),
-                              Expanded(
-                                flex: 3,
-                                child: _StatCrystalCard(
-                                  icon: Icons.square_foot_outlined,
-                                  value: _computedAreaRange(),
-                                  label: 'المساحات',
-                                  cardBg: cardBg,
-                                ),
-                              ),
-                            ],
+                    child: IntrinsicHeight(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: _StatCrystalCard(
+                              icon: Icons.apartment_outlined,
+                              value: '$totalUnits وحدات',
+                              label: 'الوحدات',
+                              cardBg: cardBg,
+                            ),
                           ),
-                        );
-                      },
+                          VerticalDivider(
+                            width: 8,
+                            thickness: 1,
+                            color: iconColor.withValues(alpha: 0.14),
+                          ),
+                          Expanded(
+                            flex: 4,
+                            child: _StatCrystalCard(
+                              icon: Icons.payments_outlined,
+                              value: _computedPriceRange(),
+                              label: 'الأسعار',
+                              cardBg: cardBg,
+                            ),
+                          ),
+                          VerticalDivider(
+                            width: 8,
+                            thickness: 1,
+                            color: iconColor.withValues(alpha: 0.14),
+                          ),
+                          Expanded(
+                            flex: 3,
+                            child: _StatCrystalCard(
+                              icon: Icons.square_foot_outlined,
+                              value: _computedAreaRange(),
+                              label: 'المساحات',
+                              cardBg: cardBg,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
 
@@ -1351,12 +1311,15 @@ class _StatCrystalCard extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: iconColor),
           const SizedBox(height: 5),
-          Text(
-            value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              maxLines: 1,
+              softWrap: false,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
+            ),
           ),
           const SizedBox(height: 2),
           Text(
