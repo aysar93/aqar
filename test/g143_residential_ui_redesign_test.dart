@@ -10,6 +10,7 @@ import 'package:aqar/residential_projects/services/rp_service.dart';
 import 'package:aqar/residential_projects/widgets/rp_crystal_theme.dart';
 import 'package:aqar/residential_projects/widgets/rp_design_system.dart';
 import 'package:aqar/residential_projects/widgets/rp_home_complexes_section.dart';
+import 'package:aqar/residential_projects/widgets/rp_mediation_dialogs.dart';
 import 'package:aqar/residential_projects/widgets/rp_structure_management_view.dart';
 import 'package:aqar/residential_projects/widgets/rp_verified_badge.dart';
 
@@ -790,6 +791,101 @@ void main() {
       find.text(
         'يرجى إدخال قيم رقمية صحيحة غير سالبة للمساحة والسعر والغرف.',
       ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G153 Edit Unit dialog has zero cut-off Arabic labels and RpMediationLogView renders across 360/390/428/768 RTL Light/Dark',
+      (tester) async {
+    final service = _FakeRpService(_sampleProjects(), _sampleUnits());
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      for (final width in [360.0, 390.0, 428.0, 768.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 844));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: Builder(
+              builder: (ctx) => Theme(
+                data: RpDesignSystem.theme(ctx),
+                child: Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Scaffold(
+                    body: RpStructureManagementView(
+                      projects: _sampleProjects(),
+                      service: service,
+                      initialMode: 'units',
+                      onRefreshParent: () async {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byTooltip('تعديل الوحدة').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('تعديل الوحدة').first);
+        await tester.pumpAndSettle();
+        expect(find.text('تعديل وحدة سكنية'), findsOneWidget);
+        expect(find.text('الواجهة / الإطلالة'), findsOneWidget);
+        expect(find.text('خطة الدفع'), findsOneWidget);
+        expect(find.text('شرفة'), findsOneWidget);
+        expect(find.text('موقف سيارة'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('إلغاء'));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    // Verify RpMediationLogView renders cleanly with chronological messages
+    final logService = RpService(
+      fetchMessagesOverride: ({
+        required String requestId,
+        String? channel,
+        bool onlyApprovedNonInternal = false,
+        int limit = 30,
+        int? beforeCreatedAtMs,
+      }) async =>
+          const [
+        RpMediationMessage(
+          messageId: 'm1',
+          requestId: 'req_1',
+          requestCode: 'RP-1001',
+          projectId: 'p1',
+          unitId: 'u1',
+          channel: 'customer',
+          senderRole: 'admin',
+          senderName: 'إدارة عقارات الأنبار',
+          eventType: 'status_update',
+          text: 'تم استلام طلبكم وجارٍ تنسيق المعاينة عبر المنصة.',
+          createdAtMs: 1735500000000,
+        ),
+      ],
+    );
+    await tester.binding.setSurfaceSize(const Size(360, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: RpMediationLogView(
+              projects: _sampleProjects(),
+              requests: const [],
+              service: logService,
+              cardBg: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('سجل المراسلات والتواصل الرسمي'), findsOneWidget);
+    expect(
+      find.text('تم استلام طلبكم وجارٍ تنسيق المعاينة عبر المنصة.'),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);

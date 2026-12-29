@@ -852,6 +852,11 @@ async function rpSendMediationMessageCore(request, opts = {}) {
   const attachmentName = String(d.attachmentName || '').trim();
   const attachmentPath = String(d.attachmentPath || '').trim();
   const isInternalNote = d.isInternalNote === true;
+  const rawEventType = String(d.eventType || 'message').trim();
+  const eventType = ['message', 'status_update', 'document_request', 'appointment'].includes(rawEventType)
+    ? rawEventType
+    : 'message';
+  const clientEventId = String(d.clientEventId || '').trim().slice(0, 80);
 
   if (!requestId || !['customer', 'owner'].includes(channel) || (!text && !attachmentPath)) {
     throw new HttpsError('invalid-argument', 'بيانات الرسالة غير مكتملة');
@@ -880,24 +885,54 @@ async function rpSendMediationMessageCore(request, opts = {}) {
     throw new HttpsError('permission-denied', 'غير مصرح لك بالمراسلة على هذا الطلب');
   }
 
+  // Strictly role-sanitized sender label (NEVER exposes phone/email/personal PII)
+  const senderNameMap = {
+    admin: 'إدارة عقارات الأنبار',
+    manager: 'مشرف المشروع',
+    owner: 'مالك المشروع',
+    customer: 'العميل',
+  };
+  const senderName = senderNameMap[senderRole] || 'المنصة';
+
+  // Idempotent deduplication when clientEventId is supplied
+  const deterministicId = clientEventId
+    ? `msg_${crypto.createHash('sha256').update(`${requestId}::${channel}::${uid}::${clientEventId}`).digest('hex').slice(0, 24)}`
+    : null;
+  if (deterministicId) {
+    const existingMsgSnap = await db.collection('rp_messages').doc(deterministicId).get();
+    if (existingMsgSnap.exists) {
+      const ex = existingMsgSnap.data() || {};
+      return {
+        messageId: deterministicId,
+        moderationStatus: ex.moderationStatus || 'approved',
+        deduplicated: true,
+      };
+    }
+  }
+
   // Multi-layer anti-contact-leakage check (non-internal messages)
   const leakCheck = isInternalNote ? { blocked: false, reasons: [] } : detectContactLeakage(text, attachmentName);
   if (leakCheck.blocked && (senderRole === 'customer' || senderRole === 'owner')) {
     // Log blocked attempt for admin review without forwarding to opposite party
-    const msgId = db.collection('rp_messages').doc().id;
+    const msgId = deterministicId || db.collection('rp_messages').doc().id;
     await db.collection('rp_messages').doc(msgId).set({
       messageId: msgId,
       requestId,
+      requestCode: reqData.requestCode || '',
       projectId: reqData.projectId,
+      unitId: reqData.unitId || null,
       channel,
       senderUid: uid,
       senderRole,
+      senderName,
+      eventType,
       text: '[محتوى محجوب لاحتوائه على بيانات تواصل مخالفة لسياسة الوساطة]',
       flaggedRawTextForAdminOnly: text,
       attachmentName: attachmentName || null,
       attachmentPath: attachmentPath || null,
       isInternalNote: false,
       moderationStatus: 'pending_review',
+      deliveryStatus: 'blocked',
       contactLeakDetected: true,
       leakReasons: leakCheck.reasons,
       createdAt: FieldValue.serverTimestamp(),
@@ -917,35 +952,46 @@ async function rpSendMediationMessageCore(request, opts = {}) {
     );
   }
 
-  const messageId = db.collection('rp_messages').doc().id;
+  const messageId = deterministicId || db.collection('rp_messages').doc().id;
   const modStatus = attachmentPath && (senderRole === 'customer' || senderRole === 'owner') ? 'pending_review' : 'approved';
   await db.collection('rp_messages').doc(messageId).set({
     messageId,
     requestId,
+    requestCode: reqData.requestCode || '',
     projectId: reqData.projectId,
+    unitId: reqData.unitId || null,
     channel,
     senderUid: uid,
     senderRole,
+    senderName,
+    eventType,
     text,
     attachmentName: attachmentName || null,
     attachmentPath: attachmentPath || null,
     isInternalNote,
     moderationStatus: modStatus,
+    deliveryStatus: modStatus === 'approved' ? 'delivered' : 'pending_review',
     contactLeakDetected: leakCheck.blocked,
     leakReasons: leakCheck.reasons,
     createdAt: FieldValue.serverTimestamp(),
   });
 
   if (!isInternalNote) {
-    let notifyTarget = null;
+    const notifyTargets = new Set();
     if (senderRole === 'customer' || senderRole === 'owner') {
-      notifyTarget = reqData.assignedManagerUid || null;
+      if (reqData.assignedManagerUid) notifyTargets.add(String(reqData.assignedManagerUid));
+      // Also notify active platform admins so no mediation message is missed when no manager is assigned
+      const adminsSnap = await db.collection('users').where('isAdmin', '==', true).limit(50).get();
+      for (const aDoc of adminsSnap.docs) {
+        if ((aDoc.data() || {}).isBlocked !== true) notifyTargets.add(aDoc.id);
+      }
     } else if (channel === 'customer') {
-      notifyTarget = reqData.customerUid || null;
+      if (reqData.customerUid) notifyTargets.add(String(reqData.customerUid));
     } else if (channel === 'owner') {
-      notifyTarget = reqData.ownerUid || null;
+      if (reqData.ownerUid) notifyTargets.add(String(reqData.ownerUid));
     }
-    if (notifyTarget && notifyTarget !== uid) {
+    notifyTargets.delete(uid);
+    for (const notifyTarget of notifyTargets) {
       await emitNotification(db, {
         recipientUid: notifyTarget,
         title: 'رسالة جديدة في مركز الوساطة',
@@ -958,7 +1004,7 @@ async function rpSendMediationMessageCore(request, opts = {}) {
     }
   }
 
-  return { messageId, moderationStatus: modStatus };
+  return { messageId, moderationStatus: modStatus, deduplicated: false };
 }
 
 // 6. Offers management (Owner submits -> Manager/Admin reviews & forwards sanitized offer)

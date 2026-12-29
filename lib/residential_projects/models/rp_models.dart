@@ -534,9 +534,14 @@ class RpFloor {
 class RpMediationMessage {
   final String messageId;
   final String requestId;
+  final String requestCode;
   final String projectId;
+  final String? unitId;
   final String channel;
   final String senderRole;
+  final String senderName;
+  final String eventType;
+  final String deliveryStatus;
   final String text;
   final bool isInternalNote;
   final String moderationStatus;
@@ -546,9 +551,14 @@ class RpMediationMessage {
   const RpMediationMessage({
     required this.messageId,
     required this.requestId,
+    this.requestCode = '',
     required this.projectId,
+    this.unitId,
     required this.channel,
     required this.senderRole,
+    this.senderName = '',
+    this.eventType = 'message',
+    this.deliveryStatus = 'delivered',
     required this.text,
     this.isInternalNote = false,
     this.moderationStatus = 'approved',
@@ -560,9 +570,14 @@ class RpMediationMessage {
     return RpMediationMessage(
       messageId: (m['messageId'] ?? '').toString(),
       requestId: (m['requestId'] ?? '').toString(),
+      requestCode: (m['requestCode'] ?? '').toString(),
       projectId: (m['projectId'] ?? '').toString(),
+      unitId: m['unitId']?.toString(),
       channel: (m['channel'] ?? 'customer').toString(),
       senderRole: (m['senderRole'] ?? 'admin').toString(),
+      senderName: (m['senderName'] ?? '').toString(),
+      eventType: (m['eventType'] ?? 'message').toString(),
+      deliveryStatus: (m['deliveryStatus'] ?? 'delivered').toString(),
       text: (m['text'] ?? '').toString(),
       isInternalNote: m['isInternalNote'] == true,
       moderationStatus: (m['moderationStatus'] ?? 'approved').toString(),

@@ -31,6 +31,8 @@ class RpMediationMessageDialog extends StatefulWidget {
 class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
   final TextEditingController _textCtrl = TextEditingController();
   late String _channel = widget.defaultChannel;
+  String _eventType = 'message';
+  String? _pendingClientEventId;
   bool _isInternalNote = false;
   bool _loadingHistory = false;
   bool _loadingOlder = false;
@@ -143,6 +145,26 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
     }
   }
 
+  String _eventLabel(String type) {
+    switch (type) {
+      case 'status_update':
+        return 'تحديث حالة';
+      case 'document_request':
+        return 'طلب مستند';
+      case 'appointment':
+        return 'موعد';
+      default:
+        return 'رسالة';
+    }
+  }
+
+  String _statusLabel(RpMediationMessage m) {
+    if (m.isInternalNote) return 'ملاحظة داخلية';
+    if (m.deliveryStatus == 'blocked') return 'محجوب';
+    if (m.moderationStatus == 'pending_review') return 'قيد المراجعة';
+    return 'تم التسليم';
+  }
+
   Future<void> _handleSend() async {
     if (_sending) return;
     final text = _textCtrl.text.trim();
@@ -155,6 +177,8 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
           'يُمنع مشاركة أرقام الهواتف أو البريد أو الروابط المباشرة.');
       return;
     }
+    final clientEventId = _pendingClientEventId ??=
+        'ev_${DateTime.now().millisecondsSinceEpoch}_${text.hashCode.abs()}';
     final svc = widget.service;
     if (svc == null) {
       Navigator.pop<Map<String, dynamic>>(context, {
@@ -162,6 +186,8 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
         'channel': _channel,
         'text': text,
         'isInternalNote': _isInternalNote,
+        'eventType': _eventType,
+        'clientEventId': clientEventId,
       });
       return;
     }
@@ -176,9 +202,12 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
         channel: _channel,
         text: text,
         isInternalNote: _isInternalNote,
+        eventType: _eventType,
+        clientEventId: clientEventId,
       );
       if (!mounted) return;
       _textCtrl.clear();
+      _pendingClientEventId = null;
       setState(() {
         _sending = false;
         _successMessage = 'تم إرسال الرسالة بنجاح';
@@ -231,6 +260,28 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
                             }
                           },
                   ),
+                if (widget.allowInternalNote) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _eventType,
+                    decoration: const InputDecoration(labelText: 'نوع المتابعة'),
+                    items: const [
+                      DropdownMenuItem(value: 'message', child: Text('رسالة متابعة')),
+                      DropdownMenuItem(
+                          value: 'status_update', child: Text('تحديث حالة الطلب')),
+                      DropdownMenuItem(
+                          value: 'document_request', child: Text('طلب مستند')),
+                      DropdownMenuItem(
+                          value: 'appointment', child: Text('تحديد أو متابعة موعد')),
+                    ],
+                    onChanged: _sending
+                        ? null
+                        : (v) {
+                            if (v != null) setState(() => _eventType = v);
+                          },
+                  ),
+                ],
                 if (widget.service != null) ...[
                   const SizedBox(height: 10),
                   Row(
@@ -329,22 +380,44 @@ class _RpMediationMessageDialogState extends State<RpMediationMessageDialog> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Row(
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 4,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
                                                   children: [
                                                     Text(
-                                                      _roleLabel(m.senderRole) +
-                                                          (m.isInternalNote
-                                                              ? ' · ملاحظة داخلية'
-                                                              : ''),
+                                                      m.senderName.isNotEmpty
+                                                          ? '${m.senderName} (${_roleLabel(m.senderRole)})'
+                                                          : _roleLabel(
+                                                              m.senderRole),
                                                       style: const TextStyle(
                                                         fontSize: 11,
                                                         fontWeight:
                                                             FontWeight.bold,
                                                       ),
                                                     ),
-                                                    const Spacer(),
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 1),
+                                                      decoration: BoxDecoration(
+                                                        color: RpPalette.gold
+                                                            .withValues(
+                                                                alpha: 0.16),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(6),
+                                                      ),
+                                                      child: Text(
+                                                        _eventLabel(m.eventType),
+                                                        style: const TextStyle(
+                                                            fontSize: 10),
+                                                      ),
+                                                    ),
                                                     Text(
-                                                      _formatTime(m.createdAtMs),
+                                                      '· ${_statusLabel(m)} · ${_formatTime(m.createdAtMs)}',
                                                       style: TextStyle(
                                                         fontSize: 10,
                                                         color: iconColor,
@@ -615,6 +688,398 @@ class _RpRespondOfferDialogState extends State<RpRespondOfferDialog> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Unified chronological correspondence log for Admin / Manager mediation center.
+/// Displays messages linked to projects, requests, and units with strict role
+/// isolation, filtering, and direct opening of each request's live thread.
+class RpMediationLogView extends StatefulWidget {
+  const RpMediationLogView({
+    super.key,
+    required this.projects,
+    required this.requests,
+    required this.service,
+    required this.cardBg,
+    this.initialProjectId,
+    this.initialUnitId,
+  });
+
+  final List<RpProject> projects;
+  final List<Map<String, dynamic>> requests;
+  final RpService service;
+  final Color cardBg;
+  final String? initialProjectId;
+  final String? initialUnitId;
+
+  @override
+  State<RpMediationLogView> createState() => _RpMediationLogViewState();
+}
+
+class _RpMediationLogViewState extends State<RpMediationLogView> {
+  String _selectedProjectId = '';
+  String _selectedChannel = '';
+  String _query = '';
+  bool _loading = true;
+  String? _error;
+  List<RpMediationMessage> _messages = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedProjectId = widget.initialProjectId ?? '';
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await widget.service.fetchCorrespondenceLog(
+        projectId: _selectedProjectId.isEmpty ? null : _selectedProjectId,
+        unitId: widget.initialUnitId,
+        channel: _selectedChannel.isEmpty ? null : _selectedChannel,
+        limit: 80,
+      );
+      if (!mounted) return;
+      setState(() {
+        _messages = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذر تحميل سجل المراسلات: $e';
+      });
+    }
+  }
+
+  String _projectName(String projectId) {
+    for (final p in widget.projects) {
+      if (p.projectId == projectId) return p.name;
+    }
+    return projectId.isEmpty ? 'مشروع غير محدد' : projectId;
+  }
+
+  String _roleLabel(String role) {
+    switch (role) {
+      case 'admin':
+        return 'الإدارة';
+      case 'manager':
+        return 'المشرف';
+      case 'owner':
+        return 'المالك';
+      case 'customer':
+        return 'العميل';
+      default:
+        return 'المنصة';
+    }
+  }
+
+  String _eventLabel(String type) {
+    switch (type) {
+      case 'status_update':
+        return 'تحديث حالة';
+      case 'document_request':
+        return 'طلب مستند';
+      case 'appointment':
+        return 'موعد';
+      default:
+        return 'رسالة';
+    }
+  }
+
+  String _formatTime(int? ms) {
+    if (ms == null || ms <= 0) return 'الآن';
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} $h:$m';
+  }
+
+  Future<void> _openThread(String requestId, String defaultChannel) async {
+    if (requestId.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => RpMediationMessageDialog(
+        requestId: requestId,
+        defaultChannel: defaultChannel.isEmpty ? 'customer' : defaultChannel,
+        allowChannelSwitch: true,
+        allowInternalNote: true,
+        service: widget.service,
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final iconColor = RpPalette.iconColor(context);
+    final q = _query.trim().toLowerCase();
+    final visible = _messages.where((m) {
+      if (q.isEmpty) return true;
+      return m.text.toLowerCase().contains(q) ||
+          m.requestId.toLowerCase().contains(q) ||
+          m.requestCode.toLowerCase().contains(q) ||
+          _projectName(m.projectId).toLowerCase().contains(q);
+    }).toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          color: widget.cardBg,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.forum_outlined,
+                        size: RpPalette.iconSize, color: iconColor),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'سجل المراسلات والتواصل الرسمي',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'تحديث السجل',
+                      icon: Icon(Icons.refresh_outlined, color: iconColor),
+                      onPressed: _loading ? null : _load,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'ابحث في نص الرسائل أو رمز الطلب أو المشروع...',
+                    prefixIcon: Icon(Icons.search_outlined),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _selectedProjectId,
+                  decoration: const InputDecoration(
+                    labelText: 'تصفية حسب المجمع السكني',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                        value: '', child: Text('جميع المجمعات')),
+                    for (final p in widget.projects)
+                      DropdownMenuItem(
+                        value: p.projectId,
+                        child: Text(p.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _selectedProjectId = v ?? '');
+                    _load();
+                  },
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('جميع القنوات'),
+                      selected: _selectedChannel.isEmpty,
+                      onSelected: (_) {
+                        setState(() => _selectedChannel = '');
+                        _load();
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('قناة العميل'),
+                      selected: _selectedChannel == 'customer',
+                      onSelected: (_) {
+                        setState(() => _selectedChannel = 'customer');
+                        _load();
+                      },
+                    ),
+                    ChoiceChip(
+                      label: const Text('قناة المالك'),
+                      selected: _selectedChannel == 'owner',
+                      onSelected: (_) {
+                        setState(() => _selectedChannel = 'owner');
+                        _load();
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_loading)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (_error != null)
+          Card(
+            color: Colors.red.withValues(alpha: 0.1),
+            child: ListTile(
+              title: Text(_error!),
+              trailing: TextButton(
+                onPressed: _load,
+                child: const Text('إعادة المحاولة'),
+              ),
+            ),
+          )
+        else if (visible.isEmpty)
+          Card(
+            color: widget.cardBg,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Icon(Icons.mark_chat_read_outlined,
+                      size: 36, color: iconColor),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'لا توجد مراسلات مطابقة للعرض حالياً.',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          for (final m in visible)
+            Card(
+              color: widget.cardBg,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _openThread(m.requestId, m.channel),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: RpPalette.navy.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              m.senderName.isNotEmpty
+                                  ? '${m.senderName} · ${_roleLabel(m.senderRole)}'
+                                  : _roleLabel(m.senderRole),
+                              style: const TextStyle(
+                                  fontSize: 11, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: RpPalette.gold.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              m.channel == 'owner'
+                                  ? 'قناة المالك'
+                                  : 'قناة العميل',
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: Colors.blueGrey.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _eventLabel(m.eventType),
+                              style: const TextStyle(fontSize: 10),
+                            ),
+                          ),
+                          if (m.isInternalNote)
+                            const Text(
+                              '· ملاحظة داخلية',
+                              style: TextStyle(
+                                  fontSize: 10, color: Colors.amber),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(m.text, style: const TextStyle(fontSize: 13)),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'المشروع: ${_projectName(m.projectId)} · الطلب: ${m.requestCode.isNotEmpty ? m.requestCode : m.requestId}${m.unitId != null && m.unitId!.isNotEmpty ? ' · الوحدة: ${m.unitId}' : ''}',
+                            style: TextStyle(fontSize: 11, color: iconColor),
+                          ),
+                          Text(
+                            _formatTime(m.createdAtMs),
+                            style: TextStyle(fontSize: 11, color: iconColor),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        if (widget.requests.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const Text(
+            'فتح محادثة مباشرة على طلب قائم',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+          const SizedBox(height: 6),
+          for (final req in widget.requests.take(10))
+            Card(
+              color: widget.cardBg,
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.chat_bubble_outline,
+                    size: 18, color: iconColor),
+                title: Text(
+                  'طلب ${(req['requestCode'] ?? req['requestId'] ?? '').toString()}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  'المشروع: ${_projectName((req['projectId'] ?? '').toString())}',
+                ),
+                trailing: const Text('فتح السجل'),
+                onTap: () => _openThread(
+                  (req['requestId'] ?? '').toString(),
+                  'customer',
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 }

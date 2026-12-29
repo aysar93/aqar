@@ -595,7 +595,16 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
       );
     }
 
-    if (_selectedSection == 4 || _selectedSection == 6) {
+    if (_selectedSection == 6) {
+      return RpMediationLogView(
+        projects: _projects,
+        requests: _requests,
+        service: _service,
+        cardBg: cardBg,
+      );
+    }
+
+    if (_selectedSection == 4) {
       return RpAdminRequestsView(
         requests: _requests,
         projects: _projects,

@@ -214,6 +214,55 @@ class RpService {
     return list;
   }
 
+  /// Fetch chronological correspondence log across a project, unit, or request.
+  Future<List<RpMediationMessage>> fetchCorrespondenceLog({
+    String? projectId,
+    String? unitId,
+    String? requestId,
+    String? channel,
+    bool onlyApprovedNonInternal = false,
+    int limit = 60,
+  }) async {
+    final override = _fetchMessagesOverride;
+    if (override != null) {
+      return override(
+        requestId: requestId ?? '',
+        channel: channel,
+        onlyApprovedNonInternal: onlyApprovedNonInternal,
+        limit: limit,
+      );
+    }
+    if (_callOverride != null) {
+      return const [];
+    }
+    Query<Map<String, dynamic>> q =
+        FirebaseFirestore.instance.collection('rp_messages');
+    if (requestId != null && requestId.isNotEmpty) {
+      q = q.where('requestId', isEqualTo: requestId);
+    } else if (projectId != null && projectId.isNotEmpty) {
+      q = q.where('projectId', isEqualTo: projectId);
+    }
+    if (channel != null && channel.isNotEmpty) {
+      q = q.where('channel', isEqualTo: channel);
+    }
+    if (onlyApprovedNonInternal) {
+      q = q
+          .where('isInternalNote', isEqualTo: false)
+          .where('moderationStatus', isEqualTo: 'approved');
+    }
+    final snap = await q.limit(limit * 2).get();
+    var list =
+        snap.docs.map((d) => RpMediationMessage.fromMap(d.data())).toList();
+    if (unitId != null && unitId.isNotEmpty) {
+      list = list.where((m) => m.unitId == unitId).toList();
+    }
+    list.sort((a, b) => (b.createdAtMs ?? 0).compareTo(a.createdAtMs ?? 0));
+    if (list.length > limit) {
+      list = list.sublist(0, limit);
+    }
+    return list;
+  }
+
   Future<Map<String, dynamic>> saveProject(Map<String, dynamic> data) =>
       _call('rpSaveProject', data);
 
@@ -247,6 +296,8 @@ class RpService {
     bool isInternalNote = false,
     String? attachmentName,
     String? attachmentPath,
+    String eventType = 'message',
+    String? clientEventId,
   }) =>
       _call('rpSendMediationMessage', {
         'requestId': requestId,
@@ -255,6 +306,9 @@ class RpService {
         'isInternalNote': isInternalNote,
         if (attachmentName != null) 'attachmentName': attachmentName,
         if (attachmentPath != null) 'attachmentPath': attachmentPath,
+        'eventType': eventType,
+        if (clientEventId != null && clientEventId.isNotEmpty)
+          'clientEventId': clientEventId,
       });
 
   Future<Map<String, dynamic>> manageOffer(Map<String, dynamic> data) =>

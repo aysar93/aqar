@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../../../services/media_store.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
+import 'rp_mediation_dialogs.dart';
 
 /// Complete Building -> Floor -> Unit management view for Residential Projects.
 /// Supports listing, inspecting details, creating, editing (preserving all
@@ -225,10 +226,41 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
       ),
     );
     if (payload != null) {
+      final removedUrls = (payload.remove('_removedStorageUrls') as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const <String>[];
       await _saveStructurePayload(
         payload,
         existing == null ? 'تمت إضافة الوحدة بنجاح' : 'تم تحديث الوحدة بنجاح',
       );
+      if (_error == null && removedUrls.isNotEmpty) {
+        final kept = (payload['images'] as List?)
+                ?.map((e) => e.toString())
+                .toSet() ??
+            const <String>{};
+        for (final url in removedUrls) {
+          if (!kept.contains(url)) {
+            await _safeDeleteUnitStorageUrl(url, pid);
+          }
+        }
+      }
+    }
+  }
+
+  static Future<void> _safeDeleteUnitStorageUrl(
+    String url,
+    String projectId,
+  ) async {
+    try {
+      final trimmed = url.trim();
+      if (!trimmed.startsWith('https://')) return;
+      final ref = FirebaseStorage.instance.refFromURL(trimmed);
+      // Delete ONLY files strictly owned by this project's units namespace
+      if (!ref.fullPath.startsWith('rp_media/$projectId/units/')) return;
+      await ref.delete();
+    } catch (_) {
+      // Non-fatal: never block unit save or crash if object is already gone
     }
   }
 
@@ -280,10 +312,66 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
               onPressed: () => Navigator.pop(ctx),
               child: const Text('إغلاق'),
             ),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+              onPressed: () {
+                Navigator.pop(ctx);
+                showDialog<void>(
+                  context: context,
+                  builder: (_) => Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: Dialog(
+                      insetPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 20),
+                      child: SizedBox(
+                        width: 520,
+                        height: 540,
+                        child: Column(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 10, 14, 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'سجل مراسلات الوحدة ${unit.unitNumber}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 15),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => Navigator.pop(context),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: RpMediationLogView(
+                                projects: widget.projects,
+                                requests: const [],
+                                service: widget.service,
+                                cardBg: Theme.of(context).cardColor,
+                                initialProjectId: unit.projectId,
+                                initialUnitId: unit.unitId,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.forum_outlined, size: 16),
+              label: const Text('سجل المراسلات'),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: RpPalette.gold,
                 foregroundColor: RpPalette.navy,
+                minimumSize: const Size(0, 40),
               ),
               onPressed: () {
                 Navigator.pop(ctx);
@@ -869,6 +957,8 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
   late bool _balcony = widget.existing?.balcony ?? false;
   late bool _parking = widget.existing?.parking ?? false;
   late final List<String> _images = List<String>.from(widget.existing?.images ?? []);
+  final Set<String> _newlyUploadedUrls = <String>{};
+  final Set<String> _removedExistingUrls = <String>{};
   bool _uploading = false;
   bool _submitting = false;
   String? _err;
@@ -888,7 +978,37 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
     super.dispose();
   }
 
+  InputDecoration _unitDec(String label, {String? helperText}) =>
+      InputDecoration(
+        labelText: label,
+        helperText: helperText,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        labelStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        floatingLabelStyle:
+            const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        isDense: true,
+      );
+
+  Future<String?> _uploadUnitPhotoFile(File file, int idx) async {
+    final unitScope = (widget.existing?.unitId.isNotEmpty == true)
+        ? widget.existing!.unitId
+        : 'draft';
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    final objectPath =
+        'rp_media/${widget.projectId}/units/${unitScope}_${ts}_$idx.jpg';
+    final ref = FirebaseStorage.instance.ref(objectPath);
+    await ref.putFile(
+      file,
+      SettableMetadata(contentType: 'image/jpeg'),
+    );
+    final url = await ref.getDownloadURL();
+    return url.trim();
+  }
+
   Future<void> _pickAndUploadPhotos() async {
+    if (_uploading || _submitting) return;
     try {
       setState(() {
         _uploading = true;
@@ -897,28 +1017,94 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
       final picked = await _picker.pickMultiImage(imageQuality: 85);
       if (picked.isEmpty) return;
       final uploaded = <String>[];
-      for (final file in picked) {
-        final url = await uploadMediaImage(
-          File(file.path),
-          purpose: MediaPurpose.property,
-        );
-        if (url != null && url.trim().isNotEmpty) {
-          uploaded.add(url.trim());
+      int failedCount = 0;
+      for (var i = 0; i < picked.length; i++) {
+        try {
+          final url = await _uploadUnitPhotoFile(File(picked[i].path), i);
+          if (url != null && url.startsWith('https://')) {
+            uploaded.add(url);
+            _newlyUploadedUrls.add(url);
+          } else {
+            failedCount++;
+          }
+        } catch (_) {
+          failedCount++;
         }
       }
       if (!mounted) return;
-      if (uploaded.isEmpty) {
-        setState(() => _err = 'تعذر رفع الصور المحددة، يرجى المحاولة مجدداً.');
-      } else {
+      if (uploaded.isNotEmpty) {
         setState(() => _images.addAll(uploaded));
       }
-    } catch (e) {
+      if (failedCount > 0) {
+        setState(() => _err = uploaded.isEmpty
+            ? 'تعذر رفع الصور المحددة، يرجى التحقق من الاتصال والمحاولة مجدداً.'
+            : 'تم رفع ${uploaded.length} صورة وتعذر رفع $failedCount صورة دون فقدان الصور السابقة.');
+      }
+    } catch (_) {
       if (mounted) {
-        setState(() => _err = 'تعذر اختيار أو رفع الصور: $e');
+        setState(() => _err = 'تعذر اختيار أو رفع الصور، يمكنك المحاولة مجدداً.');
       }
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
+  }
+
+  Future<void> _replacePhotoAt(int index) async {
+    if (_uploading || _submitting || index < 0 || index >= _images.length) return;
+    try {
+      setState(() {
+        _uploading = true;
+        _err = null;
+      });
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final newUrl = await _uploadUnitPhotoFile(File(picked.path), index);
+      if (!mounted) return;
+      if (newUrl == null || !newUrl.startsWith('https://')) {
+        setState(() => _err = 'تعذر استبدال الصورة؛ تم الاحتفاظ بالصورة الحالية.');
+        return;
+      }
+      final oldUrl = _images[index];
+      _newlyUploadedUrls.add(newUrl);
+      setState(() => _images[index] = newUrl);
+      if (_newlyUploadedUrls.contains(oldUrl)) {
+        _newlyUploadedUrls.remove(oldUrl);
+        await _RpStructureManagementViewState._safeDeleteUnitStorageUrl(
+            oldUrl, widget.projectId);
+      } else {
+        _removedExistingUrls.add(oldUrl);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _err = 'تعذر استبدال الصورة؛ تم الاحتفاظ بالصورة الحالية.');
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  Future<void> _removePhotoAt(int index) async {
+    if (_uploading || _submitting || index < 0 || index >= _images.length) return;
+    final removed = _images[index];
+    setState(() => _images.removeAt(index));
+    if (_newlyUploadedUrls.contains(removed)) {
+      _newlyUploadedUrls.remove(removed);
+      await _RpStructureManagementViewState._safeDeleteUnitStorageUrl(
+          removed, widget.projectId);
+    } else {
+      _removedExistingUrls.add(removed);
+    }
+  }
+
+  Future<void> _cancelAndCleanup() async {
+    for (final url in List<String>.from(_newlyUploadedUrls)) {
+      await _RpStructureManagementViewState._safeDeleteUnitStorageUrl(
+          url, widget.projectId);
+    }
+    if (mounted) Navigator.pop(context);
   }
 
   void _moveImage(int index, int delta) {
@@ -936,294 +1122,348 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
-        title: Text(existing == null ? 'إضافة وحدة سكنية' : 'تعديل وحدة سكنية'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: _numCtrl,
-                  decoration: const InputDecoration(labelText: 'رقم الوحدة *'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _unitType,
-                  decoration: const InputDecoration(labelText: 'نوع الوحدة'),
-                  items: const [
-                    DropdownMenuItem(value: 'apartment', child: Text('شقة')),
-                    DropdownMenuItem(value: 'villa', child: Text('فيلا')),
-                    DropdownMenuItem(value: 'house', child: Text('منزل')),
-                    DropdownMenuItem(value: 'land', child: Text('أرض')),
-                    DropdownMenuItem(value: 'shop', child: Text('محل تجاري')),
-                    DropdownMenuItem(value: 'office', child: Text('مكتب')),
-                    DropdownMenuItem(value: 'other', child: Text('أخرى / مخصص')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _unitType = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _areaCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'المساحة الإجمالية (م²)'),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+        contentPadding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+        title: Text(
+          existing == null ? 'إضافة وحدة سكنية' : 'تعديل وحدة سكنية',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isCompact = constraints.maxWidth < 360;
+                final isWide = constraints.maxWidth >= 420;
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _numCtrl,
+                        decoration: _unitDec('رقم الوحدة *'),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _netAreaCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                            labelText: 'المساحة الصافية (م²)'),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _unitType,
+                        decoration: _unitDec('نوع الوحدة'),
+                        items: const [
+                          DropdownMenuItem(value: 'apartment', child: Text('شقة')),
+                          DropdownMenuItem(value: 'villa', child: Text('فيلا')),
+                          DropdownMenuItem(value: 'house', child: Text('منزل')),
+                          DropdownMenuItem(value: 'land', child: Text('أرض')),
+                          DropdownMenuItem(
+                              value: 'shop', child: Text('محل تجاري')),
+                          DropdownMenuItem(value: 'office', child: Text('مكتب')),
+                          DropdownMenuItem(
+                              value: 'other', child: Text('أخرى / مخصص')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _unitType = v);
+                        },
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _bedroomsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'غرف النوم'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _bathroomsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'الحمامات'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _livingRoomsCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'الصالات'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _priceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'السعر (د.ع)'),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: _status,
-                  decoration: const InputDecoration(labelText: 'حالة الوحدة'),
-                  items: [
-                    for (final s in _editableStatuses)
-                      DropdownMenuItem(
-                        value: s,
-                        child: Text(RpLabels.unitStatus(s)),
-                      ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _status = v);
-                  },
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _orientationCtrl,
-                        decoration: const InputDecoration(
-                            labelText: 'الواجهة / الإطلالة'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _paymentPlanCtrl,
-                        decoration:
-                            const InputDecoration(labelText: 'خطة الدفع'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('شرفة', style: TextStyle(fontSize: 12)),
-                        value: _balcony,
-                        onChanged: (v) =>
-                            setState(() => _balcony = v ?? false),
-                      ),
-                    ),
-                    Expanded(
-                      child: CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title:
-                            const Text('موقف سيارة', style: TextStyle(fontSize: 12)),
-                        value: _parking,
-                        onChanged: (v) =>
-                            setState(() => _parking = v ?? false),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _descCtrl,
-                  maxLines: 3,
-                  decoration:
-                      const InputDecoration(labelText: 'وصف الوحدة (اختياري)'),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'صور الوحدة (${_images.length})',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: _uploading ? null : _pickAndUploadPhotos,
-                      icon: _uploading
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.add_photo_alternate_outlined,
-                              size: 16),
-                      label: Text(_uploading ? 'جاري الرفع...' : 'إضافة صور'),
-                    ),
-                  ],
-                ),
-                if (_images.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 92,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _images.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) => Stack(
+                      const SizedBox(height: 10),
+                      if (isCompact) ...[
+                        TextField(
+                          controller: _areaCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _unitDec('المساحة الإجمالية (م²)'),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _netAreaCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: _unitDec('المساحة الصافية (م²)'),
+                        ),
+                      ] else
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _areaCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: _unitDec('المساحة الإجمالية (م²)'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _netAreaCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: _unitDec('المساحة الصافية (م²)'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      const SizedBox(height: 10),
+                      Row(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(
-                              _images[i],
-                              width: 92,
-                              height: 92,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
-                                width: 92,
-                                height: 92,
-                                color: Colors.black12,
-                                child: const Icon(Icons.broken_image_outlined),
-                              ),
+                          Expanded(
+                            child: TextField(
+                              controller: _bedroomsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: _unitDec('غرف النوم'),
                             ),
                           ),
-                          Positioned(
-                            top: 2,
-                            right: 2,
-                            child: InkWell(
-                              onTap: () =>
-                                  setState(() => _images.removeAt(i)),
-                              child: Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: const BoxDecoration(
-                                  color: Colors.black54,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.close,
-                                    size: 14, color: Colors.white),
-                              ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: TextField(
+                              controller: _bathroomsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: _unitDec('الحمامات'),
                             ),
                           ),
-                          Positioned(
-                            bottom: 2,
-                            left: 2,
-                            right: 2,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                if (i > 0)
-                                  InkWell(
-                                    onTap: () => _moveImage(i, -1),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.chevron_right,
-                                          size: 14, color: Colors.white),
-                                    ),
-                                  )
-                                else
-                                  const SizedBox(width: 18),
-                                if (i < _images.length - 1)
-                                  InkWell(
-                                    onTap: () => _moveImage(i, 1),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(2),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.chevron_left,
-                                          size: 14, color: Colors.white),
-                                    ),
-                                  )
-                                else
-                                  const SizedBox(width: 18),
-                              ],
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: TextField(
+                              controller: _livingRoomsCtrl,
+                              keyboardType: TextInputType.number,
+                              decoration: _unitDec('الصالات'),
                             ),
                           ),
                         ],
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _priceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: _unitDec('السعر (د.ع)'),
+                      ),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _status,
+                        decoration: _unitDec('حالة الوحدة'),
+                        items: [
+                          for (final s in _editableStatuses)
+                            DropdownMenuItem(
+                              value: s,
+                              child: Text(RpLabels.unitStatus(s)),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _status = v);
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      if (isWide)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _orientationCtrl,
+                                decoration: _unitDec('الواجهة / الإطلالة'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _paymentPlanCtrl,
+                                decoration: _unitDec('خطة الدفع'),
+                              ),
+                            ),
+                          ],
+                        )
+                      else ...[
+                        TextField(
+                          controller: _orientationCtrl,
+                          decoration: _unitDec('الواجهة / الإطلالة'),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _paymentPlanCtrl,
+                          decoration: _unitDec('خطة الدفع'),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          FilterChip(
+                            label: const Text('شرفة'),
+                            selected: _balcony,
+                            onSelected: (v) => setState(() => _balcony = v),
+                          ),
+                          FilterChip(
+                            label: const Text('موقف سيارة'),
+                            selected: _parking,
+                            onSelected: (v) => setState(() => _parking = v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _descCtrl,
+                        maxLines: 3,
+                        decoration: _unitDec('وصف الوحدة (اختياري)'),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'صور الوحدة (${_images.length})',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 40)),
+                            onPressed: _uploading ? null : _pickAndUploadPhotos,
+                            icon: _uploading
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                        strokeWidth: 2),
+                                  )
+                                : const Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 16),
+                            label:
+                                Text(_uploading ? 'جاري الرفع...' : 'إضافة صور'),
+                          ),
+                        ],
+                      ),
+                      if (_images.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 98,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _images.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (_, i) => Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(
+                                    _images[i],
+                                    width: 96,
+                                    height: 96,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 96,
+                                      height: 96,
+                                      color: Colors.black12,
+                                      child: const Icon(
+                                          Icons.broken_image_outlined),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 2,
+                                  right: 2,
+                                  child: InkWell(
+                                    onTap: () => _removePhotoAt(i),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.close,
+                                          size: 14, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 2,
+                                  left: 2,
+                                  child: InkWell(
+                                    onTap: () => _replacePhotoAt(i),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(3),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.swap_horiz,
+                                          size: 14, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  bottom: 2,
+                                  left: 2,
+                                  right: 2,
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      if (i > 0)
+                                        InkWell(
+                                          onTap: () => _moveImage(i, -1),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(2),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.black54,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                                Icons.chevron_right,
+                                                size: 14,
+                                                color: Colors.white),
+                                          ),
+                                        )
+                                      else
+                                        const SizedBox(width: 18),
+                                      if (i < _images.length - 1)
+                                        InkWell(
+                                          onTap: () => _moveImage(i, 1),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(2),
+                                            decoration: const BoxDecoration(
+                                              color: Colors.black54,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                                Icons.chevron_left,
+                                                size: 14,
+                                                color: Colors.white),
+                                          ),
+                                        )
+                                      else
+                                        const SizedBox(width: 18),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (_err != null) ...[
+                        const SizedBox(height: 8),
+                        Text(_err!,
+                            style: const TextStyle(
+                                color: Colors.redAccent, fontSize: 12)),
+                      ],
+                    ],
                   ),
-                ],
-                if (_err != null) ...[
-                  const SizedBox(height: 8),
-                  Text(_err!,
-                      style: const TextStyle(
-                          color: Colors.redAccent, fontSize: 12)),
-                ],
-              ],
+                );
+              },
             ),
           ),
         ),
         actions: [
           TextButton(
-            onPressed: _uploading ? null : () => Navigator.pop(context),
+            onPressed: (_uploading || _submitting) ? null : _cancelAndCleanup,
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: RpPalette.gold,
               foregroundColor: RpPalette.navy,
+              minimumSize: const Size(84, 42),
             ),
             onPressed: (_uploading || _submitting)
                 ? null
@@ -1272,6 +1512,14 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                           'يُمنع تضمين أرقام تواصل أو روابط خارجية في بيانات الوحدة.');
                       return;
                     }
+                    final validImages = _images
+                        .where((u) => u.trim().startsWith('https://'))
+                        .toList();
+                    if (validImages.length != _images.length) {
+                      setState(() => _err =
+                          'توجد روابط صور غير صالحة؛ يرجى إزالتها قبل الحفظ.');
+                      return;
+                    }
                     setState(() => _submitting = true);
                     Navigator.pop(context, {
                       'entityType': 'unit',
@@ -1294,7 +1542,8 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                       'parking': _parking,
                       'orientation': _orientationCtrl.text.trim(),
                       'floorPlanUrl': existing?.floorPlanUrl ?? '',
-                      'images': List<String>.from(_images),
+                      'images': validImages,
+                      '_removedStorageUrls': _removedExistingUrls.toList(),
                       'price': price,
                       'paymentPlan': _paymentPlanCtrl.text.trim(),
                       'deliveryDate': existing?.deliveryDate ?? '',
