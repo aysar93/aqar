@@ -128,6 +128,52 @@ class RpLabels {
     }
   }
 
+  static String verificationStatus(String status) {
+    switch (status) {
+      case 'draft':
+        return 'مسودة';
+      case 'under_review':
+        return 'قيد المراجعة';
+      case 'needs_documents':
+        return 'يحتاج استكمال مستندات';
+      case 'verified':
+        return 'موثّق';
+      case 'rejected':
+        return 'مرفوض';
+      case 'suspended':
+        return 'موقوف';
+      case 'expired':
+        return 'منتهي الصلاحية';
+      default:
+        return 'غير مقدم';
+    }
+  }
+
+  static String verificationDocType(String type) {
+    switch (type) {
+      case 'owner_identity':
+        return 'هوية مالك المشروع أو الشركة المالكة';
+      case 'company_registration':
+        return 'وثيقة تسجيل الشركة / إجازة التأسيس';
+      case 'land_deed':
+        return 'سند ملكية الأرض أو مستند التخصيص';
+      case 'investment_license':
+        return 'إجازة الاستثمار';
+      case 'building_permit':
+        return 'إجازة البناء / الموافقات البلدية والهندسية';
+      case 'approved_master_plan':
+        return 'المخطط الرئيسي المصادق عليه';
+      case 'official_authorization':
+        return 'الوكالة أو التخويل الرسمي لممثل المالك';
+      case 'completion_certificate':
+        return 'مستند إكمال البناء أو الإشغال';
+      case 'additional_document':
+        return 'مستند إضافي مطلوب من الإدارة';
+      default:
+        return type;
+    }
+  }
+
   static String unitType(String type) {
     switch (type) {
       case 'apartment':
@@ -260,6 +306,12 @@ class RpProject {
   final bool isVisible;
   final bool managedByPlatformOnly;
   final int availableUnitsCount;
+  final String verificationStatus;
+  final String verificationNote;
+  final int? verificationReviewedAtMs;
+  final int? verificationExpiresAtMs;
+
+  bool get isVerified => verificationStatus == 'verified';
 
   const RpProject({
     required this.projectId,
@@ -318,6 +370,10 @@ class RpProject {
     this.isVisible = false,
     this.managedByPlatformOnly = true,
     this.availableUnitsCount = 0,
+    this.verificationStatus = 'not_submitted',
+    this.verificationNote = '',
+    this.verificationReviewedAtMs,
+    this.verificationExpiresAtMs,
   });
 
   factory RpProject.fromMap(Map<String, dynamic> m) {
@@ -398,6 +454,16 @@ class RpProject {
       availableUnitsCount: (m['availableUnitsCount'] is num)
           ? (m['availableUnitsCount'] as num).toInt()
           : 0,
+      verificationStatus: (m['verificationStatus'] ??
+              (m['isVerified'] == true ? 'verified' : 'not_submitted'))
+          .toString(),
+      verificationNote: (m['verificationNote'] ?? '').toString(),
+      verificationReviewedAtMs: (m['verificationReviewedAtMs'] is num)
+          ? (m['verificationReviewedAtMs'] as num).toInt()
+          : null,
+      verificationExpiresAtMs: (m['verificationExpiresAtMs'] is num)
+          ? (m['verificationExpiresAtMs'] as num).toInt()
+          : null,
     );
   }
 }

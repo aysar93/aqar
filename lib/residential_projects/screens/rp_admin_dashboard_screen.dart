@@ -3,6 +3,7 @@ import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_admin_banners_sales_views.dart';
 import '../widgets/rp_admin_sections_views.dart';
+import 'rp_verification_screen.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_design_system.dart';
 import '../widgets/rp_notifications_center.dart';
@@ -69,6 +70,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'الشكاوى والنزاعات', icon: Icons.gavel_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'سجل التدقيق', icon: Icons.history_outlined),
     RpPortalSection(group: 'الإدارة والمحتوى', title: 'إعدادات مركز المبيعات', icon: Icons.support_agent_outlined),
+    RpPortalSection(group: 'الإدارة والمحتوى', title: 'توثيق المجمعات', icon: Icons.verified_user_outlined),
   ];
 
   @override
@@ -399,6 +401,12 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     }
     final title = _sections[_selectedSection].title;
     final iconColor = RpPalette.iconColor(context);
+    if (_selectedSection == 19) {
+      return RpAdminVerificationReviewView(
+        service: _service,
+        onRefreshParent: _load,
+      );
+    }
     if (_selectedSection == 2 || _selectedSection == 3) {
       return RpStructureManagementView(
         projects: _projects,

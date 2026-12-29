@@ -5,9 +5,11 @@ import 'package:aqar/residential_projects/models/rp_models.dart';
 import 'package:aqar/residential_projects/screens/rp_project_details_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_projects_list_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_unit_details_screen.dart';
+import 'package:aqar/residential_projects/screens/rp_verification_screen.dart';
 import 'package:aqar/residential_projects/services/rp_service.dart';
 import 'package:aqar/residential_projects/widgets/rp_crystal_theme.dart';
 import 'package:aqar/residential_projects/widgets/rp_home_complexes_section.dart';
+import 'package:aqar/residential_projects/widgets/rp_verified_badge.dart';
 
 class _FakeRpService extends RpService {
   _FakeRpService(this.projects, this.units);
@@ -500,6 +502,101 @@ void main() {
     await tester.tap(allPill);
     await tester.pumpAndSettle();
     expect(find.text('المجمعات السكنية (2)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G148 verified complex badge shown ONLY when verified, and verification UI renders adaptive docs & admin review',
+      (tester) async {
+    const verifiedProject = RpProject(
+      projectId: 'p_ver',
+      name: 'مجمع النخبة الموثق',
+      city: 'الرمادي',
+      status: 'published',
+      isVisible: true,
+      constructionStatus: 'completed',
+      verificationStatus: 'verified',
+      logoUrl: 'https://example.com/logo.png',
+    );
+    const unverifiedProject = RpProject(
+      projectId: 'p_unver',
+      name: 'مجمع قيد المراجعة',
+      city: 'الرمادي',
+      status: 'published',
+      isVisible: true,
+      constructionStatus: 'under_construction',
+      verificationStatus: 'under_review',
+    );
+    final service = _FakeRpService(
+      const [verifiedProject, unverifiedProject],
+      _sampleUnits(),
+    );
+
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectDetailsScreen(
+            project: verifiedProject,
+            service: service,
+            initialUnits: _sampleUnits(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(RpVerifiedBadge), findsOneWidget);
+    expect(find.text('مجمع موثّق'), findsOneWidget);
+
+    // Unverified project MUST NOT show RpVerifiedBadge
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectDetailsScreen(
+            project: unverifiedProject,
+            service: service,
+            initialUnits: _sampleUnits(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(RpVerifiedBadge), findsNothing);
+
+    // Owner Verification screen renders adaptive documents for completed complex
+    final mockVerService = RpService(callOverride: (name, data) async {
+      if (name == 'rpManageVerification' && data['action'] == 'get') {
+        return {
+          'projectId': 'p_ver',
+          'verification': {
+            'status': 'needs_documents',
+            'reviewNote': 'يرجى إرفاق إجازة البناء',
+            'documents': [],
+            'history': [],
+          },
+        };
+      }
+      return {};
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: RpComplexVerificationView(
+            projects: const [verifiedProject],
+            service: mockVerService,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('توثيق المجمع السكني'), findsOneWidget);
+    expect(find.textContaining('مستند إكمال البناء أو الإشغال'), findsOneWidget);
+    expect(find.textContaining('يرجى إرفاق إجازة البناء'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });

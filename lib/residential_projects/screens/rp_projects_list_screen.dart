@@ -6,6 +6,7 @@ import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_design_system.dart';
 import '../widgets/rp_notifications_center.dart';
+import '../widgets/rp_verified_badge.dart';
 import 'rp_appointments_screens.dart';
 import 'rp_project_details_screen.dart';
 
@@ -1228,7 +1229,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                         child: Icon(
                           Icons.apartment_outlined,
                           size: 40,
-                          color: widget.iconColor.withValues(alpha: 0.65),
+                          color: widget.iconColor,
                         ),
                       ),
                     )
@@ -1343,15 +1344,26 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                     children: [
                       Expanded(
                         flex: 3,
-                        child: Text(
-                          p.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: widget.textColor,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: widget.textColor,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (p.isVerified) ...[
+                              const SizedBox(width: 6),
+                              const RpVerifiedBadge(compact: true),
+                            ],
+                          ],
                         ),
                       ),
                       if (p.startingPrice > 0) ...[

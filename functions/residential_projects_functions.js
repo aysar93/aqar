@@ -2699,6 +2699,290 @@ async function rpSendAppointmentRemindersCore(opts = {}) {
   return summary;
 }
 
+// 15. G148 Residential Complex Verification System (Independent of Office Verification)
+const VERIFICATION_STATUSES = [
+  'not_submitted',
+  'draft',
+  'under_review',
+  'needs_documents',
+  'verified',
+  'rejected',
+  'suspended',
+  'expired',
+];
+
+const VERIFICATION_DOC_TYPES = [
+  'owner_identity',
+  'company_registration',
+  'land_deed',
+  'investment_license',
+  'building_permit',
+  'approved_master_plan',
+  'official_authorization',
+  'completion_certificate',
+  'additional_document',
+];
+
+async function rpManageVerificationCore(request, opts = {}) {
+  const db = getDb(opts);
+  const uid = requireAuth(request);
+  const actor = await getActorContext(db, uid);
+  const d = request.data || {};
+  const action = String(d.action || '').trim();
+  const projectId = String(d.projectId || '').trim();
+
+  if (action === 'list') {
+    if (!actor.isAdmin) {
+      throw new HttpsError('permission-denied', 'عرض جميع طلبات التوثيق محصور بالإدارة الرئيسية');
+    }
+    const snap = await db.collection('rp_verifications').limit(100).get();
+    return {
+      items: snap.docs.map((doc) => ({ projectId: doc.id, ...doc.data() })),
+    };
+  }
+
+  if (!projectId) {
+    throw new HttpsError('invalid-argument', 'معرف المجمع السكني مطلوب');
+  }
+  const projRef = db.collection('rp_projects').doc(projectId);
+  const projSnap = await projRef.get();
+  if (!projSnap.exists) {
+    throw new HttpsError('not-found', 'المجمع السكني غير موجود');
+  }
+  const pData = projSnap.data() || {};
+  const verRef = db.collection('rp_verifications').doc(projectId);
+
+  if (action === 'get') {
+    if (!actor.isAdmin) {
+      assertOwnerProjectAccess(actor, projectId, pData);
+    }
+    const vSnap = await verRef.get();
+    return {
+      projectId,
+      verification: vSnap.exists ? vSnap.data() : {
+        projectId,
+        status: pData.verificationStatus || 'not_submitted',
+        documents: [],
+        history: [],
+      },
+    };
+  }
+
+  if (action === 'save_draft' || action === 'submit') {
+    if (!actor.isAdmin) {
+      assertOwnerProjectAccess(actor, projectId, pData);
+    }
+    const rawDocs = Array.isArray(d.documents) ? d.documents : [];
+    const sanitizedDocs = [];
+    for (const item of rawDocs) {
+      if (!item || typeof item !== 'object') continue;
+      const docType = String(item.docType || '').trim();
+      const storagePath = String(item.storagePath || '').trim();
+      const fileName = String(item.fileName || '').trim();
+      if (!VERIFICATION_DOC_TYPES.includes(docType)) {
+        throw new HttpsError('invalid-argument', `نوع مستند غير صالح: ${docType}`);
+      }
+      if (!storagePath || storagePath.startsWith('http') || !storagePath.startsWith(`rp_verifications/${projectId}/`)) {
+        throw new HttpsError('invalid-argument', 'يجب رفع مستندات التوثيق إلى مسار التخزين الخاص بالمجمع فقط');
+      }
+      if (detectContactLeakage(fileName, storagePath).blocked) {
+        throw new HttpsError('failed-precondition', 'لا يجوز تضمين بيانات تواصل شخصية في اسم المستند');
+      }
+      sanitizedDocs.push({
+        docId: String(item.docId || db.collection('rp_verifications').doc().id).trim(),
+        docType,
+        fileName: fileName || docType,
+        storagePath,
+        status: String(item.status || 'uploaded').trim(),
+        uploadedByUid: uid,
+        uploadedAtMs: Number(item.uploadedAtMs || Date.now()),
+      });
+    }
+    if (action === 'submit' && sanitizedDocs.length === 0) {
+      throw new HttpsError('invalid-argument', 'يجب إرفاق مستند واحد على الأقل قبل تقديم طلب التوثيق');
+    }
+    const submitNote = String(d.note || '').trim();
+    if (detectContactLeakage(submitNote).blocked) {
+      throw new HttpsError('failed-precondition', 'لا يجوز تضمين أرقام هاتف أو روابط خارجية في ملاحظات التوثيق');
+    }
+
+    const prevSnap = await verRef.get();
+    const prevData = prevSnap.exists ? (prevSnap.data() || {}) : {};
+    const prevStatus = String(prevData.status || pData.verificationStatus || 'not_submitted');
+    const nextStatus = action === 'submit' ? 'under_review' : 'draft';
+    const nowMs = Date.now();
+    const historyEntry = {
+      actorUid: uid,
+      actorRole: actor.isAdmin ? 'admin' : 'owner',
+      timestampMs: nowMs,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
+      note: submitNote || (action === 'submit' ? 'تم تقديم طلب التوثيق للمراجعة' : 'تم حفظ مسودة طلب التوثيق'),
+      reviewedDocuments: sanitizedDocs.map((x) => x.docType),
+    };
+    const nextHistory = [...(Array.isArray(prevData.history) ? prevData.history : []), historyEntry];
+
+    await verRef.set({
+      projectId,
+      projectName: pData.name || projectId,
+      ownerUid: pData.ownerUid || uid,
+      submittedByUid: uid,
+      status: nextStatus,
+      documents: sanitizedDocs,
+      submitNote,
+      reviewNote: prevData.reviewNote || '',
+      history: nextHistory,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedAtMs: nowMs,
+      ...(action === 'submit' ? { submittedAtMs: nowMs } : {}),
+    }, { merge: true });
+
+    // Submitting NEVER self-verifies the complex; only Admin approval sets isVerified=true.
+    const keepVerified = prevStatus === 'verified' && action === 'save_draft';
+    await projRef.set({
+      verificationStatus: keepVerified ? 'verified' : nextStatus,
+      isVerified: keepVerified,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    await writeAudit(db, {
+      action: `rp_verification_${action}`,
+      actorUid: uid,
+      actorRole: actor.isAdmin ? 'admin' : 'owner',
+      projectId,
+      targetType: 'verification',
+      targetId: projectId,
+      metadata: { previousStatus: prevStatus, newStatus: nextStatus, docsCount: sanitizedDocs.length },
+    });
+
+    if (action === 'submit') {
+      await emitAdminNotifications(db, {
+        title: 'طلب توثيق مجمع سكني جديد',
+        body: `تم تقديم طلب توثيق للمجمع (${pData.name || projectId}) مع ${sanitizedDocs.length} مستندات للمراجعة.`,
+        type: 'rp_verification_submitted',
+        projectId,
+        requestId: projectId,
+        dedupeKey: `rp_ver_sub_${projectId}_${nowMs}`,
+        excludeUid: uid,
+      });
+    }
+
+    return { projectId, status: nextStatus, documentsCount: sanitizedDocs.length };
+  }
+
+  // Admin-only review actions
+  const adminActions = {
+    start_review: 'under_review',
+    request_documents: 'needs_documents',
+    approve: 'verified',
+    reject: 'rejected',
+    suspend: 'suspended',
+    expire: 'expired',
+  };
+
+  if (Object.prototype.hasOwnProperty.call(adminActions, action)) {
+    if (!actor.isAdmin) {
+      throw new HttpsError('permission-denied', 'قرارات مراجعة واعتماد توثيق المجمعات محصورة بالمدير الرئيسي فقط');
+    }
+    const nextStatus = adminActions[action];
+    const reviewNote = String(d.note || d.reviewNote || '').trim();
+    if (['request_documents', 'reject', 'suspend'].includes(action) && !reviewNote) {
+      throw new HttpsError('invalid-argument', 'يرجى توضيح السبب أو المستندات المطلوبة');
+    }
+    const expiresAtMs = d.expiresAtMs ? Number(d.expiresAtMs) : null;
+    const prevSnap = await verRef.get();
+    const prevData = prevSnap.exists ? (prevSnap.data() || {}) : {};
+    const prevStatus = String(prevData.status || pData.verificationStatus || 'not_submitted');
+    const docs = Array.isArray(prevData.documents) ? prevData.documents : [];
+    if (action === 'approve' && docs.length === 0) {
+      throw new HttpsError('failed-precondition', 'لا يمكن اعتماد توثيق المجمع دون وجود مستندات مرفوعة للمراجعة');
+    }
+    const nowMs = Date.now();
+    const reviewedDocuments = Array.isArray(d.reviewedDocuments)
+      ? d.reviewedDocuments.map((x) => String(x))
+      : docs.map((x) => String(x.docType || ''));
+
+    const historyEntry = {
+      actorUid: uid,
+      actorRole: 'admin',
+      timestampMs: nowMs,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
+      note: reviewNote || `تحديث حالة التوثيق إلى ${nextStatus}`,
+      reviewedDocuments,
+    };
+    const nextHistory = [...(Array.isArray(prevData.history) ? prevData.history : []), historyEntry];
+
+    await verRef.set({
+      projectId,
+      projectName: pData.name || projectId,
+      status: nextStatus,
+      reviewNote,
+      reviewedByAdminUid: uid,
+      reviewedAtMs: nowMs,
+      expiresAtMs: nextStatus === 'verified' ? expiresAtMs : null,
+      history: nextHistory,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedAtMs: nowMs,
+    }, { merge: true });
+
+    const isNowVerified = nextStatus === 'verified';
+    await projRef.set({
+      verificationStatus: nextStatus,
+      isVerified: isNowVerified,
+      legalDocsVerified: isNowVerified,
+      verificationNote: reviewNote,
+      verificationReviewedAtMs: nowMs,
+      verificationExpiresAtMs: isNowVerified ? expiresAtMs : null,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    await writeAudit(db, {
+      action: `rp_verification_${action}`,
+      actorUid: uid,
+      actorRole: 'admin',
+      projectId,
+      targetType: 'verification',
+      targetId: projectId,
+      metadata: {
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        reviewedDocumentsCount: reviewedDocuments.length,
+      },
+    });
+
+    const recipientUid = prevData.submittedByUid || pData.ownerUid;
+    if (recipientUid && recipientUid !== uid) {
+      const titles = {
+        under_review: 'بدء مراجعة توثيق المجمع السكني',
+        needs_documents: 'مطلوب استكمال مستندات توثيق المجمع',
+        verified: 'تم اعتماد توثيق المجمع السكني',
+        rejected: 'تم رفض طلب توثيق المجمع السكني',
+        suspended: 'تم إيقاف توثيق المجمع السكني',
+        expired: 'انتهت صلاحية توثيق المجمع السكني',
+      };
+      await emitNotificationSafe(db, {
+        recipientUid,
+        targetRole: 'owner',
+        title: titles[nextStatus] || 'تحديث حالة توثيق المجمع',
+        body: reviewNote
+          ? `${pData.name || projectId}: ${reviewNote}`
+          : `تم تحديث حالة توثيق المجمع ${pData.name || projectId}.`,
+        type: `rp_verification_${nextStatus}`,
+        projectId,
+        requestId: projectId,
+        dedupeKey: `rp_ver_${nextStatus}_${projectId}_${nowMs}`,
+      });
+    }
+
+    return { projectId, status: nextStatus, isVerified: isNowVerified };
+  }
+
+  throw new HttpsError('invalid-argument', `إجراء التوثيق غير مدعوم: ${action}`);
+}
+
+exports.rpManageVerification = onCall((req) => rpManageVerificationCore(req));
+
 exports.rpSendAppointmentReminders = onSchedule(
   { schedule: 'every 15 minutes', timeZone: 'Asia/Baghdad', maxInstances: 1 },
   async () => {
@@ -2721,3 +3005,4 @@ exports._rpManageAppointmentCore = rpManageAppointmentCore;
 exports._rpSendAppointmentRemindersCore = rpSendAppointmentRemindersCore;
 exports._rpManageBannerCore = rpManageBannerCore;
 exports._rpSaveSalesCenterSettingsCore = rpSaveSalesCenterSettingsCore;
+exports._rpManageVerificationCore = rpManageVerificationCore;

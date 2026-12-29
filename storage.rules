@@ -47,6 +47,16 @@ service firebase.storage {
       allow read: if admin();
       allow write: if false;
     }
+    // G148 Residential Complex Verification Private Documents (ZERO public read; strictly admin or project owner)
+    match /rp_verifications/{projectId}/{uid}/{fileName} {
+      allow read: if admin() || (isRpOwnerStorage(projectId) && request.auth.uid == uid);
+      allow create: if (admin() || isRpOwnerStorage(projectId)) &&
+        signedIn() && request.auth.uid == uid &&
+        request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024;
+      allow update, delete: if admin();
+    }
     // G59/G67 Residential Projects Approved Public Media:
     // - Public `get` is strictly gated to published & visible projects only (blocks unapproved/draft media leaks).
     // - Draft/unpublished project media is accessible only to admin(), assigned RP manager, or assigned RP owner.

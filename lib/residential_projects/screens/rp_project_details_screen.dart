@@ -6,6 +6,7 @@ import '../widgets/rp_crystal_theme.dart';
 import '../widgets/rp_design_system.dart';
 import '../widgets/rp_map_masterplan_view.dart';
 import '../widgets/rp_media_gallery.dart';
+import '../widgets/rp_verified_badge.dart';
 import 'rp_appointments_screens.dart';
 import 'rp_unit_details_screen.dart';
 
@@ -692,12 +693,20 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              p.name,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  p.name,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                if (p.isVerified) const RpVerifiedBadge(),
+                              ],
                             ),
                             if (p.nameEn.isNotEmpty || p.commercialName.isNotEmpty)
                               Text(

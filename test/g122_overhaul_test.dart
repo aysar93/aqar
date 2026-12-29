@@ -46,8 +46,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('المجمعات السكنية (1)'), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+    // G143/G146: decorative carousel arrows intentionally removed
+    expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
   });
 
   testWidgets(

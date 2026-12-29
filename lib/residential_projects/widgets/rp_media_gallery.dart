@@ -219,32 +219,42 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
               key: const ValueKey('rp_hero_complex_logo'),
               bottom: 12,
               right: 14,
-              child: Container(
-                width: 52,
-                height: 52,
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.92),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: RpPalette.gold.withValues(alpha: 0.72),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.28),
-                      blurRadius: 10,
-                      offset: const Offset(0, 4),
+              child: CachedNetworkImage(
+                imageUrl: widget.logoUrl.trim(),
+                imageBuilder: (_, provider) => Container(
+                  width: 60,
+                  height: 60,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.94),
+                    border: Border.all(
+                      color: RpPalette.gold,
+                      width: 2,
                     ),
-                  ],
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.32),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: ClipOval(
+                      child: Image(
+                        image: provider,
+                        width: double.infinity,
+                        height: double.infinity,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.center,
+                      ),
+                    ),
+                  ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: CachedNetworkImage(
-                  imageUrl: widget.logoUrl.trim(),
-                  fit: BoxFit.contain,
-                  alignment: Alignment.center,
-                  errorWidget: (_, __, ___) => const SizedBox.shrink(),
-                ),
+                placeholder: (_, __) => const SizedBox.shrink(),
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
         ],

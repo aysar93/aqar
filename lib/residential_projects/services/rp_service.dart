@@ -233,6 +233,9 @@ class RpService {
   Future<Map<String, dynamic>> saveStructure(Map<String, dynamic> data) =>
       _call('rpSaveStructure', data);
 
+  Future<Map<String, dynamic>> manageVerification(Map<String, dynamic> data) =>
+      _call('rpManageVerification', data);
+
   Future<Map<String, dynamic>> submitMediationRequest(
           Map<String, dynamic> data) =>
       _call('rpSubmitMediationRequest', data);

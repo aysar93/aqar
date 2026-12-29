@@ -5,6 +5,7 @@ import '../widgets/rp_design_system.dart';
 import '../widgets/rp_notifications_center.dart';
 import '../widgets/rp_mediation_dialogs.dart';
 import '../widgets/rp_portal_drawer.dart';
+import 'rp_verification_screen.dart';
 
 class RpOwnerPortalScreen extends StatefulWidget {
   const RpOwnerPortalScreen({
@@ -49,6 +50,7 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
     RpPortalSection(group: 'طلبات المنصة', title: 'الردود والعروض', icon: Icons.request_quote_outlined),
     RpPortalSection(group: 'طلبات المنصة', title: 'المواعيد والمبيعات', icon: Icons.handshake_outlined),
     RpPortalSection(group: 'المستندات والتقارير', title: 'المستندات', icon: Icons.folder_shared_outlined),
+    RpPortalSection(group: 'المستندات والتقارير', title: 'توثيق المجمع السكني', icon: Icons.verified_user_outlined),
     RpPortalSection(group: 'المستندات والتقارير', title: 'التقارير', icon: Icons.bar_chart_outlined),
   ];
 
@@ -286,6 +288,13 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
             ),
           );
         },
+      );
+    }
+    if (_selectedIdx == 10) {
+      return RpComplexVerificationView(
+        projects: _projects,
+        service: _service,
+        onRefreshParent: _load,
       );
     }
     final label = _sections[_selectedIdx].title;

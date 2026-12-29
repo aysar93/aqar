@@ -81,7 +81,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('المشاريع السكنية'), findsOneWidget);
+      expect(find.text('المجمعات السكنية (2)'), findsOneWidget);
       expect(find.textContaining('2'), findsWidgets);
       expect(find.text('مجمع النخيل السكني'), findsOneWidget);
       expect(find.text('أبراج الفلوجة الجديدة'), findsOneWidget);

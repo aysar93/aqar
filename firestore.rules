@@ -1841,6 +1841,14 @@ match /rp_appointment_slots/{slotId} {
   allow read, write: if false;
 }
 
+// Residential Complex Verification records (100% server-authoritative via `rpManageVerification` Cloud Function).
+// Read access is strictly limited to active Admins and the authorized residential project owner (`isRpOwner(projectId)`).
+// Customers, project managers/supervisors (`isRpManager`), and unrelated owners are denied read access.
+match /rp_verifications/{projectId} {
+  allow read: if activeUser() && (isAdmin() || isRpOwner(projectId));
+  allow write: if false;
+}
+
 // Central Property Publish Limits (server-authoritative reads/writes only via Cloud Functions).
 match /settings/property_publish_limits {
   allow read: if false;
