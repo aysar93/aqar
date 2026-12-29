@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../bookings/booking_storage_resolver.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import 'rp_mediation_dialogs.dart';
@@ -255,7 +256,7 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
     try {
       final trimmed = url.trim();
       if (!trimmed.startsWith('https://')) return;
-      final ref = FirebaseStorage.instance.refFromURL(trimmed);
+      final ref = BookingStorageResolver.refFor(trimmed);
       // Delete ONLY files strictly owned by this project's units namespace
       if (!ref.fullPath.startsWith('rp_media/$projectId/units/')) return;
       await ref.delete();
@@ -999,7 +1000,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
     final ts = DateTime.now().millisecondsSinceEpoch;
     final objectPath =
         'rp_media/${widget.projectId}/units/${unitScope}_${ts}_$idx.jpg';
-    final ref = FirebaseStorage.instance.ref(objectPath);
+    final ref = BookingStorageResolver.refFor(objectPath);
     await ref.putFile(
       file,
       SettableMetadata(contentType: 'image/jpeg'),

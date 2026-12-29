@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../bookings/booking_storage_resolver.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_verified_badge.dart';
@@ -150,7 +151,7 @@ class _RpComplexVerificationViewState extends State<RpComplexVerificationView> {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final storagePath =
           'rp_verifications/${p.projectId}/$uid/${ts}_$docType.jpg';
-      final ref = FirebaseStorage.instance.ref(storagePath);
+      final ref = BookingStorageResolver.refFor(storagePath);
       await ref.putFile(
         File(picked.path),
         SettableMetadata(contentType: 'image/jpeg'),
