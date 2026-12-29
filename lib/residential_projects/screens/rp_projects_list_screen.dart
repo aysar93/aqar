@@ -1306,6 +1306,12 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                       ),
                     ),
                   ),
+                  if (p.isVerified)
+                    const Positioned(
+                      bottom: 10,
+                      right: 10,
+                      child: RpVerifiedBadge(size: 22),
+                    ),
                   if (imgs.length > 1)
                     Positioned(
                       bottom: 10,
@@ -1344,26 +1350,15 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                     children: [
                       Expanded(
                         flex: 3,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                p.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: widget.textColor,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            if (p.isVerified) ...[
-                              const SizedBox(width: 6),
-                              const RpVerifiedBadge(compact: true),
-                            ],
-                          ],
+                        child: Text(
+                          p.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: widget.textColor,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                       if (p.startingPrice > 0) ...[

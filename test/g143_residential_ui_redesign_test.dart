@@ -549,7 +549,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.byType(RpVerifiedBadge), findsOneWidget);
+    // G149: icon-only badge (no text label on page)
+    expect(find.text('مجمع موثّق'), findsNothing);
+    // Tapping badge opens dialog without explanatory paragraph
+    await tester.tap(find.byType(RpVerifiedBadge));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('مجمع موثّق'), findsOneWidget);
+    expect(find.textContaining('تمت مراجعة المستندات'), findsNothing);
+    await tester.tap(find.text('حسناً'));
+    await tester.pump(const Duration(milliseconds: 300));
 
     // Unverified project MUST NOT show RpVerifiedBadge
     await tester.pumpWidget(

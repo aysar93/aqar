@@ -609,7 +609,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
           slivers: [
             // 1–4. Collapsing SliverAppBar Hero Gallery + Persistent Back / Share / Favorite
             SliverAppBar(
-              expandedHeight: 310,
+              expandedHeight: p.logoUrl.trim().isNotEmpty ? 342 : 310,
               pinned: true,
               backgroundColor: RpPalette.navy,
               foregroundColor: Colors.white,
@@ -665,49 +665,92 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                 ),
               ],
               flexibleSpace: FlexibleSpaceBar(
-                background: RpHeroGallery(
-                  images: _heroImages,
-                  totalMediaCount: _heroImages.length + p.videos.length,
-                  isFavorite: _isFavorite,
-                  logoUrl: p.logoUrl,
-                  showTopActions: false,
-                  onBack: () => Navigator.maybePop(context),
-                  onShare: _shareProject,
-                  onToggleFavorite: _toggleFavorite,
-                  onOpenMap: _openMap,
+                background: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Column(
+                      children: [
+                        Expanded(
+                          child: RpHeroGallery(
+                            images: _heroImages,
+                            totalMediaCount:
+                                _heroImages.length + p.videos.length,
+                            isFavorite: _isFavorite,
+                            showTopActions: false,
+                            onBack: () => Navigator.maybePop(context),
+                            onShare: _shareProject,
+                            onToggleFavorite: _toggleFavorite,
+                            onOpenMap: _openMap,
+                          ),
+                        ),
+                        if (p.logoUrl.trim().isNotEmpty)
+                          Container(height: 32, color: bg),
+                      ],
+                    ),
+                    if (p.logoUrl.trim().isNotEmpty)
+                      Positioned(
+                        key: const ValueKey('rp_hero_complex_logo'),
+                        bottom: 0,
+                        right: 16,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            RpComplexCircularLogo(
+                              logoUrl: p.logoUrl,
+                              size: 64,
+                            ),
+                            if (p.isVerified) ...[
+                              const SizedBox(width: 6),
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 4),
+                                child: RpVerifiedBadge(size: 22),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
 
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  p.logoUrl.trim().isNotEmpty ? 10 : 14,
+                  16,
+                  92,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                  // 5–7. Name, Status Badge & Location
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                      // 5–7. Name, Status Badge & Location
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  p.name,
-                                  style: const TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      p.name,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if (p.isVerified &&
+                                        p.logoUrl.trim().isEmpty)
+                                      const RpVerifiedBadge(size: 20),
+                                  ],
                                 ),
-                                if (p.isVerified) const RpVerifiedBadge(),
-                              ],
-                            ),
                             if (p.nameEn.isNotEmpty || p.commercialName.isNotEmpty)
                               Text(
                                 p.commercialName.isNotEmpty

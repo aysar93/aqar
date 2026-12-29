@@ -214,51 +214,61 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
               ],
             ),
           ),
-          if (widget.logoUrl.trim().isNotEmpty)
-            Positioned(
-              key: const ValueKey('rp_hero_complex_logo'),
-              bottom: 12,
-              right: 14,
-              child: CachedNetworkImage(
-                imageUrl: widget.logoUrl.trim(),
-                imageBuilder: (_, provider) => Container(
-                  width: 60,
-                  height: 60,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withValues(alpha: 0.94),
-                    border: Border.all(
-                      color: RpPalette.gold,
-                      width: 2,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.32),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: ClipOval(
-                      child: Image(
-                        image: provider,
-                        width: double.infinity,
-                        height: double.infinity,
-                        fit: BoxFit.cover,
-                        alignment: Alignment.center,
-                      ),
-                    ),
-                  ),
-                ),
-                placeholder: (_, __) => const SizedBox.shrink(),
-                errorWidget: (_, __, ___) => const SizedBox.shrink(),
-              ),
-            ),
         ],
       ),
+    );
+  }
+}
+
+/// Full-bleed circular residential complex logo matching OfficeProfileScreen's _HeroLogo.
+/// Fills the entire circle via ClipOval + BoxFit.cover with zero inner gaps.
+/// Disappears completely if [logoUrl] is empty or fails to load.
+class RpComplexCircularLogo extends StatelessWidget {
+  const RpComplexCircularLogo({
+    super.key,
+    required this.logoUrl,
+    this.size = 64,
+  });
+
+  final String logoUrl;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = logoUrl.trim();
+    if (trimmed.isEmpty) return const SizedBox.shrink();
+    return CachedNetworkImage(
+      imageUrl: trimmed,
+      imageBuilder: (_, provider) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: RpPalette.gold,
+            width: 2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.30),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ClipOval(
+          child: Image(
+            image: provider,
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          ),
+        ),
+      ),
+      placeholder: (_, __) => const SizedBox.shrink(),
+      errorWidget: (_, __, ___) => const SizedBox.shrink(),
     );
   }
 }
