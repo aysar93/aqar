@@ -105,6 +105,7 @@ void main() {
                 reelsStream: emptyStream,
                 reportsStream: emptyStream,
                 auditStream: emptyStream,
+                mediaReviewsStream: emptyStream,
               ),
             ),
           );

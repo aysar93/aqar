@@ -27,6 +27,7 @@ class _AdminChatListScreenState extends State<AdminChatListScreen> {
   Color get _card => _isDark ? const Color(0xff1E293B) : Colors.white;
   Color get _onSurface => _isDark ? Colors.white : const Color(0xFF0F172A);
 
+  final TextEditingController _searchController = TextEditingController();
   String _search = '';
   int _tab = 0;
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _chatsStream;
@@ -37,6 +38,12 @@ class _AdminChatListScreenState extends State<AdminChatListScreen> {
   Query<Map<String, dynamic>> get _chatsQuery => FirebaseFirestore.instance
       .collection('chats')
       .orderBy('updatedAt', descending: true);
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -374,6 +381,7 @@ class _AdminChatListScreenState extends State<AdminChatListScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
       child: TextField(
+        controller: _searchController,
         onChanged: (value) => setState(() => _search = value),
         textDirection: TextDirection.rtl,
         textInputAction: TextInputAction.search,
@@ -385,7 +393,10 @@ class _AdminChatListScreenState extends State<AdminChatListScreen> {
           suffixIcon: _search.isEmpty
               ? null
               : IconButton(
-                  onPressed: () => setState(() => _search = ''),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _search = '');
+                  },
                   icon: Icon(Icons.clear_rounded,
                       color: _onSurface.withValues(alpha: 0.38), size: 19),
                   tooltip: 'مسح البحث',

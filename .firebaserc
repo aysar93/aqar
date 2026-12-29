@@ -9,6 +9,13 @@
           "aqar-9f3f9-media-canary"
         ]
       }
+    },
+    "aqar-bookings-test-20261009": {
+      "storage": {
+        "media-canary": [
+          "aqar-bookings-test-20261009.firebasestorage.app"
+        ]
+      }
     }
   }
 }

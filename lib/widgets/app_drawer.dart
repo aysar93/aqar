@@ -33,6 +33,10 @@ import '../office/services/office_service.dart';
 import '../office/models/office_model.dart';
 import '../representatives/rep/rep_dashboard_screen.dart';
 import '../bookings/admin/booking_finance_reviewer_dashboard_screen.dart';
+import '../residential_projects/screens/rp_projects_list_screen.dart';
+import '../residential_projects/screens/rp_admin_dashboard_screen.dart';
+import '../residential_projects/screens/rp_manager_portal_screen.dart';
+import '../residential_projects/screens/rp_owner_portal_screen.dart';
 
 class AppDrawer extends StatefulWidget {
   const AppDrawer({super.key});
@@ -666,6 +670,19 @@ class _AppDrawerState extends State<AppDrawer> {
                         ]),
                       compactSection([
                       drawerItem(
+                        Icons.apartment_rounded,
+                        "المشاريع السكنية",
+                        () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const RpProjectsListScreen(),
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(height: 1),
+                      drawerItem(
                         Icons.query_stats_rounded,
                         " اسعار العقارات",
                         () {
@@ -780,8 +797,52 @@ class _AppDrawerState extends State<AppDrawer> {
                             },
                           ),
                         ]),
+                      if (userProvider.canManageResidentialProjects)
+                        compactSection([
+                          drawerItem(
+                            Icons.supervisor_account_rounded,
+                            "بوابة مشرف المشاريع السكنية",
+                            () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const RpManagerPortalScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ]),
+                      if (userProvider.isResidentialProjectOwner)
+                        compactSection([
+                          drawerItem(
+                            Icons.business_center_rounded,
+                            "بوابة مالك المشروع السكني",
+                            () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const RpOwnerPortalScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ]),
                       if (isAdmin)
                         compactSection([
+                          drawerItem(
+                            Icons.domain_rounded,
+                            "إدارة المشاريع السكنية",
+                            () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      const RpAdminDashboardScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const Divider(height: 1),
                           drawerItem(
                             Icons.admin_panel_settings_rounded,
                             "لوحة الإدارة",

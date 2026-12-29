@@ -2,6 +2,7 @@ import '../../services/trusted_inbox.dart';
 import '../../moderation/content_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../../analytics/services/app_activity_service.dart';
 
@@ -558,98 +559,128 @@ class _AddPropertyScreenState extends State<AddPropertyScreen> {
 
       property.imageUrls = imageUrls;
 
-      final counterRef =
-          FirebaseFirestore.instance.collection('settings').doc('properties');
-
-      final nextNumber = await FirebaseFirestore.instance.runTransaction<int>(
-        (transaction) async {
-          final snapshot = await transaction.get(counterRef);
-          int lastNumber = 0;
-
-          if (snapshot.exists) {
-            final storedValue = snapshot.data()?['lastNumber'];
-            if (storedValue is num) {
-              lastNumber = storedValue.toInt();
-            }
-          }
-
-          final newNumber = lastNumber + 1;
-
-          transaction.set(
-            counterRef,
-            {"lastNumber": newNumber},
-            SetOptions(merge: true),
-          );
-
-          return newNumber;
-        },
-      );
-
-      final propertyReference =
-          FirebaseFirestore.instance.collection('properties').doc();
-
       final isVerifiedOffice =
           activeOffice != null && activeOffice.isVerified == true;
       final propertyStatus = isVerifiedOffice ? 'approved' : 'pending';
 
+      final idempotencyKey =
+          '${user.uid}_${DateTime.now().microsecondsSinceEpoch}';
+      final payload = <String, dynamic>{
+        "adType": property.adType,
+        "propertyType": property.propertyType,
+        "title": property.title.trim(),
+        "price": property.price,
+        "views": 0,
+        "negotiable": property.negotiable,
+        "images": property.imageUrls,
+        "imageUrl": property.imageUrls.isNotEmpty
+            ? property.imageUrls.first
+            : "",
+        "city": property.city.trim(),
+        "district": property.district.trim(),
+        "landmark": property.landmark.trim(),
+        "latitude": property.latitude,
+        "longitude": property.longitude,
+        "hasMapLocation": property.hasMapLocation,
+        "rooms": property.rooms,
+        "bathrooms": property.bathrooms,
+        "livingRooms": property.livingRooms,
+        "parking": property.parking,
+        "area": property.area,
+        "frontage": property.frontage,
+        "depth": property.depth,
+        "floors": property.floors,
+        "apartmentFloor": property.apartmentFloor,
+        "unitsCount": property.unitsCount,
+        "buildYear": property.buildYear,
+        "documentType": property.documentType,
+        "furnitureStatus": property.furnitureStatus,
+        "description": property.description.trim(),
+        "features": property.features,
+        "ownerPhone": _normalizePhone(property.phone),
+        "ownerWhatsapp": property.whatsapp.trim().isEmpty
+            ? ""
+            : _normalizePhone(property.whatsapp),
+        "userId": user.uid,
+        "publisherUid": user.uid,
+        "officeId": officeId,
+        "officeName": activeOffice?.name ?? "",
+        "officeLogoUrl": officeLogoUrl,
+        "isOfficeProperty": activeOffice != null,
+        "publisherEmail": user.email ?? "",
+        "publisherName": publisherName,
+        "publisherPhotoUrl": publisherPhoto,
+        "publisherPhoto": publisherPhoto,
+        "publisherAccountType": accountType,
+        "publisherVerified": isVerified,
+        "status": propertyStatus,
+        "videoUrl": property.videoUrl ?? "",
+        "videoThumbnailUrl": property.videoThumbnailUrl ?? "",
+      };
+
+      String publishedPropertyId;
+      try {
+        final callRes = await FirebaseFunctions.instance
+            .httpsCallable('publishPropertyWithLimit')
+            .call(<String, dynamic>{
+          'idempotencyKey': idempotencyKey,
+          'propertyData': payload,
+        });
+        final data = callRes.data is Map
+            ? Map<String, dynamic>.from(callRes.data as Map)
+            : <String, dynamic>{};
+        publishedPropertyId = (data['propertyId'] ?? '').toString().trim();
+        if (publishedPropertyId.isEmpty) {
+          throw StateError('missing_property_id');
+        }
+      } on FirebaseFunctionsException catch (fe) {
+        if (fe.code == 'resource-exhausted') {
+          if (mounted) {
+            setState(() => isPublishing = false);
+            await showDialog<void>(
+              context: context,
+              builder: (ctx) => Directionality(
+                textDirection: TextDirection.rtl,
+                child: AlertDialog(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  title: const Text(
+                    'وصلت إلى الحد المسموح لنشر العقارات اليوم.',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  content: Text(
+                    fe.message?.trim().isNotEmpty == true
+                        ? fe.message!.trim()
+                        : 'يمكنك المحاولة مجدداً بعد تجدد الحد اليومي.',
+                    style: const TextStyle(height: 1.5),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFC5A16B),
+                        foregroundColor: const Color(0xFF0F172A),
+                      ),
+                      child: const Text('حسناً'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          return;
+        }
+        rethrow;
+      }
+
+      final propertyReference = FirebaseFirestore.instance
+          .collection('properties')
+          .doc(publishedPropertyId);
       await AppActivityService.instance.recordSuccessfulAction(
-          () => propertyReference.set({
-                "adType": property.adType,
-                "propertyType": property.propertyType,
-                "title": property.title.trim(),
-                "price": property.price,
-                // Ordered catalog queries require an explicit initial value.
-                // This is part of the existing creation write, not a recount.
-                "views": 0,
-                "negotiable": property.negotiable,
-                "images": property.imageUrls,
-                "imageUrl": property.imageUrls.isNotEmpty
-                    ? property.imageUrls.first
-                    : "",
-                "city": property.city.trim(),
-                "district": property.district.trim(),
-                "landmark": property.landmark.trim(),
-                "latitude": property.latitude,
-                "longitude": property.longitude,
-                "hasMapLocation": property.hasMapLocation,
-                "rooms": property.rooms,
-                "bathrooms": property.bathrooms,
-                "livingRooms": property.livingRooms,
-                "parking": property.parking,
-                "area": property.area,
-                "frontage": property.frontage,
-                "depth": property.depth,
-                "floors": property.floors,
-                "apartmentFloor": property.apartmentFloor,
-                "unitsCount": property.unitsCount,
-                "buildYear": property.buildYear,
-                "documentType": property.documentType,
-                "furnitureStatus": property.furnitureStatus,
-                "description": property.description.trim(),
-                "features": property.features,
-                "ownerPhone": _normalizePhone(property.phone),
-                "ownerWhatsapp": property.whatsapp.trim().isEmpty
-                    ? ""
-                    : _normalizePhone(property.whatsapp),
-                "adNumber": nextNumber,
-                "userId": user.uid,
-                "publisherUid": user.uid,
-                "officeId": officeId,
-                "officeName": activeOffice?.name ?? "",
-                "officeLogoUrl": officeLogoUrl,
-                "isOfficeProperty": activeOffice != null,
-                "publisherEmail": user.email ?? "",
-                "publisherName": publisherName,
-                "publisherPhotoUrl": publisherPhoto,
-                "publisherPhoto": publisherPhoto,
-                "publisherAccountType": accountType,
-                "publisherVerified": isVerified,
-                "status": propertyStatus,
-                "videoUrl": property.videoUrl ?? "",
-                "videoThumbnailUrl": property.videoThumbnailUrl ?? "",
-                "createdAt": FieldValue.serverTimestamp(),
-              }),
-          actorUid: user.uid);
+        () async {},
+        actorUid: user.uid,
+      );
 
       // Upload optional property video AFTER creating the property document so the
       // R2 Worker can verify server-side property ownership against Firestore.

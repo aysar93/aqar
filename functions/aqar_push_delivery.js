@@ -22,6 +22,8 @@ const DATA_KEYS = [
   'commentId',
   'replyId',
   'requestId',
+  'projectId',
+  'targetRole',
   'subscriptionId',
   'unreadCount',
 ];

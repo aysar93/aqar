@@ -19,6 +19,7 @@ class BookingAdminDashboardScreen extends StatefulWidget {
   final Stream<QuerySnapshot<Map<String, dynamic>>>? reelsStream;
   final Stream<QuerySnapshot<Map<String, dynamic>>>? reportsStream;
   final Stream<QuerySnapshot<Map<String, dynamic>>>? auditStream;
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? mediaReviewsStream;
 
   const BookingAdminDashboardScreen({
     super.key,
@@ -27,6 +28,7 @@ class BookingAdminDashboardScreen extends StatefulWidget {
     this.reelsStream,
     this.reportsStream,
     this.auditStream,
+    this.mediaReviewsStream,
   });
 
   @override
@@ -147,7 +149,10 @@ class _BookingAdminDashboardScreenState
                 venuesStream: widget.venuesStream,
               ),
               BookingAdminVenuesTab(venuesStream: widget.venuesStream),
-              BookingAdminMediaReviewsTab(venuesStream: widget.venuesStream),
+              BookingAdminMediaReviewsTab(
+                venuesStream: widget.venuesStream,
+                reviewsStream: widget.mediaReviewsStream,
+              ),
               const BookingAdminDisputesTab(),
               BookingAdminReelsTab(
                   reelsStream: widget.reelsStream,

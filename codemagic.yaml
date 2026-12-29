@@ -22,7 +22,7 @@ workflows:
     max_build_duration: 60
 
     environment:
-      flutter: stable
+      flutter: 3.44.8
       xcode: latest
 
     cache:
@@ -37,7 +37,11 @@ workflows:
         script: swift tools/configure_ios_entitlements.swift
 
       - name: Run automated tests
-        script: flutter test
+        script: |
+          flutter test \
+            --dart-define=MEDIA_UPLOAD_URL=http://127.0.0.1:9396/uploadMedia \
+            --dart-define=MEDIA_PRIVATE_READ_URL=http://127.0.0.1:9396/readPrivateMedia \
+            --dart-define=MEDIA_CLEANUP_URL=
 
       - name: Build iPhone Simulator app without signing
         script: flutter build ios --simulator --debug
@@ -78,7 +82,7 @@ workflows:
         # Single source of truth is pubspec.yaml (`version: X.Y.Z+N`);
         # Build script verifies parity and resolves build-name/build-number from pubspec.yaml.
         APP_BUILD_NAME: "1.0.9"
-        APP_BUILD_NUMBER: "30"
+        APP_BUILD_NUMBER: "33"
       flutter: 3.44.8
       xcode: latest
 

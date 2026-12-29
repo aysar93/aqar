@@ -36,6 +36,7 @@ class AddBannerScreen extends StatefulWidget {
 class _AddBannerScreenState extends State<AddBannerScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _subtitleController;
+  late final TextEditingController _ctaTextController;
   late final TextEditingController _orderController;
   late final TextEditingController _externalUrlController;
 
@@ -66,6 +67,9 @@ class _AddBannerScreenState extends State<AddBannerScreen> {
     );
     _subtitleController = TextEditingController(
       text: banner?.subtitle ?? '',
+    );
+    _ctaTextController = TextEditingController(
+      text: banner?.effectiveCtaText ?? '',
     );
     _orderController = TextEditingController(
       text: (banner?.order ?? 1).toString(),
@@ -102,6 +106,7 @@ class _AddBannerScreenState extends State<AddBannerScreen> {
   void dispose() {
     _titleController.dispose();
     _subtitleController.dispose();
+    _ctaTextController.dispose();
     _orderController.dispose();
     _externalUrlController.dispose();
     super.dispose();
@@ -217,10 +222,12 @@ class _AddBannerScreenState extends State<AddBannerScreen> {
         throw Exception('تعذر تجهيز صورة البنر.');
       }
 
+      final trimmedCta = _ctaTextController.text.trim();
       final banner = BannerModel(
         id: widget.banner?.id ?? '',
         title: _titleController.text.trim(),
         subtitle: _subtitleController.text.trim(),
+        ctaText: trimmedCta.isEmpty ? null : trimmedCta,
         imageUrl: imageUrl,
         type: _selectedType,
         targetId: _targetId,
@@ -239,6 +246,7 @@ class _AddBannerScreenState extends State<AddBannerScreen> {
           'banner': {
             'title': banner.title,
             'subtitle': banner.subtitle,
+            if (trimmedCta.isNotEmpty) 'ctaText': trimmedCta,
             'type': banner.type,
             'targetId': banner.targetId,
             'isActive': banner.isActive,
@@ -467,6 +475,16 @@ class _AddBannerScreenState extends State<AddBannerScreen> {
                 onPick: _pickImage,
               ),
               const SizedBox(height: 16),
+              TextField(
+                controller: _ctaTextController,
+                maxLength: 40,
+                decoration: const InputDecoration(
+                  labelText: 'نص الزر (اختياري)',
+                  hintText: 'مثال: احجز الآن أو شاهد التفاصيل (اتركه فارغاً لإخفاء الزر)',
+                  prefixIcon: Icon(Icons.touch_app_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: _orderController,
                 keyboardType: TextInputType.number,

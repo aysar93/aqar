@@ -13,12 +13,21 @@ import '../office/screens/office_profile_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../screens/admin/admin_chat_screen.dart';
+import '../residential_projects/models/rp_models.dart';
+import '../residential_projects/screens/rp_admin_dashboard_screen.dart';
+import '../residential_projects/screens/rp_appointments_screens.dart';
+import '../residential_projects/screens/rp_manager_portal_screen.dart';
+import '../residential_projects/screens/rp_owner_portal_screen.dart';
+import '../residential_projects/screens/rp_project_details_screen.dart';
+import '../residential_projects/services/rp_service.dart';
+import '../residential_projects/widgets/rp_notifications_center.dart';
 
 enum NotificationDestinationKind {
   booking,
   bookingVenue,
   property,
   office,
+  residentialProject,
   chat,
   notificationsInbox,
 }
@@ -85,8 +94,16 @@ class NotificationNavigationService {
     final type = (data['type'] ?? 'general').toString().trim();
     final propertyId = (data['propertyId'] ?? '').toString().trim();
     final officeId = (data['officeId'] ?? '').toString().trim();
+    final projectId = (data['projectId'] ?? '').toString().trim();
     final chatId = (data['chatId'] ?? '').toString().trim();
     final venueId = (data['venueId'] ?? '').toString().trim();
+
+    if (type.startsWith('rp_')) {
+      return NotificationDestination(
+        kind: NotificationDestinationKind.residentialProject,
+        targetId: projectId.isNotEmpty ? projectId : type,
+      );
+    }
 
     switch (type) {
       case 'booking_venue':
@@ -123,6 +140,16 @@ class NotificationNavigationService {
           return NotificationDestination(
             kind: NotificationDestinationKind.office,
             targetId: officeId,
+          );
+        }
+        return const NotificationDestination(
+          kind: NotificationDestinationKind.notificationsInbox,
+        );
+      case 'rp_project':
+        if (projectId.isNotEmpty) {
+          return NotificationDestination(
+            kind: NotificationDestinationKind.residentialProject,
+            targetId: projectId,
           );
         }
         return const NotificationDestination(
@@ -282,6 +309,41 @@ class NotificationNavigationService {
         'chatId=$chatId',
       );
 
+      if (type.startsWith('rp_') && type != 'rp_project') {
+        final targetRole = (data['targetRole'] ?? '').toString().trim();
+        final projectId = (data['projectId'] ?? '').toString().trim();
+        final allowedRole = await _canOpenResidentialRoleTarget(targetRole);
+        if (!context.mounted) return;
+        if (targetRole == 'admin' && allowedRole) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpAdminDashboardScreen()),
+          );
+        } else if (targetRole == 'manager' && allowedRole) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpManagerPortalScreen()),
+          );
+        } else if (targetRole == 'owner' && allowedRole) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const RpOwnerPortalScreen()),
+          );
+        } else if (type.contains('appointment') && targetRole != 'admin' && targetRole != 'manager' && targetRole != 'owner') {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  RpCustomerAppointmentsScreen(service: RpService()),
+            ),
+          );
+        } else if (projectId.isNotEmpty && !projectId.contains('/')) {
+          await _openResidentialProject(context, projectId);
+        } else {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+                builder: (_) => const RpNotificationsCenterScreen()),
+          );
+        }
+        return;
+      }
+
       switch (type) {
         case 'booking':
           final bookingId = bookingNotificationId(data);
@@ -402,6 +464,12 @@ class NotificationNavigationService {
             );
           }
           break;
+        case 'rp_project':
+          final projectId = (data['projectId'] ?? '').toString().trim();
+          if (projectId.isNotEmpty) {
+            await _openResidentialProject(context, projectId);
+          }
+          break;
 
         // ============================
         // رسالة محادثة
@@ -431,6 +499,40 @@ class NotificationNavigationService {
       }
     } finally {
       _navigationInProgress = false;
+    }
+  }
+
+  /// Validates that a deep-link `targetRole` matches the signed-in user's
+  /// server-stored role/assignments before opening a privileged portal.
+  static Future<bool> _canOpenResidentialRoleTarget(String targetRole) async {
+    if (targetRole != 'admin' &&
+        targetRole != 'manager' &&
+        targetRole != 'owner') {
+      return true;
+    }
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid.isEmpty) return false;
+      final db = FirebaseFirestore.instance;
+      final userSnap = await db.collection('users').doc(uid).get();
+      final userData = userSnap.data() ?? const <String, dynamic>{};
+      final isAdmin =
+          userData['isAdmin'] == true || userData['role'] == 'admin';
+      if (targetRole == 'admin') return isAdmin;
+      if (isAdmin) return true;
+      if (targetRole == 'manager') {
+        return userData['canManageResidentialProjects'] == true ||
+            (userData['assignedResidentialProjectIds'] is List &&
+                (userData['assignedResidentialProjectIds'] as List).isNotEmpty);
+      }
+      if (targetRole == 'owner') {
+        return userData['isResidentialProjectOwner'] == true ||
+            (userData['ownedResidentialProjectIds'] is List &&
+                (userData['ownedResidentialProjectIds'] as List).isNotEmpty);
+      }
+      return false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -678,6 +780,39 @@ class NotificationNavigationService {
           context,
           'تعذر فتح المكتب',
         );
+      }
+    }
+  }
+
+  static Future<void> _openResidentialProject(
+    BuildContext context,
+    String projectId,
+  ) async {
+    try {
+      final snap =
+          await _firestore.collection('rp_projects').doc(projectId).get();
+      if (!snap.exists || snap.data() == null) {
+        if (context.mounted) {
+          _showMessage(context, 'المجمع السكني غير موجود أو غير متاح');
+        }
+        return;
+      }
+      final project = RpProject.fromMap({...snap.data()!, 'projectId': snap.id});
+      if (project.status != 'published' || !project.isVisible) {
+        if (context.mounted) {
+          _showMessage(context, 'المجمع غير متاح للعرض حالياً');
+        }
+        return;
+      }
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => RpProjectDetailsScreen(project: project),
+        ),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        _showMessage(context, 'تعذر فتح المجمع السكني');
       }
     }
   }

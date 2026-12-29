@@ -56,6 +56,9 @@ class BannerService {
           'banner': {
             'title': (merged['title'] ?? '').toString(),
             'subtitle': (merged['subtitle'] ?? '').toString(),
+            if (merged['ctaText'] is String &&
+                (merged['ctaText'] as String).trim().isNotEmpty)
+              'ctaText': (merged['ctaText'] as String).trim(),
             'type': (merged['type'] ?? 'external').toString(),
             'targetId': (merged['targetId'] ?? '').toString(),
             'isActive': merged['isActive'] == true,

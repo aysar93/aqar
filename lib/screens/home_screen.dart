@@ -24,6 +24,7 @@ import '../models/property_model.dart';
 import 'all_properties_screen.dart';
 import '../features/property_map/screens/property_map_screen.dart';
 import '../widgets/home/property_requests/property_requests_section.dart';
+import '../residential_projects/widgets/rp_home_complexes_section.dart';
 import '../core/design/aqar_spacing.dart';
 import '../campaigns/models/campaign_model.dart';
 import '../campaigns/services/campaign_service.dart';
@@ -447,6 +448,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
 
             _campaignSlot(CampaignPlacement.afterPropertyRequests),
+
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: AqarSpacing.screen(context),
+              ),
+              child: const KeepAliveSection(
+                child: HomeResidentialComplexesSection(),
+              ),
+            ),
 
             Padding(
               padding: EdgeInsets.symmetric(

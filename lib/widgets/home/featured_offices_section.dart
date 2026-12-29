@@ -85,9 +85,12 @@ class _FeaturedOfficesSectionState extends State<FeaturedOfficesSection> {
                 const SizedBox(height: 12),
                 SizedBox(
                   height: 260,
-                  child: PageView.builder(
-                    controller: _pageController,
-                    physics: const BouncingScrollPhysics(),
+                  child: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: PageView.builder(
+                      controller: _pageController,
+                      reverse: false,
+                      physics: const BouncingScrollPhysics(),
                     itemCount: offices.length,
                     findChildIndexCallback: (key) {
                       if (key is! ValueKey<String>) return null;
@@ -123,6 +126,7 @@ class _FeaturedOfficesSectionState extends State<FeaturedOfficesSection> {
                         ),
                       );
                     },
+                    ),
                   ),
                 ),
                 if (offices.length > 1) ...[
@@ -228,7 +232,7 @@ class _FeaturedOfficesSectionState extends State<FeaturedOfficesSection> {
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
-      textDirection: TextDirection.ltr,
+      textDirection: TextDirection.rtl,
       children: List.generate(
         visibleDots,
         (index) {

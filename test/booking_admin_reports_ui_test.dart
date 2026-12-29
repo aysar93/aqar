@@ -211,6 +211,7 @@ void main() {
             reelsStream: streamCtrl.stream,
             reportsStream: streamCtrl.stream,
             auditStream: streamCtrl.stream,
+            mediaReviewsStream: streamCtrl.stream,
           ),
         ),
       );

@@ -13,6 +13,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'banner_management_screen.dart';
 import 'property_requests/admin_property_requests_screen.dart';
 import 'office_management_screen.dart';
+import 'property_publish_limits_screen.dart';
 import '../../app_updates/app_updates_management_screen.dart';
 import '../../analytics/screens/analytics_dashboard_screen.dart';
 import '../../reels/admin/reels_admin_screen.dart';
@@ -107,13 +108,34 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 badgeCount: snapshot.data?.docs.length ?? 0,
               ),
             ),
-            adminButton(
-              context,
-              icon: Icons.flag_rounded,
-              title: 'بلاغات العقارات والمكاتب',
-              subtitle: 'مراجعة البلاغات ومتابعة حالتها والإجراءات المتخذة',
-              color: Colors.redAccent,
-              page: const ContentReportsScreen(),
+            StreamBuilder<QuerySnapshot>(
+              stream: _safeSnapshots(
+                () => FirebaseFirestore.instance
+                    .collection('property_reports')
+                    .where('status', isEqualTo: 'open'),
+              ),
+              builder: (context, propSnap) => StreamBuilder<QuerySnapshot>(
+                stream: _safeSnapshots(
+                  () => FirebaseFirestore.instance
+                      .collection('office_reports')
+                      .where('status', isEqualTo: 'open'),
+                ),
+                builder: (context, officeSnap) {
+                  final openCount = (propSnap.data?.docs.length ?? 0) +
+                      (officeSnap.data?.docs.length ?? 0);
+                  return adminButton(
+                    context,
+                    icon: Icons.flag_outlined,
+                    title: 'بلاغات العقارات والمكاتب',
+                    subtitle: openCount > 0
+                        ? '$openCount بلاغ مفتوح بانتظار المراجعة'
+                        : 'مراجعة البلاغات ومتابعة حالتها والإجراءات المتخذة',
+                    color: const Color(0xFF64748B),
+                    page: const ContentReportsScreen(),
+                    badgeCount: openCount,
+                  );
+                },
+              ),
             ),
             adminButton(
               context,
@@ -254,6 +276,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                   badgeCount: pendingRequests,
                 );
               },
+            ),
+            adminButton(
+              context,
+              icon: Icons.tune_rounded,
+              title: 'إدارة حدود نشر العقارات',
+              subtitle: 'التحكم بالحد اليومي العام والاستثناءات (المكاتب مستثناة)',
+              color: const Color(0xFF64748B),
+              page: const PropertyPublishLimitsScreen(),
             ),
             adminButton(
               context,

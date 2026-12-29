@@ -49,24 +49,31 @@ class Step1AdType extends StatelessWidget {
 
                       onChanged();
                     },
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.sell_rounded,
-                          size: 55,
-                          color: Color(0xffC5A16B),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.sell_rounded,
+                              size: 48,
+                              color: Color(0xffC5A16B),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              "للبيع",
+                              style: TextStyle(
+                                color: onSurface,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 15),
-                        Text(
-                          "للبيع",
-                          style: TextStyle(
-                            color: onSurface,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -79,24 +86,31 @@ class Step1AdType extends StatelessWidget {
 
                       onChanged();
                     },
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.key_rounded,
-                          size: 55,
-                          color: Color(0xffC5A16B),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.key_rounded,
+                              size: 48,
+                              color: Color(0xffC5A16B),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              "للإيجار",
+                              style: TextStyle(
+                                color: onSurface,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 15),
-                        Text(
-                          "للإيجار",
-                          style: TextStyle(
-                            color: onSurface,
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

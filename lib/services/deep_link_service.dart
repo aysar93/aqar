@@ -13,6 +13,7 @@ enum DeepLinkType {
   booking,
   venue,
   referral,
+  residentialProject,
 }
 
 class DeepLinkTarget {
@@ -36,6 +37,8 @@ class DeepLinkTarget {
         return {'type': 'booking_venue', 'venueId': id};
       case DeepLinkType.referral:
         return {'type': 'referral', 'referralCode': id};
+      case DeepLinkType.residentialProject:
+        return {'type': 'rp_project', 'projectId': id};
     }
   }
 }
@@ -172,6 +175,8 @@ class DeepLinkService {
           return DeepLinkTarget(type: DeepLinkType.booking, id: id);
         case 'venue':
           return DeepLinkTarget(type: DeepLinkType.venue, id: id);
+        case 'project':
+          return DeepLinkTarget(type: DeepLinkType.residentialProject, id: id);
         default:
           return null;
       }
@@ -208,6 +213,12 @@ class DeepLinkService {
         return id == null
             ? null
             : DeepLinkTarget(type: DeepLinkType.office, id: id);
+      }
+      if (rest[0] == 'project') {
+        final id = queryId ?? (rest.length >= 2 ? cleanId(rest[1]) : null);
+        return id == null
+            ? null
+            : DeepLinkTarget(type: DeepLinkType.residentialProject, id: id);
       }
       if (rest[0] == 'ref' || rest[0] == 'referral') {
         final code = cleanReferralCode(uri.queryParameters['code']) ??

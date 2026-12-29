@@ -13,6 +13,10 @@ class UserProvider extends ChangeNotifier {
   String photoUrl = "";
   bool isAdmin = false;
   bool canReviewBookingPayments = false;
+  bool canManageResidentialProjects = false;
+  bool isResidentialProjectOwner = false;
+  List<String> assignedResidentialProjectIds = const [];
+  List<String> ownedResidentialProjectIds = const [];
   bool isRepresentative = false;
   String representativeCode = "";
   String representativeStatus = "";
@@ -40,6 +44,20 @@ class UserProvider extends ChangeNotifier {
       photoUrl = (data["photoUrl"] ?? data["photo"] ?? "").toString();
       isAdmin = data["isAdmin"] == true;
       canReviewBookingPayments = data["canReviewBookingPayments"] == true;
+      canManageResidentialProjects =
+          data["canManageResidentialProjects"] == true;
+      isResidentialProjectOwner = data["isResidentialProjectOwner"] == true;
+      assignedResidentialProjectIds =
+          data["assignedResidentialProjectIds"] is List
+              ? (data["assignedResidentialProjectIds"] as List)
+                  .map((e) => e.toString())
+                  .toList()
+              : const [];
+      ownedResidentialProjectIds = data["ownedResidentialProjectIds"] is List
+          ? (data["ownedResidentialProjectIds"] as List)
+              .map((e) => e.toString())
+              .toList()
+          : const [];
       isRepresentative = data["isRepresentative"] == true;
       representativeCode = (data["representativeCode"] ?? "").toString();
       representativeStatus = (data["representativeStatus"] ?? "").toString();
@@ -49,6 +67,10 @@ class UserProvider extends ChangeNotifier {
       photoUrl = "";
       isAdmin = false;
       canReviewBookingPayments = false;
+      canManageResidentialProjects = false;
+      isResidentialProjectOwner = false;
+      assignedResidentialProjectIds = const [];
+      ownedResidentialProjectIds = const [];
       isRepresentative = false;
       representativeCode = "";
       representativeStatus = "";
