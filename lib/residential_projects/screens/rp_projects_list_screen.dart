@@ -679,49 +679,59 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
                     children: [
-                      // Search + Filter + Sort Row
+                      // Editorial Search & Filter Pill
                       Row(
                         children: [
                           Expanded(
-                            child: TextField(
-                              controller: _searchCtrl,
-                              onChanged: (_) {
-                                _debounce?.cancel();
-                                _debounce = Timer(
-                                  const Duration(milliseconds: 150),
-                                  () {
-                                    if (mounted) setState(() {});
-                                  },
-                                );
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'ابحث عن مجمع سكني...',
-                                prefixIcon: Icon(Icons.search_outlined,
-                                    size: RpPalette.iconSize, color: iconColor),
-                                suffixIcon: _searchCtrl.text.isNotEmpty
-                                    ? IconButton(
-                                        tooltip: 'مسح البحث',
-                                        icon: Icon(Icons.close_outlined,
-                                            size: 18, color: iconColor),
-                                        onPressed: () {
-                                          _searchCtrl.clear();
-                                          setState(() {});
-                                        },
-                                      )
-                                    : null,
-                                filled: true,
-                                fillColor: cardBg,
-                                isDense: true,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: BorderSide.none,
+                            child: Container(
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: cardBg,
+                                borderRadius: BorderRadius.circular(21),
+                                border: Border.all(
+                                  color: iconColor.withValues(alpha: 0.14),
+                                ),
+                              ),
+                              child: TextField(
+                                controller: _searchCtrl,
+                                onChanged: (_) {
+                                  _debounce?.cancel();
+                                  _debounce = Timer(
+                                    const Duration(milliseconds: 150),
+                                    () {
+                                      if (mounted) setState(() {});
+                                    },
+                                  );
+                                },
+                                decoration: InputDecoration(
+                                  hintText: 'ابحث عن مجمع سكني...',
+                                  prefixIcon: Icon(Icons.search_outlined,
+                                      size: 18, color: iconColor),
+                                  suffixIcon: _searchCtrl.text.isNotEmpty
+                                      ? IconButton(
+                                          tooltip: 'مسح البحث',
+                                          icon: Icon(Icons.close_outlined,
+                                              size: 16, color: iconColor),
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() {});
+                                          },
+                                        )
+                                      : null,
+                                  filled: false,
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
                                 ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           InkWell(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(20),
                             onTap: _openFilterSheet,
                             child: Tooltip(
                               message: 'تصفية النتائج',
@@ -732,11 +742,11 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                   color: _hasActiveFilters
                                       ? RpPalette.gold.withValues(alpha: 0.16)
                                       : cardBg,
-                                  borderRadius: BorderRadius.circular(12),
+                                  shape: BoxShape.circle,
                                   border: Border.all(
                                     color: _hasActiveFilters
                                         ? RpPalette.gold
-                                        : iconColor.withValues(alpha: 0.18),
+                                        : iconColor.withValues(alpha: 0.16),
                                   ),
                                 ),
                                 child: Icon(
@@ -746,51 +756,6 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                       ? RpPalette.gold
                                       : iconColor,
                                 ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          PopupMenuButton<String>(
-                            tooltip: 'فرز المشاريع',
-                            onSelected: (v) => setState(() => _sortBy = v),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                  value: 'newest', child: Text('الأحدث')),
-                              PopupMenuItem(
-                                  value: 'oldest', child: Text('الأقدم')),
-                              PopupMenuItem(
-                                  value: 'price_asc',
-                                  child: Text('الأقل سعراً')),
-                              PopupMenuItem(
-                                  value: 'price_desc',
-                                  child: Text('الأعلى سعراً')),
-                              PopupMenuItem(
-                                  value: 'area_desc',
-                                  child: Text('الأكبر مساحة')),
-                              PopupMenuItem(
-                                  value: 'units_desc',
-                                  child: Text('الأكثر وحدات')),
-                              PopupMenuItem(
-                                  value: 'completed_first',
-                                  child: Text('المشاريع المكتملة أولاً')),
-                              PopupMenuItem(
-                                  value: 'under_construction_first',
-                                  child: Text('تحت الإنشاء أولاً')),
-                            ],
-                            child: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: cardBg,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: iconColor.withValues(alpha: 0.18),
-                                ),
-                              ),
-                              child: Icon(
-                                Icons.swap_vert_outlined,
-                                size: 18,
-                                color: iconColor,
                               ),
                             ),
                           ),
@@ -811,10 +776,10 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                         ),
                       ],
 
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       if (_projects.isNotEmpty) ...[
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.only(bottom: 10),
                           child: Row(
                             children: [
                               Expanded(
@@ -822,8 +787,8 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                   'المجمعات السكنية (${filtered.length})',
                                   style: TextStyle(
                                     color: textColor,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 17,
                                   ),
                                 ),
                               ),
@@ -832,6 +797,50 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                   onPressed: _clearFilters,
                                   child: const Text('مسح الفلاتر'),
                                 ),
+                              PopupMenuButton<String>(
+                                tooltip: 'فرز المشاريع',
+                                onSelected: (v) => setState(() => _sortBy = v),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'newest', child: Text('الأحدث')),
+                                  PopupMenuItem(
+                                      value: 'oldest', child: Text('الأقدم')),
+                                  PopupMenuItem(
+                                      value: 'price_asc',
+                                      child: Text('الأقل سعراً')),
+                                  PopupMenuItem(
+                                      value: 'price_desc',
+                                      child: Text('الأعلى سعراً')),
+                                  PopupMenuItem(
+                                      value: 'area_desc',
+                                      child: Text('الأكبر مساحة')),
+                                  PopupMenuItem(
+                                      value: 'units_desc',
+                                      child: Text('الأكثر وحدات')),
+                                  PopupMenuItem(
+                                      value: 'completed_first',
+                                      child: Text('المشاريع المكتملة أولاً')),
+                                  PopupMenuItem(
+                                      value: 'under_construction_first',
+                                      child: Text('تحت الإنشاء أولاً')),
+                                ],
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: cardBg,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: iconColor.withValues(alpha: 0.16),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.swap_vert_outlined,
+                                    size: 18,
+                                    color: iconColor,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1264,19 +1273,14 @@ class _RpComplexCardState extends State<_RpComplexCard> {
     final statusFg = statusBg == RpPalette.gold ? RpPalette.navy : Colors.white;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
+      margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: widget.cardBg,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.12)
-              : Colors.grey.withValues(alpha: 0.18),
-        ),
         boxShadow: [
           BoxShadow(
-            color: RpPalette.navy.withValues(alpha: isDark ? 0.22 : 0.06),
-            blurRadius: 12,
+            color: RpPalette.navy.withValues(alpha: isDark ? 0.24 : 0.07),
+            blurRadius: 14,
             offset: const Offset(0, 4),
           ),
         ],
@@ -1288,18 +1292,20 @@ class _RpComplexCardState extends State<_RpComplexCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              height: 205,
+              height: 215,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
                   if (imgs.isEmpty)
                     Container(
-                      color: RpPalette.navy.withValues(alpha: 0.88),
-                      child: const Center(
+                      color: isDark
+                          ? const Color(0xFF17243D)
+                          : const Color(0xFFE2E8F0),
+                      child: Center(
                         child: Icon(
                           Icons.apartment_outlined,
-                          size: 46,
-                          color: RpPalette.iconOnDark,
+                          size: 40,
+                          color: widget.iconColor.withValues(alpha: 0.65),
                         ),
                       ),
                     )
@@ -1312,7 +1318,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                         imageUrl: imgs[i],
                         fit: BoxFit.cover,
                         placeholder: (_, __) => Container(
-                          color: RpPalette.navy.withValues(alpha: 0.18),
+                          color: RpPalette.navy.withValues(alpha: 0.14),
                           child:
                               const Center(child: CircularProgressIndicator()),
                         ),
@@ -1321,7 +1327,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                           child: const Center(
                             child: Icon(
                               Icons.broken_image_outlined,
-                              size: 40,
+                              size: 36,
                               color: RpPalette.iconOnDark,
                             ),
                           ),
@@ -1329,20 +1335,20 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                       ),
                     ),
                   Positioned(
-                    top: 10,
-                    right: 10,
+                    top: 12,
+                    right: 12,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: statusBg.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: Text(
                         RpLabels.constructionStatus(p.constructionStatus),
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: statusFg,
                         ),
                       ),
@@ -1351,35 +1357,29 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                   Positioned(
                     top: 10,
                     left: 10,
-                    child: Row(
-                      children: [
-                        InkWell(
-                          onTap: widget.onShare,
-                          child: const Tooltip(
-                            message: 'مشاركة المجمع',
-                            child: RpCrystalIcon(
-                              icon: Icons.share_outlined,
-                              boxSize: 34,
-                              borderRadius: 17,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
+                    child: Tooltip(
+                      message: 'المفضلة',
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.36),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
                           onTap: widget.onToggleFavorite,
-                          child: Tooltip(
-                            message: 'المفضلة',
-                            child: RpCrystalIcon(
-                              icon: widget.isFavorite
-                                  ? Icons.favorite_outlined
-                                  : Icons.favorite_border_outlined,
-                              boxSize: 34,
-                              borderRadius: 17,
-                              isActive: widget.isFavorite,
+                          child: SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: Icon(
+                              widget.isFavorite
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              size: 17,
+                              color: widget.isFavorite
+                                  ? RpPalette.gold
+                                  : Colors.white,
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   if (imgs.length > 1)
@@ -1394,12 +1394,13 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                             AnimatedContainer(
                               duration: const Duration(milliseconds: 200),
                               width: i == _imgIndex ? 18 : 6,
-                              height: 6,
-                              margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                              height: 5,
+                              margin:
+                                  const EdgeInsets.symmetric(horizontal: 2.5),
                               decoration: BoxDecoration(
                                 color: i == _imgIndex
                                     ? RpPalette.gold
-                                    : Colors.white.withValues(alpha: 0.78),
+                                    : Colors.white.withValues(alpha: 0.8),
                                 borderRadius: BorderRadius.circular(4),
                               ),
                             ),
@@ -1415,7 +1416,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         flex: 3,
@@ -1426,7 +1427,7 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                           style: TextStyle(
                             color: widget.textColor,
                             fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -1453,98 +1454,46 @@ class _RpComplexCardState extends State<_RpComplexCard> {
                   Row(
                     children: [
                       Icon(Icons.location_on_outlined,
-                          size: 15, color: widget.iconColor),
+                          size: 14, color: widget.iconColor),
                       const SizedBox(width: 4),
                       Expanded(
+                        flex: 3,
                         child: Text(
                           '${p.city}${p.area.isNotEmpty ? ' - ${p.area}' : ''}${p.detailedAddress.isNotEmpty ? ' · ${p.detailedAddress}' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              TextStyle(fontSize: 12.5, color: widget.iconColor),
+                          style: TextStyle(
+                              fontSize: 12.5, color: widget.iconColor),
                         ),
                       ),
+                      if (p.availableUnitsCount > 0) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 2,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.apartment_outlined,
+                                  size: 14, color: widget.iconColor),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  '${p.availableUnitsCount} الوحدات السكنية',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: widget.iconColor,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
-                  if (p.availableUnitsCount > 0 || p.totalLandArea > 0) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        if (p.availableUnitsCount > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : RpPalette.pearl,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: widget.iconColor.withValues(alpha: 0.20),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.apartment_outlined,
-                                    size: 15, color: widget.iconColor),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    '${p.availableUnitsCount} الوحدات السكنية',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: widget.textColor
-                                          .withValues(alpha: 0.85),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        if (p.totalLandArea > 0)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : RpPalette.pearl,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: widget.iconColor.withValues(alpha: 0.20),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.square_foot_outlined,
-                                    size: 15, color: widget.iconColor),
-                                const SizedBox(width: 5),
-                                Flexible(
-                                  child: Text(
-                                    '${p.totalLandArea.toStringAsFixed(0)} م²',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: widget.textColor
-                                          .withValues(alpha: 0.85),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
                 ],
               ),
             ),

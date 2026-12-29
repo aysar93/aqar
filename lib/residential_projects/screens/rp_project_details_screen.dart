@@ -729,63 +729,89 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   ),
 
                   const SizedBox(height: 14),
-                  // 8–11. 3-Column Stats Cards (Units, Price Range, Area Range)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _StatCrystalCard(
-                          icon: Icons.apartment_outlined,
-                          value: '$totalUnits وحدات',
-                          label: 'الوحدات',
-                          cardBg: cardBg,
-                        ),
+                  // 8–11. Editorial 3-Column Summary Strip (Units, Price Range, Area Range)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: cardBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border:
+                          Border.all(color: iconColor.withValues(alpha: 0.10)),
+                    ),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _StatCrystalCard(
+                              icon: Icons.apartment_outlined,
+                              value: '$totalUnits وحدات',
+                              label: 'الوحدات',
+                              cardBg: cardBg,
+                            ),
+                          ),
+                          VerticalDivider(
+                            width: 12,
+                            thickness: 1,
+                            color: iconColor.withValues(alpha: 0.14),
+                          ),
+                          Expanded(
+                            child: _StatCrystalCard(
+                              icon: Icons.payments_outlined,
+                              value: _computedPriceRange(),
+                              label: 'الأسعار',
+                              cardBg: cardBg,
+                            ),
+                          ),
+                          VerticalDivider(
+                            width: 12,
+                            thickness: 1,
+                            color: iconColor.withValues(alpha: 0.14),
+                          ),
+                          Expanded(
+                            child: _StatCrystalCard(
+                              icon: Icons.square_foot_outlined,
+                              value: _computedAreaRange(),
+                              label: 'المساحات',
+                              cardBg: cardBg,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _StatCrystalCard(
-                          icon: Icons.payments_outlined,
-                          value: _computedPriceRange(),
-                          label: 'الأسعار',
-                          cardBg: cardBg,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _StatCrystalCard(
-                          icon: Icons.square_foot_outlined,
-                          value: _computedAreaRange(),
-                          label: 'المساحات',
-                          cardBg: cardBg,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
 
                   const SizedBox(height: 12),
-                  // 12. Master Plan Banner Button
-                  Card(
-                    color: RpPalette.gold.withValues(alpha: isDark ? 0.14 : 0.12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(
-                        color: RpPalette.gold.withValues(alpha: 0.40),
-                      ),
-                    ),
-                    child: ListTile(
+                  // 12. Master Plan Editorial Action Strip
+                  Material(
+                    color: RpPalette.gold.withValues(alpha: isDark ? 0.12 : 0.09),
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
                       onTap: _openMasterPlan,
-                      leading: Icon(
-                        Icons.map_outlined,
-                        size: 18,
-                        color: iconColor,
-                      ),
-                      title: const Text(
-                        'عرض مخطط الأرض',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      subtitle: Text(
-                        p.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 11),
+                        child: Row(
+                          children: [
+                            Icon(Icons.map_outlined,
+                                size: 17, color: iconColor),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'عرض مخطط الأرض',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13.5),
+                              ),
+                            ),
+                            Text(
+                              p.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, color: iconColor),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -833,34 +859,24 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       child: Row(
                         children: [
                           for (var i = 0; i < uniqueAmenities.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 8),
-                            Container(
-                              constraints: const BoxConstraints(minWidth: 78),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: cardBg,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: iconColor.withValues(alpha: 0.16),
-                                ),
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                            if (i > 0) const SizedBox(width: 18),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Icon(
                                     RpAmenityCatalog.iconFor(uniqueAmenities[i]),
-                                    size: 18,
+                                    size: 17,
                                     color: iconColor,
                                   ),
-                                  const SizedBox(height: 5),
+                                  const SizedBox(width: 6),
                                   Text(
                                     uniqueAmenities[i],
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -1254,23 +1270,19 @@ class _StatCrystalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final iconColor = RpPalette.iconColor(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: iconColor.withValues(alpha: 0.16)),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: iconColor),
-          const SizedBox(height: 6),
+          Icon(icon, size: 16, color: iconColor),
+          const SizedBox(height: 5),
           Text(
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
           ),
           const SizedBox(height: 2),
           Text(
@@ -1461,26 +1473,26 @@ class _CompactFilterPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = selected
-        ? RpPalette.gold.withValues(alpha: isDark ? 0.22 : 0.18)
-        : cardBg;
-    final border = selected
-        ? RpPalette.gold
-        : iconColor.withValues(alpha: 0.20);
+        ? RpPalette.gold.withValues(alpha: isDark ? 0.18 : 0.14)
+        : Colors.transparent;
     final textColor = selected
         ? (isDark ? RpPalette.gold : RpPalette.navy)
-        : (isDark ? RpPalette.pearl : RpPalette.navy);
+        : iconColor;
 
     return Material(
       color: bg,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: border, width: selected ? 1.2 : 1),
+            border: selected
+                ? const Border(
+                    bottom: BorderSide(color: RpPalette.gold, width: 2),
+                  )
+                : null,
           ),
           alignment: Alignment.center,
           child: Text(
@@ -1488,8 +1500,8 @@ class _CompactFilterPill extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
               color: textColor,
             ),
           ),
