@@ -276,7 +276,11 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
           titleSpacing: 0,
           title: const Text(
             'إدارة المشاريع السكنية',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
           ),
           actions: [
             const RpNotificationBellButton(roleFilter: 'admin'),

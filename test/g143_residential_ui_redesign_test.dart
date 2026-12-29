@@ -8,7 +8,9 @@ import 'package:aqar/residential_projects/screens/rp_unit_details_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_verification_screen.dart';
 import 'package:aqar/residential_projects/services/rp_service.dart';
 import 'package:aqar/residential_projects/widgets/rp_crystal_theme.dart';
+import 'package:aqar/residential_projects/widgets/rp_design_system.dart';
 import 'package:aqar/residential_projects/widgets/rp_home_complexes_section.dart';
+import 'package:aqar/residential_projects/widgets/rp_structure_management_view.dart';
 import 'package:aqar/residential_projects/widgets/rp_verified_badge.dart';
 
 class _FakeRpService extends RpService {
@@ -39,6 +41,53 @@ class _FakeRpService extends RpService {
 
   @override
   Future<bool> toggleFavorite(String projectId) async => true;
+
+  @override
+  Future<List<RpBuilding>> fetchProjectBuildings(
+    String projectId, {
+    int limit = 100,
+  }) async =>
+      const [
+        RpBuilding(
+          buildingId: 'B1',
+          projectId: 'p1',
+          name: 'برج النخيل A',
+          floorsCount: 5,
+          status: 'active',
+        ),
+      ];
+
+  @override
+  Future<List<RpFloor>> fetchBuildingFloors(
+    String projectId,
+    String buildingId, {
+    int limit = 100,
+  }) async =>
+      const [
+        RpFloor(
+          floorId: 'F0',
+          projectId: 'p1',
+          buildingId: 'B1',
+          floorNumber: 0,
+          label: 'الطابق الأرضي',
+        ),
+        RpFloor(
+          floorId: 'F1',
+          projectId: 'p1',
+          buildingId: 'B1',
+          floorNumber: 1,
+          label: 'الطابق الأول',
+        ),
+      ];
+
+  @override
+  Future<List<RpUnit>> fetchProjectUnitsForManagement(
+    String projectId, {
+    String? buildingId,
+    String? floorId,
+    int limit = 100,
+  }) async =>
+      units.where((u) => u.projectId == projectId).toList();
 }
 
 List<RpProject> _sampleProjects() => [
@@ -642,6 +691,107 @@ void main() {
         tester.getRect(find.byKey(const ValueKey('rp_complex_card_price')).first);
     expect(priceRect.right, lessThanOrEqualTo(nameRect.left));
     expect((priceRect.left - cardRect.left).abs(), lessThan(24));
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G152 RpStructureManagementView renders Buildings/Floors/Units cleanly across 360/390/428/768 RTL Light/Dark and supports 7 unit types',
+      (tester) async {
+    final service = _FakeRpService(_sampleProjects(), _sampleUnits());
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      for (final width in [360.0, 390.0, 428.0, 768.0]) {
+        await tester.binding.setSurfaceSize(Size(width, 844));
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              brightness: brightness,
+              // Simulate AppTheme's infinite-width button themes to verify G152 fix
+              elevatedButtonTheme: ElevatedButtonThemeData(
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 52),
+                ),
+              ),
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 52),
+                ),
+              ),
+            ),
+            home: Builder(
+              builder: (ctx) => Theme(
+                data: RpDesignSystem.theme(ctx),
+                child: Directionality(
+                  textDirection: TextDirection.rtl,
+                  child: Scaffold(
+                    body: RpStructureManagementView(
+                      projects: _sampleProjects(),
+                      service: service,
+                      initialMode: 'buildings_floors',
+                      onRefreshParent: () async {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('برج النخيل A'), findsOneWidget);
+        expect(find.text('الطابق الأرضي'), findsOneWidget);
+        expect(find.text('الطابق الأول'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    }
+
+    // Units mode: open Add Unit dialog and verify 'أخرى / مخصص' + negative price rejection
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: RpStructureManagementView(
+              projects: _sampleProjects(),
+              service: service,
+              initialMode: 'units',
+              onRefreshParent: () async {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('A-101'), findsOneWidget);
+
+    await tester.tap(find.text('إضافة وحدة'));
+    await tester.pumpAndSettle();
+    expect(find.text('إضافة وحدة سكنية'), findsOneWidget);
+
+    // Open unit type dropdown and verify 7th type 'أخرى / مخصص' exists
+    await tester.tap(find.text('شقة').first);
+    await tester.pumpAndSettle();
+    expect(find.text('أخرى / مخصص').last, findsOneWidget);
+    await tester.tap(find.text('أخرى / مخصص').last);
+    await tester.pumpAndSettle();
+
+    // Enter negative price and submit -> validator rejects
+    await tester.enterText(
+      find.widgetWithText(TextField, 'رقم الوحدة *'),
+      'T-999',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'السعر (د.ع)'),
+      '-500',
+    );
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'يرجى إدخال قيم رقمية صحيحة غير سالبة للمساحة والسعر والغرف.',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });

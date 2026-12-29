@@ -476,6 +476,9 @@ async function rpSaveStructureCore(request, opts = {}) {
     const floorsCount = d.floorsCount !== undefined
       ? Number(d.floorsCount || 0)
       : Number((existingBuilding && existingBuilding.floorsCount) || 0);
+    if (!Number.isFinite(floorsCount) || floorsCount < 0) {
+      throw new HttpsError('invalid-argument', 'عدد الطوابق يجب أن يكون رقماً غير سالب');
+    }
     const status = d.status !== undefined
       ? String(d.status || 'active').trim()
       : String((existingBuilding && existingBuilding.status) || 'active').trim();
@@ -512,8 +515,20 @@ async function rpSaveStructureCore(request, opts = {}) {
     }
     checkConcurrency(existingFloor);
     const floorNumber = d.floorNumber !== undefined
-      ? Number(d.floorNumber || 0)
+      ? Number(d.floorNumber)
       : Number((existingFloor && existingFloor.floorNumber) || 0);
+    if (!Number.isInteger(floorNumber)) {
+      throw new HttpsError('invalid-argument', 'رقم الطابق يجب أن يكون عدداً صحيحاً');
+    }
+    const dupFloorSnap = await db.collection('rp_floors')
+      .where('projectId', '==', projectId)
+      .where('buildingId', '==', buildingId)
+      .where('floorNumber', '==', floorNumber)
+      .limit(2)
+      .get();
+    if (dupFloorSnap.docs.some((doc) => doc.id !== floorId)) {
+      throw new HttpsError('already-exists', 'رقم الطابق مسجل مسبقاً في هذا المبنى؛ يرجى اختيار رقم آخر');
+    }
     const label = d.label !== undefined
       ? String(d.label || `الطابق ${floorNumber}`).trim()
       : String((existingFloor && existingFloor.label) || `الطابق ${floorNumber}`).trim();
@@ -581,6 +596,19 @@ async function rpSaveStructureCore(request, opts = {}) {
   const requestedPrice = d.price !== undefined
     ? Number(d.price || 0)
     : Number((existingUnit && existingUnit.price) || 0);
+  const grossAreaVal = d.grossArea !== undefined ? Number(d.grossArea || 0) : Number((existingUnit && existingUnit.grossArea) || 0);
+  const netAreaVal = d.netArea !== undefined ? Number(d.netArea || 0) : Number((existingUnit && existingUnit.netArea) || 0);
+  const bedroomsVal = d.bedrooms !== undefined ? Number(d.bedrooms || 0) : Number((existingUnit && existingUnit.bedrooms) || 0);
+  const bathroomsVal = d.bathrooms !== undefined ? Number(d.bathrooms || 0) : Number((existingUnit && existingUnit.bathrooms) || 0);
+  if (
+    !Number.isFinite(requestedPrice) || requestedPrice < 0 ||
+    !Number.isFinite(grossAreaVal) || grossAreaVal < 0 ||
+    !Number.isFinite(netAreaVal) || netAreaVal < 0 ||
+    !Number.isFinite(bedroomsVal) || bedroomsVal < 0 ||
+    !Number.isFinite(bathroomsVal) || bathroomsVal < 0
+  ) {
+    throw new HttpsError('invalid-argument', 'يجب أن تكون قيم المساحة والسعر والغرف أرقاماً غير سالبة');
+  }
   const needsPriceApproval = !actor.isAdmin && existingUnit && Number(existingUnit.price) !== requestedPrice;
   const unitDescription = d.description !== undefined
     ? String(d.description || '').trim()

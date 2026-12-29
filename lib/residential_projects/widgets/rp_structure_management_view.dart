@@ -415,6 +415,7 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: RpPalette.gold,
                         foregroundColor: RpPalette.navy,
+                        minimumSize: const Size(0, 40),
                       ),
                       onPressed: _loading ? null : () => _openBuildingDialog(),
                       icon: const Icon(Icons.add_outlined,
@@ -470,6 +471,9 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
                       ),
                     ),
                     OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                      ),
                       onPressed: _loading || _selectedBuildingId == null
                           ? null
                           : () => _openFloorDialog(),
@@ -530,6 +534,7 @@ class _RpStructureManagementViewState extends State<RpStructureManagementView> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: RpPalette.gold,
                         foregroundColor: RpPalette.navy,
+                        minimumSize: const Size(0, 40),
                       ),
                       onPressed: _loading ||
                               _selectedBuildingId == null ||
@@ -738,8 +743,11 @@ class _FloorFormDialogState extends State<_FloorFormDialog> {
               children: [
                 TextField(
                   controller: _numCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'رقم الطابق *'),
+                  keyboardType: const TextInputType.numberWithOptions(signed: true),
+                  decoration: const InputDecoration(
+                    labelText: 'رقم الطابق *',
+                    helperText: 'مثال: 0 للأرضي، -1 للسرداب',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -862,6 +870,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
   late bool _parking = widget.existing?.parking ?? false;
   late final List<String> _images = List<String>.from(widget.existing?.images ?? []);
   bool _uploading = false;
+  bool _submitting = false;
   String? _err;
 
   @override
@@ -950,6 +959,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                     DropdownMenuItem(value: 'land', child: Text('أرض')),
                     DropdownMenuItem(value: 'shop', child: Text('محل تجاري')),
                     DropdownMenuItem(value: 'office', child: Text('مكتب')),
+                    DropdownMenuItem(value: 'other', child: Text('أخرى / مخصص')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _unitType = v);
@@ -1083,14 +1093,17 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                       const InputDecoration(labelText: 'وصف الوحدة (اختياري)'),
                 ),
                 const SizedBox(height: 12),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'صور الوحدة (${_images.length})',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 13),
                     ),
-                    const Spacer(),
                     OutlinedButton.icon(
                       onPressed: _uploading ? null : _pickAndUploadPhotos,
                       icon: _uploading
@@ -1212,7 +1225,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
               backgroundColor: RpPalette.gold,
               foregroundColor: RpPalette.navy,
             ),
-            onPressed: _uploading
+            onPressed: (_uploading || _submitting)
                 ? null
                 : () {
                     final unitNumber = _numCtrl.text.trim();
@@ -1220,11 +1233,46 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                       setState(() => _err = 'يرجى إدخال رقم الوحدة.');
                       return;
                     }
+                    final grossArea = _areaCtrl.text.trim().isEmpty
+                        ? (existing?.grossArea ?? 0.0)
+                        : double.tryParse(_areaCtrl.text.trim());
+                    final netArea = _netAreaCtrl.text.trim().isEmpty
+                        ? (existing?.netArea ?? 0.0)
+                        : double.tryParse(_netAreaCtrl.text.trim());
+                    final price = _priceCtrl.text.trim().isEmpty
+                        ? (existing?.price ?? 0.0)
+                        : double.tryParse(_priceCtrl.text.trim());
+                    final bedrooms = _bedroomsCtrl.text.trim().isEmpty
+                        ? (existing?.bedrooms ?? 0)
+                        : int.tryParse(_bedroomsCtrl.text.trim());
+                    final bathrooms = _bathroomsCtrl.text.trim().isEmpty
+                        ? (existing?.bathrooms ?? 0)
+                        : int.tryParse(_bathroomsCtrl.text.trim());
+                    final livingRooms = _livingRoomsCtrl.text.trim().isEmpty
+                        ? (existing?.livingRooms ?? 1)
+                        : int.tryParse(_livingRoomsCtrl.text.trim());
+                    if (grossArea == null ||
+                        grossArea < 0 ||
+                        netArea == null ||
+                        netArea < 0 ||
+                        price == null ||
+                        price < 0 ||
+                        bedrooms == null ||
+                        bedrooms < 0 ||
+                        bathrooms == null ||
+                        bathrooms < 0 ||
+                        livingRooms == null ||
+                        livingRooms < 0) {
+                      setState(() => _err =
+                          'يرجى إدخال قيم رقمية صحيحة غير سالبة للمساحة والسعر والغرف.');
+                      return;
+                    }
                     if (RpContactGuard.containsContactLeakage(_descCtrl.text)) {
                       setState(() => _err =
                           'يُمنع تضمين أرقام تواصل أو روابط خارجية في بيانات الوحدة.');
                       return;
                     }
+                    setState(() => _submitting = true);
                     Navigator.pop(context, {
                       'entityType': 'unit',
                       'projectId': widget.projectId,
@@ -1236,25 +1284,18 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                       'unitNumber': unitNumber,
                       'unitType': _unitType,
                       'description': _descCtrl.text.trim(),
-                      'grossArea': double.tryParse(_areaCtrl.text.trim()) ??
-                          (existing?.grossArea ?? 0),
-                      'netArea': double.tryParse(_netAreaCtrl.text.trim()) ??
-                          (existing?.netArea ?? 0),
-                      'bedrooms': int.tryParse(_bedroomsCtrl.text.trim()) ??
-                          (existing?.bedrooms ?? 0),
-                      'bathrooms': int.tryParse(_bathroomsCtrl.text.trim()) ??
-                          (existing?.bathrooms ?? 0),
-                      'livingRooms':
-                          int.tryParse(_livingRoomsCtrl.text.trim()) ??
-                              (existing?.livingRooms ?? 1),
+                      'grossArea': grossArea,
+                      'netArea': netArea,
+                      'bedrooms': bedrooms,
+                      'bathrooms': bathrooms,
+                      'livingRooms': livingRooms,
                       'kitchens': existing?.kitchens ?? 1,
                       'balcony': _balcony,
                       'parking': _parking,
                       'orientation': _orientationCtrl.text.trim(),
                       'floorPlanUrl': existing?.floorPlanUrl ?? '',
                       'images': List<String>.from(_images),
-                      'price': double.tryParse(_priceCtrl.text.trim()) ??
-                          (existing?.price ?? 0),
+                      'price': price,
                       'paymentPlan': _paymentPlanCtrl.text.trim(),
                       'deliveryDate': existing?.deliveryDate ?? '',
                       'status': _status,
