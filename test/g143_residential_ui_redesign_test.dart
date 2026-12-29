@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:aqar/residential_projects/models/rp_models.dart';
 import 'package:aqar/residential_projects/screens/rp_project_details_screen.dart';
 import 'package:aqar/residential_projects/screens/rp_projects_list_screen.dart';
+import 'package:aqar/residential_projects/screens/rp_unit_details_screen.dart';
 import 'package:aqar/residential_projects/services/rp_service.dart';
+import 'package:aqar/residential_projects/widgets/rp_crystal_theme.dart';
 import 'package:aqar/residential_projects/widgets/rp_home_complexes_section.dart';
 
 class _FakeRpService extends RpService {
@@ -241,6 +243,147 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(find.text('الوحدات السكنية (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G146 search hint, filter bottom sheet open/apply/reopen/clear without hang',
+      (tester) async {
+    final service = _FakeRpService(_sampleProjects(), _sampleUnits());
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: RpProjectsListScreen(
+            service: service,
+            initialProjects: _sampleProjects(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // No ellipsis in search hint
+    expect(find.text('ابحث عن مجمع سكني'), findsOneWidget);
+    expect(find.text('ابحث عن مجمع سكني...'), findsNothing);
+
+    // Open filter sheet
+    await tester.tap(find.byIcon(Icons.tune_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('تصفية المجمعات السكنية'), findsOneWidget);
+
+    // Select city chip 'الرمادي' and apply
+    await tester.tap(find.text('الرمادي').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('تطبيق الفلاتر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تطبيق الفلاتر'));
+    await tester.pumpAndSettle();
+    expect(find.text('المجمعات السكنية (1)'), findsOneWidget);
+
+    // Reopen filter sheet and clear
+    await tester.tap(find.byIcon(Icons.tune_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('تصفية المجمعات السكنية'), findsOneWidget);
+    await tester.ensureVisible(find.text('إعادة تعيين'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إعادة تعيين'));
+    await tester.pumpAndSettle();
+    expect(find.text('المجمعات السكنية (2)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
+
+  testWidgets(
+      'G146 hero single photo PageView, distinct amenity icons, unit card opens RpUnitDetailsScreen',
+      (tester) async {
+    final projects = [
+      const RpProject(
+        projectId: 'p1',
+        name: 'مجمع النخيل',
+        city: 'الرمادي',
+        area: 'شارع 60',
+        status: 'published',
+        isVisible: true,
+        constructionStatus: 'under_construction',
+        startingPrice: 240000000,
+        availableUnitsCount: 1,
+        mediaUrls: [
+          'https://example.com/1.jpg',
+          'https://example.com/2.jpg',
+          'https://example.com/3.jpg',
+        ],
+        existingAmenities: ['security_24_7', 'mosque', 'parking', 'kids_area'],
+        description: 'وصف مشروع.',
+      ),
+    ];
+    final units = [
+      const RpUnit(
+        unitId: 'u1',
+        projectId: 'p1',
+        buildingId: 'B1',
+        floorId: 'F1',
+        unitNumber: 'A-101',
+        unitType: 'apartment',
+        description: 'شقة بإطلالة مميزة',
+        grossArea: 145,
+        netArea: 130,
+        bedrooms: 3,
+        bathrooms: 2,
+        livingRooms: 1,
+        price: 240000000,
+        status: 'available',
+      ),
+    ];
+    final service = _FakeRpService(projects, units);
+
+    // Distinct icons check
+    expect(RpAmenityCatalog.iconFor('security_24_7'),
+        isNot(Icons.check_circle_outline));
+    expect(RpAmenityCatalog.iconFor('mosque'),
+        isNot(Icons.check_circle_outline));
+    expect(RpAmenityCatalog.iconFor('parking'),
+        isNot(Icons.check_circle_outline));
+    expect(RpAmenityCatalog.iconFor('kids_area'),
+        isNot(Icons.check_circle_outline));
+
+    for (final width in [350.0, 390.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 844));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: RpProjectDetailsScreen(
+              project: projects.first,
+              service: service,
+              initialUnits: units,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const ValueKey('rp_hero_single_photo_pageview')),
+          findsOneWidget);
+      expect(find.text('1 / 3'), findsOneWidget);
+      expect(find.text('عرض مخطط المجمع'), findsOneWidget);
+      expect(find.text('أمن وحراسة 24/7'), findsOneWidget);
+      expect(find.text('جامع'), findsOneWidget);
+      expect(find.textContaining('طلب معاينة مجانية'), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+
+    // Scroll to unit card and tap it to open RpUnitDetailsScreen
+    await tester.ensureVisible(find.textContaining('رقم A-101').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.textContaining('رقم A-101').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(RpUnitDetailsScreen), findsOneWidget);
+    expect(find.text('شقة بإطلالة مميزة'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });

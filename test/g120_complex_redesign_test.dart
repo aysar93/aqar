@@ -89,7 +89,7 @@ void main() {
 
       expect(find.text('سيدرا تاورز'), findsWidgets);
       expect(find.text('تحت الإنشاء'), findsOneWidget);
-      expect(find.text('عرض مخطط الأرض'), findsOneWidget);
+      expect(find.text('عرض مخطط المجمع'), findsOneWidget);
       expect(find.text('حول المشروع'), findsOneWidget);
       expect(find.text('التواصل مع مركز المبيعات'), findsOneWidget);
       expect(find.byType(RpCrystalIcon), findsWidgets);
@@ -100,10 +100,10 @@ void main() {
       }
 
       // Expand description
-      await scrollTo(find.text('...اظهر المزيد', skipOffstage: false));
-      await tester.tap(find.text('...اظهر المزيد'));
+      await scrollTo(find.text('عرض المزيد', skipOffstage: false));
+      await tester.tap(find.text('عرض المزيد'));
       await tester.pumpAndSettle();
-      expect(find.text('إخفاء'), findsOneWidget);
+      expect(find.text('عرض أقل'), findsOneWidget);
 
       // Deduplicated amenities grid
       await scrollTo(find.text('وسائل الراحة', skipOffstage: false));
@@ -127,8 +127,8 @@ void main() {
       // Sales center bottom sheet (NO direct owner phone)
       await tester.tap(find.text('التواصل مع مركز المبيعات'));
       await tester.pumpAndSettle();
-      expect(find.text('طلب موعد معاينة مجاني (بدون عربون)'), findsOneWidget);
-      Navigator.of(tester.element(find.text('طلب موعد معاينة مجاني (بدون عربون)')))
+      expect(find.text('طلب موعد معاينة'), findsWidgets);
+      Navigator.of(tester.element(find.text('طلب موعد معاينة').last))
           .pop();
       await tester.pumpAndSettle();
 

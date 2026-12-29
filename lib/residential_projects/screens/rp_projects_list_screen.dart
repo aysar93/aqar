@@ -263,313 +263,53 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
     final cities = <String>{
       'الكل',
       ..._projects.map((e) => e.city).where((e) => e.isNotEmpty),
-    };
-    final districts = <String>{
-      'الكل',
-      ..._projects.map((e) => e.district).where((e) => e.isNotEmpty),
-    };
+    }.toList();
     final areas = <String>{
       'الكل',
       ..._projects.map((e) => e.area).where((e) => e.isNotEmpty),
-    };
+    }.toList();
     final allAmenities = <String>{
       for (final p in _projects) ...p.existingAmenities,
-    };
+    }.toList();
 
-    var city = _selectedCity;
-    var district = _selectedDistrict;
-    var area = _selectedArea;
-    var type = _selectedType;
-    var cStatus = _selectedConstructionStatus;
-    final minPriceCtrl = TextEditingController(
-      text: _minPrice != null ? _minPrice!.toStringAsFixed(0) : '',
-    );
-    final maxPriceCtrl = TextEditingController(
-      text: _maxPrice != null ? _maxPrice!.toStringAsFixed(0) : '',
-    );
-    final minAreaCtrl = TextEditingController(
-      text: _minArea != null ? _minArea!.toStringAsFixed(0) : '',
-    );
-    final minUnitsCtrl = TextEditingController(
-      text: _minAvailableUnits != null ? '$_minAvailableUnits' : '',
-    );
-    final amenities = Set<String>.from(_selectedAmenities);
-
-    final apply = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<_RpFilterResult>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              16,
-              16,
-              MediaQuery.of(ctx).viewInsets.bottom + 16,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'تصفية المجمعات السكنية',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: cities.contains(city) ? city : 'الكل',
-                    decoration: const InputDecoration(
-                      labelText: 'المحافظة / المدينة',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      for (final c in cities)
-                        DropdownMenuItem(value: c, child: Text(c)),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setS(() => city = v);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue:
-                              districts.contains(district) ? district : 'الكل',
-                          decoration: const InputDecoration(
-                            labelText: 'القضاء',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            for (final d in districts)
-                              DropdownMenuItem(value: d, child: Text(d)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setS(() => district = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: areas.contains(area) ? area : 'الكل',
-                          decoration: const InputDecoration(
-                            labelText: 'المنطقة',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: [
-                            for (final a in areas)
-                              DropdownMenuItem(value: a, child: Text(a)),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setS(() => area = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: cStatus,
-                          decoration: const InputDecoration(
-                            labelText: 'حالة المشروع',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'الكل', child: Text('الكل')),
-                            DropdownMenuItem(
-                                value: 'completed', child: Text('مكتمل')),
-                            DropdownMenuItem(
-                                value: 'under_construction',
-                                child: Text('تحت الإنشاء')),
-                            DropdownMenuItem(
-                                value: 'planning', child: Text('قيد التخطيط')),
-                            DropdownMenuItem(
-                                value: 'available', child: Text('متاح للبيع')),
-                            DropdownMenuItem(
-                                value: 'paused', child: Text('متوقف مؤقتاً')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setS(() => cStatus = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          initialValue: type,
-                          decoration: const InputDecoration(
-                            labelText: 'نوع المشروع',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'الكل', child: Text('الكل')),
-                            DropdownMenuItem(
-                                value: 'residential_complex',
-                                child: Text('مجمع سكني')),
-                            DropdownMenuItem(
-                                value: 'towers', child: Text('أبراج سكنية')),
-                            DropdownMenuItem(
-                                value: 'villas', child: Text('مجمع فلل')),
-                            DropdownMenuItem(
-                                value: 'mixed_use', child: Text('متعدد الاستخدام')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setS(() => type = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: minPriceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'أقل سعر (د.ع)',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: maxPriceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'أعلى سعر (د.ع)',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: minAreaCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'أقل مساحة (م²)',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: minUnitsCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'أقل عدد وحدات متاحة',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (allAmenities.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    const Text('الخدمات ووسائل الراحة:',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final a in allAmenities)
-                          FilterChip(
-                            label: Text(a, style: const TextStyle(fontSize: 12)),
-                            selected: amenities.contains(a),
-                            onSelected: (sel) => setS(() {
-                              if (sel) {
-                                amenities.add(a);
-                              } else {
-                                amenities.remove(a);
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          Navigator.pop(ctx, false);
-                          _clearFilters();
-                        },
-                        child: const Text('إعادة تعيين'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('إلغاء'),
-                      ),
-                      const Spacer(),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: RpPalette.gold,
-                          foregroundColor: RpPalette.navy,
-                        ),
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('تطبيق الفلاتر'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      useSafeArea: true,
+      builder: (ctx) => _RpFilterBottomSheet(
+        cities: cities,
+        areas: areas,
+        allAmenities: allAmenities,
+        initialCity: _selectedCity,
+        initialArea: _selectedArea,
+        initialType: _selectedType,
+        initialConstructionStatus: _selectedConstructionStatus,
+        initialMinPrice: _minPrice,
+        initialMaxPrice: _maxPrice,
+        initialMinArea: _minArea,
+        initialMinUnits: _minAvailableUnits,
+        initialAmenities: _selectedAmenities,
       ),
     );
 
-    if (apply == true && mounted) {
-      setState(() {
-        _selectedCity = city;
-        _selectedDistrict = district;
-        _selectedArea = area;
-        _selectedType = type;
-        _selectedConstructionStatus = cStatus;
-        _minPrice = double.tryParse(minPriceCtrl.text.trim());
-        _maxPrice = double.tryParse(maxPriceCtrl.text.trim());
-        _minArea = double.tryParse(minAreaCtrl.text.trim());
-        _minAvailableUnits = int.tryParse(minUnitsCtrl.text.trim());
-        _selectedAmenities
-          ..clear()
-          ..addAll(amenities);
-      });
+    if (result == null || !mounted) return;
+    if (result.reset) {
+      _clearFilters();
+      return;
     }
-    minPriceCtrl.dispose();
-    maxPriceCtrl.dispose();
-    minAreaCtrl.dispose();
-    minUnitsCtrl.dispose();
+    setState(() {
+      _selectedCity = result.city;
+      _selectedArea = result.area;
+      _selectedType = result.type;
+      _selectedConstructionStatus = result.constructionStatus;
+      _minPrice = result.minPrice;
+      _maxPrice = result.maxPrice;
+      _minArea = result.minArea;
+      _minAvailableUnits = result.minUnits;
+      _selectedAmenities
+        ..clear()
+        ..addAll(result.amenities);
+    });
   }
 
   void _openDetails(RpProject project) {
@@ -704,7 +444,7 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                                   );
                                 },
                                 decoration: InputDecoration(
-                                  hintText: 'ابحث عن مجمع سكني...',
+                                  hintText: 'ابحث عن مجمع سكني',
                                   prefixIcon: Icon(Icons.search_outlined,
                                       size: 18, color: iconColor),
                                   suffixIcon: _searchCtrl.text.isNotEmpty
@@ -1498,6 +1238,336 @@ class _RpComplexCardState extends State<_RpComplexCard> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RpFilterResult {
+  const _RpFilterResult({
+    this.reset = false,
+    this.city = 'الكل',
+    this.area = 'الكل',
+    this.type = 'الكل',
+    this.constructionStatus = 'الكل',
+    this.minPrice,
+    this.maxPrice,
+    this.minArea,
+    this.minUnits,
+    this.amenities = const {},
+  });
+
+  final bool reset;
+  final String city;
+  final String area;
+  final String type;
+  final String constructionStatus;
+  final double? minPrice;
+  final double? maxPrice;
+  final double? minArea;
+  final int? minUnits;
+  final Set<String> amenities;
+}
+
+class _RpFilterBottomSheet extends StatefulWidget {
+  const _RpFilterBottomSheet({
+    required this.cities,
+    required this.areas,
+    required this.allAmenities,
+    required this.initialCity,
+    required this.initialArea,
+    required this.initialType,
+    required this.initialConstructionStatus,
+    required this.initialMinPrice,
+    required this.initialMaxPrice,
+    required this.initialMinArea,
+    required this.initialMinUnits,
+    required this.initialAmenities,
+  });
+
+  final List<String> cities;
+  final List<String> areas;
+  final List<String> allAmenities;
+  final String initialCity;
+  final String initialArea;
+  final String initialType;
+  final String initialConstructionStatus;
+  final double? initialMinPrice;
+  final double? initialMaxPrice;
+  final double? initialMinArea;
+  final int? initialMinUnits;
+  final Set<String> initialAmenities;
+
+  @override
+  State<_RpFilterBottomSheet> createState() => _RpFilterBottomSheetState();
+}
+
+class _RpFilterBottomSheetState extends State<_RpFilterBottomSheet> {
+  late String _city;
+  late String _area;
+  late String _type;
+  late String _cStatus;
+  late final Set<String> _amenities;
+  late final TextEditingController _minPriceCtrl;
+  late final TextEditingController _maxPriceCtrl;
+  late final TextEditingController _minAreaCtrl;
+  late final TextEditingController _minUnitsCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _city = widget.cities.contains(widget.initialCity) ? widget.initialCity : 'الكل';
+    _area = widget.areas.contains(widget.initialArea) ? widget.initialArea : 'الكل';
+    _type = widget.initialType;
+    _cStatus = widget.initialConstructionStatus;
+    _amenities = Set<String>.from(widget.initialAmenities);
+    _minPriceCtrl = TextEditingController(
+      text: widget.initialMinPrice != null ? widget.initialMinPrice!.toStringAsFixed(0) : '',
+    );
+    _maxPriceCtrl = TextEditingController(
+      text: widget.initialMaxPrice != null ? widget.initialMaxPrice!.toStringAsFixed(0) : '',
+    );
+    _minAreaCtrl = TextEditingController(
+      text: widget.initialMinArea != null ? widget.initialMinArea!.toStringAsFixed(0) : '',
+    );
+    _minUnitsCtrl = TextEditingController(
+      text: widget.initialMinUnits != null ? '${widget.initialMinUnits}' : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _minPriceCtrl.dispose();
+    _maxPriceCtrl.dispose();
+    _minAreaCtrl.dispose();
+    _minUnitsCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _chipGroup(
+    String title,
+    List<MapEntry<String, String>> options,
+    String selected,
+    ValueChanged<String> onSelect,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final o in options)
+              ChoiceChip(
+                label: Text(o.value, style: const TextStyle(fontSize: 12)),
+                selected: selected == o.key,
+                selectedColor: RpPalette.gold.withValues(alpha: 0.25),
+                onSelected: (_) => setState(() => onSelect(o.key)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.sizeOf(context).height * 0.85;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.of(context).viewInsets.bottom + 16,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'تصفية المجمعات السكنية',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                if (widget.cities.length > 1)
+                  _chipGroup(
+                    'المحافظة / المدينة',
+                    [for (final c in widget.cities) MapEntry(c, c)],
+                    _city,
+                    (v) => _city = v,
+                  ),
+                if (widget.areas.length > 1)
+                  _chipGroup(
+                    'المنطقة',
+                    [for (final a in widget.areas) MapEntry(a, a)],
+                    _area,
+                    (v) => _area = v,
+                  ),
+                _chipGroup(
+                  'حالة المشروع',
+                  const [
+                    MapEntry('الكل', 'الكل'),
+                    MapEntry('completed', 'مكتمل'),
+                    MapEntry('under_construction', 'تحت الإنشاء'),
+                    MapEntry('planning', 'قيد التخطيط'),
+                    MapEntry('available', 'متاح للبيع'),
+                    MapEntry('paused', 'متوقف مؤقتاً'),
+                  ],
+                  _cStatus,
+                  (v) => _cStatus = v,
+                ),
+                _chipGroup(
+                  'نوع المشروع',
+                  const [
+                    MapEntry('الكل', 'الكل'),
+                    MapEntry('residential_complex', 'مجمع سكني'),
+                    MapEntry('towers', 'أبراج سكنية'),
+                    MapEntry('villas', 'مجمع فلل'),
+                    MapEntry('mixed_use', 'متعدد الاستخدام'),
+                  ],
+                  _type,
+                  (v) => _type = v,
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _minPriceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'أقل سعر (د.ع)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _maxPriceCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'أعلى سعر (د.ع)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _minAreaCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'أقل مساحة (م²)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _minUnitsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'أقل عدد وحدات',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (widget.allAmenities.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text('الخدمات ووسائل الراحة',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final a in widget.allAmenities)
+                        FilterChip(
+                          label: Text(a, style: const TextStyle(fontSize: 12)),
+                          selected: _amenities.contains(a),
+                          onSelected: (sel) => setState(() {
+                            if (sel) {
+                              _amenities.add(a);
+                            } else {
+                              _amenities.remove(a);
+                            }
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 14),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () {
+                            FocusScope.of(context).unfocus();
+                            Navigator.pop(
+                                context, const _RpFilterResult(reset: true));
+                          },
+                          child: const Text('إعادة تعيين'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            FocusScope.of(context).unfocus();
+                            Navigator.pop(context);
+                          },
+                          child: const Text('إلغاء'),
+                        ),
+                      ],
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: RpPalette.gold,
+                        foregroundColor: RpPalette.navy,
+                      ),
+                      onPressed: () {
+                        FocusScope.of(context).unfocus();
+                        Navigator.pop(
+                          context,
+                          _RpFilterResult(
+                            city: _city,
+                            area: _area,
+                            type: _type,
+                            constructionStatus: _cStatus,
+                            minPrice: double.tryParse(_minPriceCtrl.text.trim()),
+                            maxPrice: double.tryParse(_maxPriceCtrl.text.trim()),
+                            minArea: double.tryParse(_minAreaCtrl.text.trim()),
+                            minUnits: int.tryParse(_minUnitsCtrl.text.trim()),
+                            amenities: Set<String>.from(_amenities),
+                          ),
+                        );
+                      },
+                      child: const Text('تطبيق الفلاتر'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

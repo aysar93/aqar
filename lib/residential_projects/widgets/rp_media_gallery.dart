@@ -93,73 +93,18 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
                 ),
               ),
             )
-          else if (widget.images.length == 1)
-            GestureDetector(
-              onTap: () => _openFullscreen(0),
-              child: _HeroCoverTile(url: widget.images[0]),
-            )
           else
             Directionality(
               textDirection: TextDirection.rtl,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Main image on the RIGHT (RTL start)
-                  Expanded(
-                    flex: 2,
-                    child: GestureDetector(
-                      onTap: () => _openFullscreen(0),
-                      child: _HeroCoverTile(url: widget.images[0]),
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  // Additional images on the LEFT (RTL end)
-                  Expanded(
-                    flex: 1,
-                    child: widget.images.length == 2
-                        ? GestureDetector(
-                            onTap: () => _openFullscreen(1),
-                            child: _HeroCoverTile(url: widget.images[1]),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _openFullscreen(1),
-                                  child: _HeroCoverTile(url: widget.images[1]),
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Expanded(
-                                child: GestureDetector(
-                                  onTap: () => _openFullscreen(2),
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      _HeroCoverTile(url: widget.images[2]),
-                                      if (widget.images.length > 3)
-                                        Container(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.48),
-                                          alignment: Alignment.center,
-                                          child: Text(
-                                            '+${widget.images.length - 3}',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 16,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+              child: PageView.builder(
+                key: const ValueKey('rp_hero_single_photo_pageview'),
+                controller: _pageCtrl,
+                itemCount: widget.images.length,
+                onPageChanged: (i) => setState(() => _index = i),
+                itemBuilder: (_, i) => GestureDetector(
+                  onTap: () => _openFullscreen(i),
+                  child: _HeroCoverTile(url: widget.images[i]),
+                ),
               ),
             ),
           // Top subtle scrim
@@ -230,7 +175,9 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     RpCrystalBadge(
-                      label: '$count',
+                      label: widget.images.length > 1
+                          ? '${_index + 1} / ${widget.images.length}'
+                          : '$count',
                       icon: Icons.photo_library_outlined,
                       onTap: hasImages ? () => _openFullscreen(_index) : null,
                     ),
@@ -538,12 +485,16 @@ class _RpCategorizedMediaGalleryState extends State<RpCategorizedMediaGallery> {
   String _selectedCat = 'all';
 
   static const _tabs = [
-    MapEntry('all', 'الكل'),
-    MapEntry('photos', 'الصور'),
-    MapEntry('videos', 'الفيديوهات'),
-    MapEntry('plans', 'المخططات'),
-    MapEntry('milestones', 'مراحل الإنشاء'),
-    MapEntry('amenities', 'المرافق'),
+    (key: 'all', label: 'الكل', icon: Icons.apps_outlined),
+    (key: 'photos', label: 'الصور', icon: Icons.photo_library_outlined),
+    (key: 'videos', label: 'الفيديوهات', icon: Icons.videocam_outlined),
+    (key: 'plans', label: 'المخططات', icon: Icons.architecture_outlined),
+    (
+      key: 'milestones',
+      label: 'مراحل الإنشاء',
+      icon: Icons.construction_outlined
+    ),
+    (key: 'amenities', label: 'المرافق', icon: Icons.weekend_outlined),
   ];
 
   @override
@@ -556,6 +507,8 @@ class _RpCategorizedMediaGalleryState extends State<RpCategorizedMediaGallery> {
         .where((e) => !e.isVideo && !e.isPlan && e.url.isNotEmpty)
         .map((e) => e.url)
         .toList();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final iconColor = RpPalette.iconColor(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -571,12 +524,54 @@ class _RpCategorizedMediaGalleryState extends State<RpCategorizedMediaGallery> {
             children: [
               for (final t in _tabs)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: ChoiceChip(
-                    label: Text(t.value),
-                    selected: _selectedCat == t.key,
-                    selectedColor: RpPalette.gold,
-                    onSelected: (_) => setState(() => _selectedCat = t.key),
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => setState(() => _selectedCat = t.key),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: _selectedCat == t.key
+                              ? RpPalette.gold
+                                  .withValues(alpha: isDark ? 0.22 : 0.16)
+                              : (isDark
+                                  ? Colors.white.withValues(alpha: 0.06)
+                                  : Colors.white.withValues(alpha: 0.78)),
+                          border: Border.all(
+                            color: _selectedCat == t.key
+                                ? RpPalette.gold.withValues(alpha: 0.65)
+                                : iconColor.withValues(alpha: 0.16),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RpCrystalIcon(
+                              icon: t.icon,
+                              size: 14,
+                              boxSize: 26,
+                              borderRadius: 8,
+                              isActive: _selectedCat == t.key,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              t.label,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: _selectedCat == t.key
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],

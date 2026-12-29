@@ -173,7 +173,7 @@ class RpMasterPlanViewerScreen extends StatelessWidget {
         appBar: AppBar(
           backgroundColor: RpPalette.navy,
           foregroundColor: Colors.white,
-          title: Text('مخطط الأرض — ${project.name}'),
+          title: Text('مخطط المجمع — ${project.name}'),
         ),
         body: urls.isEmpty
             ? Center(

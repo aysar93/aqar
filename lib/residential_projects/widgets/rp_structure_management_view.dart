@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../services/media_store.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 
@@ -818,6 +821,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
     'sold',
   ];
 
+  final _picker = ImagePicker();
   late final _numCtrl =
       TextEditingController(text: widget.existing?.unitNumber ?? '');
   late final _areaCtrl = TextEditingController(
@@ -825,26 +829,96 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
         ? '${widget.existing!.grossArea}'
         : '',
   );
+  late final _netAreaCtrl = TextEditingController(
+    text: widget.existing != null && widget.existing!.netArea > 0
+        ? '${widget.existing!.netArea}'
+        : '',
+  );
   late final _priceCtrl = TextEditingController(
     text: widget.existing != null && widget.existing!.price > 0
         ? '${widget.existing!.price}'
         : '',
   );
+  late final _bedroomsCtrl = TextEditingController(
+    text: '${widget.existing?.bedrooms ?? 0}',
+  );
+  late final _bathroomsCtrl = TextEditingController(
+    text: '${widget.existing?.bathrooms ?? 0}',
+  );
+  late final _livingRoomsCtrl = TextEditingController(
+    text: '${widget.existing?.livingRooms ?? 1}',
+  );
+  late final _orientationCtrl =
+      TextEditingController(text: widget.existing?.orientation ?? '');
+  late final _paymentPlanCtrl =
+      TextEditingController(text: widget.existing?.paymentPlan ?? '');
   late final _descCtrl =
       TextEditingController(text: widget.existing?.description ?? '');
   late String _unitType = widget.existing?.unitType ?? 'apartment';
   late String _status = _editableStatuses.contains(widget.existing?.status)
       ? widget.existing!.status
       : 'available';
+  late bool _balcony = widget.existing?.balcony ?? false;
+  late bool _parking = widget.existing?.parking ?? false;
+  late final List<String> _images = List<String>.from(widget.existing?.images ?? []);
+  bool _uploading = false;
   String? _err;
 
   @override
   void dispose() {
     _numCtrl.dispose();
     _areaCtrl.dispose();
+    _netAreaCtrl.dispose();
     _priceCtrl.dispose();
+    _bedroomsCtrl.dispose();
+    _bathroomsCtrl.dispose();
+    _livingRoomsCtrl.dispose();
+    _orientationCtrl.dispose();
+    _paymentPlanCtrl.dispose();
     _descCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickAndUploadPhotos() async {
+    try {
+      setState(() {
+        _uploading = true;
+        _err = null;
+      });
+      final picked = await _picker.pickMultiImage(imageQuality: 85);
+      if (picked.isEmpty) return;
+      final uploaded = <String>[];
+      for (final file in picked) {
+        final url = await uploadMediaImage(
+          File(file.path),
+          purpose: MediaPurpose.property,
+        );
+        if (url != null && url.trim().isNotEmpty) {
+          uploaded.add(url.trim());
+        }
+      }
+      if (!mounted) return;
+      if (uploaded.isEmpty) {
+        setState(() => _err = 'تعذر رفع الصور المحددة، يرجى المحاولة مجدداً.');
+      } else {
+        setState(() => _images.addAll(uploaded));
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _err = 'تعذر اختيار أو رفع الصور: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  void _moveImage(int index, int delta) {
+    final next = index + delta;
+    if (next < 0 || next >= _images.length) return;
+    setState(() {
+      final item = _images.removeAt(index);
+      _images.insert(next, item);
+    });
   }
 
   @override
@@ -882,10 +956,56 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                   },
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _areaCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'المساحة (م²)'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _areaCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'المساحة الإجمالية (م²)'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _netAreaCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'المساحة الصافية (م²)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _bedroomsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'غرف النوم'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _bathroomsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'الحمامات'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _livingRoomsCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'الصالات'),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -910,12 +1030,168 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                   },
                 ),
                 const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _orientationCtrl,
+                        decoration: const InputDecoration(
+                            labelText: 'الواجهة / الإطلالة'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _paymentPlanCtrl,
+                        decoration:
+                            const InputDecoration(labelText: 'خطة الدفع'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('شرفة', style: TextStyle(fontSize: 12)),
+                        value: _balcony,
+                        onChanged: (v) =>
+                            setState(() => _balcony = v ?? false),
+                      ),
+                    ),
+                    Expanded(
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title:
+                            const Text('موقف سيارة', style: TextStyle(fontSize: 12)),
+                        value: _parking,
+                        onChanged: (v) =>
+                            setState(() => _parking = v ?? false),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 TextField(
                   controller: _descCtrl,
-                  maxLines: 2,
+                  maxLines: 3,
                   decoration:
                       const InputDecoration(labelText: 'وصف الوحدة (اختياري)'),
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      'صور الوحدة (${_images.length})',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    const Spacer(),
+                    OutlinedButton.icon(
+                      onPressed: _uploading ? null : _pickAndUploadPhotos,
+                      icon: _uploading
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add_photo_alternate_outlined,
+                              size: 16),
+                      label: Text(_uploading ? 'جاري الرفع...' : 'إضافة صور'),
+                    ),
+                  ],
+                ),
+                if (_images.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 92,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _images.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) => Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(
+                              _images[i],
+                              width: 92,
+                              height: 92,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                width: 92,
+                                height: 92,
+                                color: Colors.black12,
+                                child: const Icon(Icons.broken_image_outlined),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 2,
+                            right: 2,
+                            child: InkWell(
+                              onTap: () =>
+                                  setState(() => _images.removeAt(i)),
+                              child: Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.close,
+                                    size: 14, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: 2,
+                            left: 2,
+                            right: 2,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                if (i > 0)
+                                  InkWell(
+                                    onTap: () => _moveImage(i, -1),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.chevron_right,
+                                          size: 14, color: Colors.white),
+                                    ),
+                                  )
+                                else
+                                  const SizedBox(width: 18),
+                                if (i < _images.length - 1)
+                                  InkWell(
+                                    onTap: () => _moveImage(i, 1),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(Icons.chevron_left,
+                                          size: 14, color: Colors.white),
+                                    ),
+                                  )
+                                else
+                                  const SizedBox(width: 18),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 if (_err != null) ...[
                   const SizedBox(height: 8),
                   Text(_err!,
@@ -928,7 +1204,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: _uploading ? null : () => Navigator.pop(context),
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
@@ -936,47 +1212,54 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
               backgroundColor: RpPalette.gold,
               foregroundColor: RpPalette.navy,
             ),
-            onPressed: () {
-              final unitNumber = _numCtrl.text.trim();
-              if (unitNumber.isEmpty) {
-                setState(() => _err = 'يرجى إدخال رقم الوحدة.');
-                return;
-              }
-              if (RpContactGuard.containsContactLeakage(_descCtrl.text)) {
-                setState(() => _err =
-                    'يُمنع تضمين أرقام تواصل أو روابط خارجية في بيانات الوحدة.');
-                return;
-              }
-              Navigator.pop(context, {
-                'entityType': 'unit',
-                'projectId': widget.projectId,
-                'buildingId': widget.buildingId,
-                'floorId': widget.floorId,
-                if (existing != null) 'unitId': existing.unitId,
-                if (existing?.updatedAtMs != null)
-                  'expectedUpdatedAtMs': existing!.updatedAtMs,
-                'unitNumber': unitNumber,
-                'unitType': _unitType,
-                'description': _descCtrl.text.trim(),
-                'grossArea': double.tryParse(_areaCtrl.text.trim()) ??
-                    (existing?.grossArea ?? 0),
-                'netArea': existing?.netArea ?? 0,
-                'bedrooms': existing?.bedrooms ?? 0,
-                'bathrooms': existing?.bathrooms ?? 0,
-                'livingRooms': existing?.livingRooms ?? 1,
-                'kitchens': existing?.kitchens ?? 1,
-                'balcony': existing?.balcony ?? false,
-                'parking': existing?.parking ?? false,
-                'orientation': existing?.orientation ?? '',
-                'floorPlanUrl': existing?.floorPlanUrl ?? '',
-                'images': existing?.images ?? const <String>[],
-                'price': double.tryParse(_priceCtrl.text.trim()) ??
-                    (existing?.price ?? 0),
-                'paymentPlan': existing?.paymentPlan ?? '',
-                'deliveryDate': existing?.deliveryDate ?? '',
-                'status': _status,
-              });
-            },
+            onPressed: _uploading
+                ? null
+                : () {
+                    final unitNumber = _numCtrl.text.trim();
+                    if (unitNumber.isEmpty) {
+                      setState(() => _err = 'يرجى إدخال رقم الوحدة.');
+                      return;
+                    }
+                    if (RpContactGuard.containsContactLeakage(_descCtrl.text)) {
+                      setState(() => _err =
+                          'يُمنع تضمين أرقام تواصل أو روابط خارجية في بيانات الوحدة.');
+                      return;
+                    }
+                    Navigator.pop(context, {
+                      'entityType': 'unit',
+                      'projectId': widget.projectId,
+                      'buildingId': widget.buildingId,
+                      'floorId': widget.floorId,
+                      if (existing != null) 'unitId': existing.unitId,
+                      if (existing?.updatedAtMs != null)
+                        'expectedUpdatedAtMs': existing!.updatedAtMs,
+                      'unitNumber': unitNumber,
+                      'unitType': _unitType,
+                      'description': _descCtrl.text.trim(),
+                      'grossArea': double.tryParse(_areaCtrl.text.trim()) ??
+                          (existing?.grossArea ?? 0),
+                      'netArea': double.tryParse(_netAreaCtrl.text.trim()) ??
+                          (existing?.netArea ?? 0),
+                      'bedrooms': int.tryParse(_bedroomsCtrl.text.trim()) ??
+                          (existing?.bedrooms ?? 0),
+                      'bathrooms': int.tryParse(_bathroomsCtrl.text.trim()) ??
+                          (existing?.bathrooms ?? 0),
+                      'livingRooms':
+                          int.tryParse(_livingRoomsCtrl.text.trim()) ??
+                              (existing?.livingRooms ?? 1),
+                      'kitchens': existing?.kitchens ?? 1,
+                      'balcony': _balcony,
+                      'parking': _parking,
+                      'orientation': _orientationCtrl.text.trim(),
+                      'floorPlanUrl': existing?.floorPlanUrl ?? '',
+                      'images': List<String>.from(_images),
+                      'price': double.tryParse(_priceCtrl.text.trim()) ??
+                          (existing?.price ?? 0),
+                      'paymentPlan': _paymentPlanCtrl.text.trim(),
+                      'deliveryDate': existing?.deliveryDate ?? '',
+                      'status': _status,
+                    });
+                  },
             child: const Text('حفظ'),
           ),
         ],

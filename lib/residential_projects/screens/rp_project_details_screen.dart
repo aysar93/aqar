@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/rp_models.dart';
@@ -8,6 +7,7 @@ import '../widgets/rp_design_system.dart';
 import '../widgets/rp_map_masterplan_view.dart';
 import '../widgets/rp_media_gallery.dart';
 import 'rp_appointments_screens.dart';
+import 'rp_unit_details_screen.dart';
 
 class RpProjectDetailsScreen extends StatefulWidget {
   const RpProjectDetailsScreen({
@@ -285,13 +285,13 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  _salesCenter.shortDescription.isNotEmpty
-                      ? _salesCenter.shortDescription
-                      : 'تتم جميع المعاينات والطلبات حصراً عبر منصة عقارات الأنبار لحماية حقوق الطرفين.',
-                  style: const TextStyle(fontSize: 12),
-                ),
+                if (_salesCenter.shortDescription.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    _salesCenter.shortDescription,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
                 if (_salesCenter.workingHours.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -321,6 +321,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: RpPalette.navy,
                       foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(44),
                       padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                     onPressed: () async {
@@ -359,6 +360,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: RpPalette.gold,
                     foregroundColor: RpPalette.navy,
+                    minimumSize: const Size.fromHeight(44),
                     padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                   onPressed: () {
@@ -376,7 +378,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   },
                   icon: const Icon(Icons.calendar_month_outlined,
                       size: 18, color: RpPalette.navy),
-                  label: const Text('طلب موعد معاينة مجاني (بدون عربون)'),
+                  label: const Text('طلب موعد معاينة'),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -739,45 +741,90 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       border:
                           Border.all(color: iconColor.withValues(alpha: 0.10)),
                     ),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _StatCrystalCard(
-                              icon: Icons.apartment_outlined,
-                              value: '$totalUnits وحدات',
-                              label: 'الوحدات',
-                              cardBg: cardBg,
-                            ),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth < 360) {
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: _StatCrystalCard(
+                                      icon: Icons.apartment_outlined,
+                                      value: '$totalUnits وحدات',
+                                      label: 'الوحدات',
+                                      cardBg: cardBg,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: _StatCrystalCard(
+                                      icon: Icons.square_foot_outlined,
+                                      value: _computedAreaRange(),
+                                      label: 'المساحات',
+                                      cardBg: cardBg,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Divider(
+                                height: 14,
+                                thickness: 1,
+                                color: iconColor.withValues(alpha: 0.12),
+                              ),
+                              _StatCrystalCard(
+                                icon: Icons.payments_outlined,
+                                value: _computedPriceRange(),
+                                label: 'الأسعار',
+                                cardBg: cardBg,
+                              ),
+                            ],
+                          );
+                        }
+                        return IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: _StatCrystalCard(
+                                  icon: Icons.apartment_outlined,
+                                  value: '$totalUnits وحدات',
+                                  label: 'الوحدات',
+                                  cardBg: cardBg,
+                                ),
+                              ),
+                              VerticalDivider(
+                                width: 10,
+                                thickness: 1,
+                                color: iconColor.withValues(alpha: 0.14),
+                              ),
+                              Expanded(
+                                flex: 4,
+                                child: _StatCrystalCard(
+                                  icon: Icons.payments_outlined,
+                                  value: _computedPriceRange(),
+                                  label: 'الأسعار',
+                                  cardBg: cardBg,
+                                ),
+                              ),
+                              VerticalDivider(
+                                width: 10,
+                                thickness: 1,
+                                color: iconColor.withValues(alpha: 0.14),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: _StatCrystalCard(
+                                  icon: Icons.square_foot_outlined,
+                                  value: _computedAreaRange(),
+                                  label: 'المساحات',
+                                  cardBg: cardBg,
+                                ),
+                              ),
+                            ],
                           ),
-                          VerticalDivider(
-                            width: 12,
-                            thickness: 1,
-                            color: iconColor.withValues(alpha: 0.14),
-                          ),
-                          Expanded(
-                            child: _StatCrystalCard(
-                              icon: Icons.payments_outlined,
-                              value: _computedPriceRange(),
-                              label: 'الأسعار',
-                              cardBg: cardBg,
-                            ),
-                          ),
-                          VerticalDivider(
-                            width: 12,
-                            thickness: 1,
-                            color: iconColor.withValues(alpha: 0.14),
-                          ),
-                          Expanded(
-                            child: _StatCrystalCard(
-                              icon: Icons.square_foot_outlined,
-                              value: _computedAreaRange(),
-                              label: 'المساحات',
-                              cardBg: cardBg,
-                            ),
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
                   ),
 
@@ -799,16 +846,19 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                             const SizedBox(width: 10),
                             const Expanded(
                               child: Text(
-                                'عرض مخطط الأرض',
+                                'عرض مخطط المجمع',
                                 style: TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 13.5),
+                                    fontWeight: FontWeight.w700, fontSize: 14),
                               ),
                             ),
-                            Text(
-                              p.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 11.5, color: iconColor),
+                            Flexible(
+                              child: Text(
+                                p.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style:
+                                    TextStyle(fontSize: 11.5, color: iconColor),
+                              ),
                             ),
                           ],
                         ),
@@ -840,7 +890,7 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                       child: TextButton(
                         onPressed: () =>
                             setState(() => _descExpanded = !_descExpanded),
-                        child: Text(_descExpanded ? 'إخفاء' : '...اظهر المزيد'),
+                        child: Text(_descExpanded ? 'عرض أقل' : 'عرض المزيد'),
                       ),
                     ),
 
@@ -872,7 +922,8 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
-                                    uniqueAmenities[i],
+                                    RpAmenityCatalog.displayLabel(
+                                        uniqueAmenities[i]),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -915,13 +966,21 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                   Card(
                     color: cardBg,
                     child: ListTile(
+                      dense: true,
                       onTap: _openMap,
                       leading: Icon(Icons.location_on_outlined,
-                          size: 18, color: iconColor),
-                      title: const Text('عرض موقع المجمع على الخريطة'),
-                      subtitle: Text('${p.city}${p.area.isNotEmpty ? ' - ${p.area}' : ''}'),
+                          size: 17, color: iconColor),
+                      title: const Text(
+                        'عرض موقع المجمع على الخريطة',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${p.city}${p.area.isNotEmpty ? ' - ${p.area}' : ''}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
                       trailing: Icon(Icons.open_in_new_outlined,
-                          size: 16, color: iconColor),
+                          size: 15, color: iconColor),
                     ),
                   ),
 
@@ -1145,6 +1204,21 @@ class _RpProjectDetailsScreenState extends State<RpProjectDetailsScreen> {
                         unit: u,
                         cardBg: cardBg,
                         fmtPrice: _fmtPrice,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => RpUnitDetailsScreen(
+                                project: p,
+                                unit: u,
+                                service: _service,
+                                fmtPrice: _fmtPrice,
+                                onRequestViewing: () =>
+                                    _openSalesCenterSheet(unit: u),
+                              ),
+                            ),
+                          );
+                        },
                         onRequestViewing: () => _openSalesCenterSheet(unit: u),
                       ),
 
@@ -1279,10 +1353,10 @@ class _StatCrystalCard extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             value,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12),
           ),
           const SizedBox(height: 2),
           Text(
@@ -1303,12 +1377,14 @@ class _UnitCard extends StatelessWidget {
     required this.unit,
     required this.cardBg,
     required this.fmtPrice,
+    required this.onTap,
     required this.onRequestViewing,
   });
 
   final RpUnit unit;
   final Color cardBg;
   final String Function(double) fmtPrice;
+  final VoidCallback onTap;
   final VoidCallback onRequestViewing;
 
   @override
@@ -1317,36 +1393,50 @@ class _UnitCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: iconColor.withValues(alpha: 0.16)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RpCrystalBadge(label: RpLabels.unitStatus(unit.status)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  unit.price > 0
-                      ? fmtPrice(unit.price)
-                      : 'السعر عند الاستفسار',
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isDark ? RpPalette.gold : RpPalette.navy,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15,
+              Row(
+                children: [
+                  RpCrystalBadge(label: RpLabels.unitStatus(unit.status)),
+                  if (unit.images.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Icon(Icons.photo_library_outlined,
+                        size: 14, color: iconColor),
+                    const SizedBox(width: 3),
+                    Text(
+                      '${unit.images.length}',
+                      style: TextStyle(fontSize: 11, color: iconColor),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      unit.price > 0
+                          ? fmtPrice(unit.price)
+                          : 'السعر عند الاستفسار',
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: isDark ? RpPalette.gold : RpPalette.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -1389,27 +1479,34 @@ class _UnitCard extends StatelessWidget {
           ],
           if (unit.status == 'available') ...[
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: RpPalette.gold,
-                  foregroundColor: RpPalette.navy,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SizedBox(
+                height: 36,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isDark ? Colors.white : RpPalette.navy,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    side: BorderSide(color: iconColor.withValues(alpha: 0.28)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                ),
-                onPressed: onRequestViewing,
-                icon: const Icon(Icons.calendar_today_outlined,
-                    size: 16, color: RpPalette.navy),
-                label: const Text(
-                  'طلب معاينة مجانية',
-                  style: TextStyle(fontWeight: FontWeight.bold),
+                  onPressed: onRequestViewing,
+                  icon: Icon(Icons.calendar_today_outlined,
+                      size: 14, color: iconColor),
+                  label: const Text(
+                    'طلب موعد معاينة',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                  ),
                 ),
               ),
             ),
           ],
         ],
+      ),
+        ),
       ),
     );
   }

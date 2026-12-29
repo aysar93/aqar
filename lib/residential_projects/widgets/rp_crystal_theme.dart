@@ -430,48 +430,164 @@ class RpAmenityCatalog {
       if (p.name == trimmed) return p.icon;
     }
     final lower = trimmed.toLowerCase();
-    if (lower.contains('أمن') || lower.contains('حراسة')) {
+    if (lower.contains('أمن') ||
+        lower.contains('حراسة') ||
+        lower.contains('security') ||
+        lower.contains('guard')) {
       return Icons.security_outlined;
     }
-    if (lower.contains('كاميرا') || lower.contains('مراقب')) {
+    if (lower.contains('كاميرا') ||
+        lower.contains('مراقب') ||
+        lower.contains('camera') ||
+        lower.contains('cctv')) {
       return Icons.videocam_outlined;
     }
-    if (lower.contains('مسبح')) return Icons.pool_outlined;
-    if (lower.contains('رياض') || lower.contains('جيم')) {
+    if (lower.contains('مسبح') ||
+        lower.contains('pool') ||
+        lower.contains('swim')) {
+      return Icons.pool_outlined;
+    }
+    if (lower.contains('رياض') ||
+        lower.contains('جيم') ||
+        lower.contains('gym') ||
+        lower.contains('fitness')) {
       return Icons.fitness_center_outlined;
     }
-    if (lower.contains('حديقة') || lower.contains('خضراء')) {
+    if (lower.contains('حديقة') ||
+        lower.contains('خضراء') ||
+        lower.contains('park') ||
+        lower.contains('garden')) {
       return Icons.park_outlined;
     }
-    if (lower.contains('مدرسة')) return Icons.school_outlined;
-    if (lower.contains('حضانة') || lower.contains('أطفال')) {
+    if (lower.contains('مدرسة') || lower.contains('school')) {
+      return Icons.school_outlined;
+    }
+    if (lower.contains('حضانة') ||
+        lower.contains('أطفال') ||
+        lower.contains('kids') ||
+        lower.contains('child')) {
       return Icons.child_care_outlined;
     }
-    if (lower.contains('صحي') || lower.contains('عيادة')) {
+    if (lower.contains('صحي') ||
+        lower.contains('عيادة') ||
+        lower.contains('hospital') ||
+        lower.contains('health') ||
+        lower.contains('clinic')) {
       return Icons.local_hospital_outlined;
     }
-    if (lower.contains('صيدلية')) return Icons.local_pharmacy_outlined;
-    if (lower.contains('جامع') || lower.contains('مسجد') || lower.contains('مصلى')) {
+    if (lower.contains('صيدلية') || lower.contains('pharmacy')) {
+      return Icons.local_pharmacy_outlined;
+    }
+    if (lower.contains('جامع') ||
+        lower.contains('مسجد') ||
+        lower.contains('مصلى') ||
+        lower.contains('mosque') ||
+        lower.contains('prayer')) {
       return Icons.mosque_outlined;
     }
-    if (lower.contains('موقف') || lower.contains('كراج')) {
+    if (lower.contains('موقف') ||
+        lower.contains('مواقف') ||
+        lower.contains('كراج') ||
+        lower.contains('parking') ||
+        lower.contains('garage')) {
       return Icons.local_parking_outlined;
     }
-    if (lower.contains('مصعد')) return Icons.elevator_outlined;
-    if (lower.contains('كهرباء') || lower.contains('مولد') || lower.contains('طاقة')) {
+    if (lower.contains('مصعد') ||
+        lower.contains('elevator') ||
+        lower.contains('lift')) {
+      return Icons.elevator_outlined;
+    }
+    if (lower.contains('كهرباء') ||
+        lower.contains('مولد') ||
+        lower.contains('طاقة') ||
+        lower.contains('power') ||
+        lower.contains('electric') ||
+        lower.contains('generator')) {
       return Icons.bolt_outlined;
     }
-    if (lower.contains('مول') || lower.contains('تجاري')) {
+    if (lower.contains('مول') ||
+        lower.contains('تجاري') ||
+        lower.contains('mall') ||
+        lower.contains('shop') ||
+        lower.contains('store')) {
       return Icons.storefront_outlined;
     }
-    if (lower.contains('مطعم')) return Icons.restaurant_outlined;
-    if (lower.contains('مقهى') || lower.contains('كافيه')) {
+    if (lower.contains('مطعم') || lower.contains('restaurant')) {
+      return Icons.restaurant_outlined;
+    }
+    if (lower.contains('مقهى') ||
+        lower.contains('كافيه') ||
+        lower.contains('cafe') ||
+        lower.contains('coffee')) {
       return Icons.local_cafe_outlined;
     }
-    if (lower.contains('إنترنت') || lower.contains('نت')) {
+    if (lower.contains('إنترنت') ||
+        lower.contains('نت') ||
+        lower.contains('wifi') ||
+        lower.contains('internet')) {
       return Icons.wifi_outlined;
     }
-    if (lower.contains('صيانة')) return Icons.build_outlined;
+    if (lower.contains('صيانة') ||
+        lower.contains('maintenance') ||
+        lower.contains('repair')) {
+      return Icons.build_outlined;
+    }
+    if (lower.contains('نظافة') || lower.contains('clean')) {
+      return Icons.cleaning_services_outlined;
+    }
+    if (lower.contains('صالون') || lower.contains('salon')) {
+      return Icons.content_cut_outlined;
+    }
+    if (lower.contains('استعلام') || lower.contains('reception')) {
+      return Icons.support_agent_outlined;
+    }
     return Icons.check_circle_outline;
+  }
+
+  static String displayLabel(String raw) {
+    final trimmed = raw.trim();
+    final lower = trimmed.toLowerCase();
+    switch (lower) {
+      case 'security_24_7':
+      case 'security':
+        return 'أمن وحراسة 24/7';
+      case 'mosque':
+        return 'جامع';
+      case 'parking':
+        return 'مواقف سيارات';
+      case 'kids_area':
+        return 'منطقة ألعاب أطفال';
+      case 'swimming_pool':
+      case 'pool':
+        return 'مسبح';
+      case 'gym':
+      case 'fitness':
+        return 'نادي رياضي';
+      case 'garden':
+      case 'park':
+        return 'حدائق ومساحات خضراء';
+      case 'school':
+        return 'مدرسة';
+      case 'clinic':
+      case 'health_center':
+        return 'مركز صحي';
+      case 'pharmacy':
+        return 'صيدلية';
+      case 'elevator':
+        return 'مصاعد';
+      case 'power_generator':
+      case 'generator':
+        return 'كهرباء مستمرة';
+      case 'mall':
+      case 'shopping_mall':
+        return 'مول تجاري';
+      case 'wifi':
+      case 'internet':
+        return 'إنترنت';
+      case 'maintenance':
+        return 'مركز صيانة';
+      default:
+        return trimmed;
+    }
   }
 }
