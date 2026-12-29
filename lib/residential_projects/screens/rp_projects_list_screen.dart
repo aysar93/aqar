@@ -997,13 +997,6 @@ class _RpBannersSliderState extends State<_RpBannersSlider> {
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: RpPalette.navy.withValues(alpha: 0.14),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: InkWell(
                   onTap: () => widget.onOpenBanner(b),

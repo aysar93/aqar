@@ -109,27 +109,6 @@ class _RpHeroGalleryState extends State<RpHeroGallery> {
                 ),
               ),
             ),
-          // Top subtle scrim
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 92,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      RpPalette.navy.withValues(alpha: 0.50),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           // Top Overlaid Actions (RTL: Back on start/right, Share & Fav on end/left)
           if (widget.showTopActions)
             Positioned(
@@ -248,13 +227,6 @@ class RpComplexCircularLogo extends StatelessWidget {
             color: RpPalette.gold,
             width: 2,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.30),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
         ),
         clipBehavior: Clip.antiAlias,
         child: ClipOval(
