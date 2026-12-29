@@ -891,4 +891,71 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });
+
+  testWidgets(
+      'G154 Unit photo cards expose >=48x48 Delete and Replace targets with tooltips and zero overflow',
+      (tester) async {
+    final unitWithPhotos = [
+      const RpUnit(
+        unitId: 'u_img',
+        projectId: 'p1',
+        buildingId: 'B1',
+        floorId: 'F1',
+        unitNumber: 'B-202',
+        unitType: 'apartment',
+        grossArea: 145,
+        price: 240000000,
+        status: 'available',
+        images: [
+          'https://example.com/1.jpg',
+          'https://example.com/2.jpg',
+          'https://example.com/3.jpg',
+        ],
+      ),
+    ];
+    final service = _FakeRpService(_sampleProjects(), unitWithPhotos);
+    await tester.binding.setSurfaceSize(const Size(360, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Theme(
+            data: RpDesignSystem.theme(ctx),
+            child: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: RpStructureManagementView(
+                  projects: _sampleProjects(),
+                  service: service,
+                  initialMode: 'units',
+                  onRefreshParent: () async {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('تعديل الوحدة').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('تعديل الوحدة').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('صور الوحدة (3)'), findsOneWidget);
+    final delFinder = find.byKey(const ValueKey('rp_unit_img_delete_0'));
+    final repFinder = find.byKey(const ValueKey('rp_unit_img_replace_0'));
+    await tester.ensureVisible(delFinder);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(delFinder).width, greaterThanOrEqualTo(48.0));
+    expect(tester.getSize(delFinder).height, greaterThanOrEqualTo(48.0));
+    expect(tester.getSize(repFinder).width, greaterThanOrEqualTo(48.0));
+    expect(tester.getSize(repFinder).height, greaterThanOrEqualTo(48.0));
+
+    // Delete photo #1 (index 0) and confirm count drops 3 -> 2
+    await tester.tap(delFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('صور الوحدة (2)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.setSurfaceSize(null);
+  });
 }

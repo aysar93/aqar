@@ -960,6 +960,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
   final Set<String> _newlyUploadedUrls = <String>{};
   final Set<String> _removedExistingUrls = <String>{};
   bool _uploading = false;
+  int? _busyImageIndex;
   bool _submitting = false;
   String? _err;
 
@@ -1054,6 +1055,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
     try {
       setState(() {
         _uploading = true;
+        _busyImageIndex = index;
         _err = null;
       });
       final picked = await _picker.pickImage(
@@ -1082,7 +1084,12 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
         setState(() => _err = 'تعذر استبدال الصورة؛ تم الاحتفاظ بالصورة الحالية.');
       }
     } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _busyImageIndex = null;
+        });
+      }
     }
   }
 
@@ -1141,6 +1148,7 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      const SizedBox(height: 6),
                       TextField(
                         controller: _numCtrl,
                         decoration: _unitDec('رقم الوحدة *'),
@@ -1333,111 +1341,224 @@ class _UnitFormDialogState extends State<_UnitFormDialog> {
                         ],
                       ),
                       if (_images.isNotEmpty) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
                         SizedBox(
-                          height: 98,
+                          height: 152,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: _images.length,
                             separatorBuilder: (_, __) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (_, i) => Stack(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Image.network(
-                                    _images[i],
-                                    width: 96,
-                                    height: 96,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      width: 96,
-                                      height: 96,
-                                      color: Colors.black12,
-                                      child: const Icon(
-                                          Icons.broken_image_outlined),
-                                    ),
+                                const SizedBox(width: 10),
+                            itemBuilder: (_, i) {
+                              final isDark = Theme.of(context).brightness ==
+                                  Brightness.dark;
+                              final busy = _busyImageIndex == i;
+                              return Container(
+                                width: 148,
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF1E293B)
+                                      : RpPalette.pearl,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? Colors.white24
+                                        : RpPalette.navy.withValues(alpha: 0.14),
                                   ),
                                 ),
-                                Positioned(
-                                  top: 2,
-                                  right: 2,
-                                  child: InkWell(
-                                    onTap: () => _removePhotoAt(i),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.close,
-                                          size: 14, color: Colors.white),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 2,
-                                  left: 2,
-                                  child: InkWell(
-                                    onTap: () => _replacePhotoAt(i),
-                                    child: Container(
-                                      padding: const EdgeInsets.all(3),
-                                      decoration: const BoxDecoration(
-                                        color: Colors.black54,
-                                        shape: BoxShape.circle,
-                                      ),
-                                      child: const Icon(Icons.swap_horiz,
-                                          size: 14, color: Colors.white),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  bottom: 2,
-                                  left: 2,
-                                  right: 2,
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      if (i > 0)
-                                        InkWell(
-                                          onTap: () => _moveImage(i, -1),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(2),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.black54,
-                                              shape: BoxShape.circle,
+                                child: Column(
+                                  children: [
+                                    SizedBox(
+                                      height: 98,
+                                      width: 148,
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          ClipRRect(
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                              top: Radius.circular(11),
                                             ),
-                                            child: const Icon(
-                                                Icons.chevron_right,
-                                                size: 14,
-                                                color: Colors.white),
-                                          ),
-                                        )
-                                      else
-                                        const SizedBox(width: 18),
-                                      if (i < _images.length - 1)
-                                        InkWell(
-                                          onTap: () => _moveImage(i, 1),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(2),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.black54,
-                                              shape: BoxShape.circle,
+                                            child: Image.network(
+                                              _images[i],
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  Container(
+                                                color: Colors.black12,
+                                                child: const Icon(
+                                                    Icons.broken_image_outlined),
+                                              ),
                                             ),
-                                            child: const Icon(
-                                                Icons.chevron_left,
-                                                size: 14,
-                                                color: Colors.white),
                                           ),
-                                        )
-                                      else
-                                        const SizedBox(width: 18),
-                                    ],
-                                  ),
+                                          Positioned(
+                                            top: 4,
+                                            right: 4,
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: RpPalette.navy
+                                                    .withValues(alpha: 0.78),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                '${i + 1}',
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          if (_images.length > 1)
+                                            Positioned(
+                                              bottom: 4,
+                                              left: 4,
+                                              right: 4,
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment
+                                                        .spaceBetween,
+                                                children: [
+                                                  if (i > 0)
+                                                    InkWell(
+                                                      onTap: _uploading
+                                                          ? null
+                                                          : () =>
+                                                              _moveImage(i, -1),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(3),
+                                                        decoration:
+                                                            const BoxDecoration(
+                                                          color: Colors.black54,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                        child: const Icon(
+                                                            Icons.chevron_right,
+                                                            size: 16,
+                                                            color:
+                                                                Colors.white),
+                                                      ),
+                                                    )
+                                                  else
+                                                    const SizedBox(width: 22),
+                                                  if (i < _images.length - 1)
+                                                    InkWell(
+                                                      onTap: _uploading
+                                                          ? null
+                                                          : () =>
+                                                              _moveImage(i, 1),
+                                                      child: Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .all(3),
+                                                        decoration:
+                                                            const BoxDecoration(
+                                                          color: Colors.black54,
+                                                          shape:
+                                                              BoxShape.circle,
+                                                        ),
+                                                        child: const Icon(
+                                                            Icons.chevron_left,
+                                                            size: 16,
+                                                            color:
+                                                                Colors.white),
+                                                      ),
+                                                    )
+                                                  else
+                                                    const SizedBox(width: 22),
+                                                ],
+                                              ),
+                                            ),
+                                          if (busy)
+                                            Container(
+                                              decoration: const BoxDecoration(
+                                                color: Colors.black45,
+                                                borderRadius:
+                                                    BorderRadius.vertical(
+                                                  top: Radius.circular(11),
+                                                ),
+                                              ),
+                                              child: const Center(
+                                                child: SizedBox(
+                                                  width: 22,
+                                                  height: 22,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2.5,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    SizedBox(
+                                      height: 50,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceEvenly,
+                                        children: [
+                                          IconButton(
+                                            key: ValueKey(
+                                                'rp_unit_img_replace_$i'),
+                                            tooltip: 'استبدال الصورة',
+                                            constraints: const BoxConstraints(
+                                              minWidth: 48,
+                                              minHeight: 48,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            icon: Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 22,
+                                              color: isDark
+                                                  ? RpPalette.gold
+                                                  : RpPalette.navy,
+                                            ),
+                                            onPressed: _uploading || _submitting
+                                                ? null
+                                                : () => _replacePhotoAt(i),
+                                          ),
+                                          Container(
+                                            width: 1,
+                                            height: 24,
+                                            color: isDark
+                                                ? Colors.white24
+                                                : Colors.black12,
+                                          ),
+                                          IconButton(
+                                            key: ValueKey(
+                                                'rp_unit_img_delete_$i'),
+                                            tooltip: 'حذف الصورة',
+                                            constraints: const BoxConstraints(
+                                              minWidth: 48,
+                                              minHeight: 48,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 22,
+                                              color: Colors.redAccent,
+                                            ),
+                                            onPressed: _uploading || _submitting
+                                                ? null
+                                                : () => _removePhotoAt(i),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              );
+                            },
                           ),
                         ),
                       ],
