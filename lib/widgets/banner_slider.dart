@@ -16,10 +16,16 @@ class BannerSlider extends StatefulWidget {
       {super.key,
       this.stream,
       this.onBookingVenue,
+      this.onBannerTap,
+      this.customTagLabel,
+      this.compactPadding = false,
       this.imageBuilder,
       this.accentColor});
 
   final Future<void> Function(String id, String category)? onBookingVenue;
+  final void Function(BannerModel banner)? onBannerTap;
+  final String? customTagLabel;
+  final bool compactPadding;
 
   final Stream<List<BannerModel>>? stream;
   final Widget Function(BannerModel)? imageBuilder;
@@ -48,7 +54,9 @@ class _BannerSliderState extends State<BannerSlider>
     // Retain metadata offline; public image widgets persist bytes and retry.
     _bannersStream = (widget.stream ?? BannerService.activeBanners()).map(
       (banners) => banners.where((b) {
-        if (widget.imageBuilder != null || widget.onBookingVenue != null) {
+        if (widget.imageBuilder != null ||
+            widget.onBookingVenue != null ||
+            widget.onBannerTap != null) {
           return true;
         }
         final uri = Uri.tryParse(b.imageUrl.trim());
@@ -60,6 +68,10 @@ class _BannerSliderState extends State<BannerSlider>
   }
 
   Future<void> _openBanner(BannerModel banner) async {
+    if (widget.onBannerTap != null) {
+      widget.onBannerTap!(banner);
+      return;
+    }
     final target = banner.targetId.trim();
     if (target.isEmpty) {
       if (mounted) {
@@ -255,14 +267,16 @@ class _BannerSliderState extends State<BannerSlider>
                 setState(() => _bookingFocused = focus);
             },
             child: Padding(
-                padding: widget.onBookingVenue != null
-                    ? const EdgeInsets.only(top: 10, bottom: 4)
-                    : EdgeInsets.symmetric(
-                        vertical: MediaQuery.sizeOf(context).width >
-                                MediaQuery.sizeOf(context).height
-                            ? 10.0
-                            : 24.0,
-                      ),
+                padding: widget.compactPadding
+                    ? const EdgeInsets.symmetric(vertical: 4)
+                    : widget.onBookingVenue != null
+                        ? const EdgeInsets.only(top: 10, bottom: 4)
+                        : EdgeInsets.symmetric(
+                            vertical: MediaQuery.sizeOf(context).width >
+                                    MediaQuery.sizeOf(context).height
+                                ? 10.0
+                                : 24.0,
+                          ),
                 child: AnimatedSize(
                   duration: const Duration(milliseconds: 220),
                   curve: Curves.easeOutCubic,
@@ -294,6 +308,7 @@ class _BannerSliderState extends State<BannerSlider>
                                   banner: banner,
                                   imageBuilder: widget.imageBuilder,
                                   accentColor: widget.accentColor,
+                                  customTagLabel: widget.customTagLabel,
                                   onTap: () => _openBanner(banner),
                                 ),
                               );
@@ -366,14 +381,19 @@ class _ReferenceBannerCard extends StatelessWidget {
     required this.onTap,
     this.imageBuilder,
     this.accentColor,
+    this.customTagLabel,
   });
 
   final BannerModel banner;
   final Widget Function(BannerModel)? imageBuilder;
   final Color? accentColor;
+  final String? customTagLabel;
   final VoidCallback onTap;
 
   String get _label {
+    if (customTagLabel != null && customTagLabel!.trim().isNotEmpty) {
+      return customTagLabel!.trim();
+    }
     switch (banner.type) {
       case 'office':
         return 'مكتب عقاري';

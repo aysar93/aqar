@@ -349,7 +349,8 @@ class _RpNotificationsCenterScreenState
             ),
             title: const Text('إشعارات المشاريع السكنية'),
           ),
-          body: uid == null || uid.isEmpty
+          body: RpSafeBody(
+            child: uid == null || uid.isEmpty
               ? const RpEmptyState(
                   icon: Icons.notifications_off_outlined,
                   title: 'يرجى تسجيل الدخول لعرض الإشعارات',
@@ -524,6 +525,7 @@ class _RpNotificationsCenterScreenState
                     );
                   },
                 ),
+          ),
         ),
       ),
     );

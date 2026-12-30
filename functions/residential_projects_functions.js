@@ -2901,6 +2901,7 @@ async function rpManageVerificationCore(request, opts = {}) {
       projectName: pData.name || projectId,
       ownerUid: pData.ownerUid || uid,
       submittedByUid: uid,
+      verificationSource: 'owner_request',
       status: nextStatus,
       documents: sanitizedDocs,
       submitNote,
@@ -2926,7 +2927,7 @@ async function rpManageVerificationCore(request, opts = {}) {
       projectId,
       targetType: 'verification',
       targetId: projectId,
-      metadata: { previousStatus: prevStatus, newStatus: nextStatus, docsCount: sanitizedDocs.length },
+      details: { previousStatus: prevStatus, newStatus: nextStatus, verificationSource: 'owner_request', docsCount: sanitizedDocs.length },
     });
 
     if (action === 'submit') {
@@ -2964,52 +2965,90 @@ async function rpManageVerificationCore(request, opts = {}) {
       throw new HttpsError('invalid-argument', 'يرجى توضيح السبب أو المستندات المطلوبة');
     }
     const expiresAtMs = d.expiresAtMs ? Number(d.expiresAtMs) : null;
-    const prevSnap = await verRef.get();
-    const prevData = prevSnap.exists ? (prevSnap.data() || {}) : {};
-    const prevStatus = String(prevData.status || pData.verificationStatus || 'not_submitted');
-    const docs = Array.isArray(prevData.documents) ? prevData.documents : [];
-    if (action === 'approve' && docs.length === 0) {
-      throw new HttpsError('failed-precondition', 'لا يمكن اعتماد توثيق المجمع دون وجود مستندات مرفوعة للمراجعة');
-    }
     const nowMs = Date.now();
-    const reviewedDocuments = Array.isArray(d.reviewedDocuments)
-      ? d.reviewedDocuments.map((x) => String(x))
-      : docs.map((x) => String(x.docType || ''));
-
-    const historyEntry = {
-      actorUid: uid,
-      actorRole: 'admin',
-      timestampMs: nowMs,
-      previousStatus: prevStatus,
-      newStatus: nextStatus,
-      note: reviewNote || `تحديث حالة التوثيق إلى ${nextStatus}`,
-      reviewedDocuments,
-    };
-    const nextHistory = [...(Array.isArray(prevData.history) ? prevData.history : []), historyEntry];
-
-    await verRef.set({
-      projectId,
-      projectName: pData.name || projectId,
-      status: nextStatus,
-      reviewNote,
-      reviewedByAdminUid: uid,
-      reviewedAtMs: nowMs,
-      expiresAtMs: nextStatus === 'verified' ? expiresAtMs : null,
-      history: nextHistory,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedAtMs: nowMs,
-    }, { merge: true });
-
+    const adminName = String(actor.name || 'الإدارة الرئيسية').trim();
     const isNowVerified = nextStatus === 'verified';
-    await projRef.set({
-      verificationStatus: nextStatus,
-      isVerified: isNowVerified,
-      legalDocsVerified: isNowVerified,
-      verificationNote: reviewNote,
-      verificationReviewedAtMs: nowMs,
-      verificationExpiresAtMs: isNowVerified ? expiresAtMs : null,
-      updatedAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
+
+    // Atomic transaction to prevent conflicting concurrent verification updates.
+    // Supports BOTH Owner-submitted requests AND Direct Admin Verification (no prior owner request required).
+    const txResult = await db.runTransaction(async (tx) => {
+      const freshProjSnap = await tx.get(projRef);
+      if (!freshProjSnap.exists) {
+        throw new HttpsError('not-found', 'المجمع السكني غير موجود');
+      }
+      const freshProjData = freshProjSnap.data() || {};
+      const prevSnap = await tx.get(verRef);
+      const prevData = prevSnap.exists ? (prevSnap.data() || {}) : {};
+      const prevStatus = String(prevData.status || freshProjData.verificationStatus || 'not_submitted');
+      const docs = Array.isArray(prevData.documents) ? prevData.documents : [];
+      const hasPriorOwnerRequest = prevSnap.exists && (
+        prevData.verificationSource === 'owner_request' ||
+        Boolean(prevData.submittedAtMs) ||
+        (prevData.submittedByUid && prevData.submittedByUid !== uid)
+      );
+      const verificationSource = (d.directAdmin === true && !hasPriorOwnerRequest)
+        ? 'admin_direct'
+        : (hasPriorOwnerRequest ? 'owner_request' : 'admin_direct');
+
+      const reviewedDocuments = Array.isArray(d.reviewedDocuments)
+        ? d.reviewedDocuments.map((x) => String(x))
+        : docs.map((x) => String(x.docType || ''));
+
+      const defaultNote = verificationSource === 'admin_direct' && action === 'approve'
+        ? 'توثيق مباشر معتمد من الإدارة الرئيسية'
+        : `تحديث حالة التوثيق إلى ${nextStatus}`;
+
+      const historyEntry = {
+        actorUid: uid,
+        actorName: adminName,
+        actorRole: 'admin',
+        source: verificationSource,
+        timestampMs: nowMs,
+        previousStatus: prevStatus,
+        newStatus: nextStatus,
+        note: reviewNote || defaultNote,
+        reviewedDocuments,
+      };
+      const nextHistory = [...(Array.isArray(prevData.history) ? prevData.history : []), historyEntry];
+
+      tx.set(verRef, {
+        projectId,
+        projectName: freshProjData.name || projectId,
+        ownerUid: freshProjData.ownerUid || prevData.ownerUid || '',
+        verificationSource,
+        status: nextStatus,
+        documents: docs,
+        reviewNote: reviewNote || (verificationSource === 'admin_direct' && action === 'approve' ? defaultNote : ''),
+        reviewedByAdminUid: uid,
+        reviewedByAdminName: adminName,
+        reviewedAtMs: nowMs,
+        expiresAtMs: isNowVerified ? expiresAtMs : null,
+        history: nextHistory,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedAtMs: nowMs,
+      }, { merge: true });
+
+      tx.set(projRef, {
+        verificationStatus: nextStatus,
+        isVerified: isNowVerified,
+        legalDocsVerified: isNowVerified,
+        verificationSource,
+        verificationNote: reviewNote || (verificationSource === 'admin_direct' && action === 'approve' ? defaultNote : ''),
+        verificationReviewedByUid: uid,
+        verificationReviewedByName: adminName,
+        verificationReviewedAtMs: nowMs,
+        verificationExpiresAtMs: isNowVerified ? expiresAtMs : null,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+
+      return {
+        prevStatus,
+        verificationSource,
+        reviewedDocumentsCount: reviewedDocuments.length,
+        recipientUid: prevData.submittedByUid || freshProjData.ownerUid || '',
+        projectName: freshProjData.name || projectId,
+      };
+    });
 
     await writeAudit(db, {
       action: `rp_verification_${action}`,
@@ -3018,15 +3057,18 @@ async function rpManageVerificationCore(request, opts = {}) {
       projectId,
       targetType: 'verification',
       targetId: projectId,
-      metadata: {
-        previousStatus: prevStatus,
+      details: {
+        previousStatus: txResult.prevStatus,
         newStatus: nextStatus,
-        reviewedDocumentsCount: reviewedDocuments.length,
+        verificationSource: txResult.verificationSource,
+        actorName: adminName,
+        note: reviewNote,
+        reviewedDocumentsCount: txResult.reviewedDocumentsCount,
+        timestampMs: nowMs,
       },
     });
 
-    const recipientUid = prevData.submittedByUid || pData.ownerUid;
-    if (recipientUid && recipientUid !== uid) {
+    if (txResult.recipientUid && txResult.recipientUid !== uid) {
       const titles = {
         under_review: 'بدء مراجعة توثيق المجمع السكني',
         needs_documents: 'مطلوب استكمال مستندات توثيق المجمع',
@@ -3036,12 +3078,12 @@ async function rpManageVerificationCore(request, opts = {}) {
         expired: 'انتهت صلاحية توثيق المجمع السكني',
       };
       await emitNotificationSafe(db, {
-        recipientUid,
+        recipientUid: txResult.recipientUid,
         targetRole: 'owner',
         title: titles[nextStatus] || 'تحديث حالة توثيق المجمع',
         body: reviewNote
-          ? `${pData.name || projectId}: ${reviewNote}`
-          : `تم تحديث حالة توثيق المجمع ${pData.name || projectId}.`,
+          ? `${txResult.projectName}: ${reviewNote}`
+          : `تم تحديث حالة توثيق المجمع ${txResult.projectName}.`,
         type: `rp_verification_${nextStatus}`,
         projectId,
         requestId: projectId,
@@ -3049,7 +3091,15 @@ async function rpManageVerificationCore(request, opts = {}) {
       });
     }
 
-    return { projectId, status: nextStatus, isVerified: isNowVerified };
+    return {
+      projectId,
+      status: nextStatus,
+      isVerified: isNowVerified,
+      verificationSource: txResult.verificationSource,
+      reviewedByAdminUid: uid,
+      reviewedByAdminName: adminName,
+      reviewedAtMs: nowMs,
+    };
   }
 
   throw new HttpsError('invalid-argument', `إجراء التوثيق غير مدعوم: ${action}`);

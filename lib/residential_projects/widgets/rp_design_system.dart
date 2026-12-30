@@ -2,6 +2,41 @@ import 'package:flutter/material.dart';
 import '../models/rp_models.dart';
 import 'rp_crystal_theme.dart';
 
+/// Shared bottom-safe wrapper for all Residential Projects screens, forms, and sheets.
+/// Keeps Edge-to-Edge AppBar while guaranteeing bottom Save/Submit buttons NEVER sit
+/// behind the Android System Navigation Bar or software keyboard.
+class RpSafeBody extends StatelessWidget {
+  const RpSafeBody({
+    super.key,
+    required this.child,
+    this.top = false,
+  });
+
+  final Widget child;
+  final bool top;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: top,
+      bottom: true,
+      child: child,
+    );
+  }
+}
+
+/// Computes safe scroll padding so the last button in long forms/lists always scrolls
+/// completely above the Android System Navigation Bar.
+EdgeInsets rpSafeScrollPadding(
+  BuildContext context, {
+  double horizontal = 14,
+  double top = 14,
+  double bottom = 28,
+}) {
+  final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+  return EdgeInsets.fromLTRB(horizontal, top, horizontal, bottom + bottomInset);
+}
+
 /// Unified G129 Design System for Residential Projects.
 /// Enforces Navy (#0F172A), Gold (#C5A16B), Pearl (#F8FAFC),
 /// Tajawal typography, RTL directionality, monochrome gray icons,

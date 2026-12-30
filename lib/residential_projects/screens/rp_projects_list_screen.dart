@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../banners/banner_model.dart';
+import '../../widgets/banner_slider.dart';
 import '../models/rp_models.dart';
 import '../services/rp_service.dart';
 import '../widgets/rp_crystal_theme.dart';
@@ -386,7 +388,8 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
             ),
           ],
         ),
-        body: _loading
+        body: RpSafeBody(
+          child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? Center(
@@ -933,6 +936,7 @@ class _RpProjectsListScreenState extends State<RpProjectsListScreen> {
                       ],
                     ],
                   ),
+        ),
       ),
     ),
     );
@@ -953,157 +957,59 @@ class _RpBannersSlider extends StatefulWidget {
 }
 
 class _RpBannersSliderState extends State<_RpBannersSlider> {
-  final PageController _ctrl = PageController();
-  Timer? _autoTimer;
-  int _idx = 0;
+  late Stream<List<BannerModel>> _stream;
 
   @override
   void initState() {
     super.initState();
-    if (widget.banners.length > 1) {
-      _autoTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-        if (!mounted || !_ctrl.hasClients) return;
-        final next = (_idx + 1) % widget.banners.length;
-        _ctrl.animateToPage(
-          next,
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeInOut,
-        );
-      });
-    }
+    _stream = _buildStream(widget.banners);
   }
 
   @override
-  void dispose() {
-    _autoTimer?.cancel();
-    _ctrl.dispose();
-    super.dispose();
+  void didUpdateWidget(covariant _RpBannersSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.banners != widget.banners) {
+      _stream = _buildStream(widget.banners);
+    }
+  }
+
+  Stream<List<BannerModel>> _buildStream(List<RpBanner> items) {
+    return Stream<List<BannerModel>>.value(
+      items
+          .map(
+            (b) => BannerModel(
+              id: b.bannerId,
+              title: b.title,
+              subtitle: b.subtitle,
+              ctaText: b.ctaText,
+              imageUrl: b.imageUrl,
+              type: 'residential_project',
+              targetId: b.projectId,
+              isActive: b.isActive,
+              order: b.order,
+            ),
+          )
+          .toList(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        SizedBox(
-          height: 172,
-          child: PageView.builder(
-            controller: _ctrl,
-            itemCount: widget.banners.length,
-            onPageChanged: (i) => setState(() => _idx = i),
-            itemBuilder: (_, i) {
-              final b = widget.banners[i];
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: InkWell(
-                  onTap: () => widget.onOpenBanner(b),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (b.imageUrl.isNotEmpty)
-                        CachedNetworkImage(
-                          imageUrl: b.imageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) =>
-                              Container(color: RpPalette.navy),
-                        )
-                      else
-                        Container(color: RpPalette.navy),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: AlignmentDirectional.centerStart,
-                            end: AlignmentDirectional.centerEnd,
-                            colors: [
-                              RpPalette.navy.withValues(alpha: 0.92),
-                              RpPalette.navy.withValues(alpha: 0.72),
-                              RpPalette.navy.withValues(alpha: 0.25),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              b.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 17,
-                              ),
-                            ),
-                            if (b.subtitle.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                b.subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xFFE2E8F0),
-                                  fontSize: 12.5,
-                                  height: 1.4,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 10),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: RpPalette.gold,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                b.ctaText,
-                                style: const TextStyle(
-                                  color: RpPalette.navy,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        if (widget.banners.length > 1) ...[
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < widget.banners.length; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  width: i == _idx ? 20 : 6,
-                  height: 6,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(
-                    color: i == _idx
-                        ? RpPalette.gold
-                        : Colors.grey.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ],
+    if (widget.banners.isEmpty) return const SizedBox.shrink();
+    return BannerSlider(
+      key: ValueKey(widget.banners.map((b) => b.bannerId).join(',')),
+      stream: _stream,
+      customTagLabel: 'مجمع سكني',
+      compactPadding: true,
+      onBannerTap: (bannerModel) {
+        for (final b in widget.banners) {
+          if (b.bannerId == bannerModel.id ||
+              b.projectId == bannerModel.targetId) {
+            widget.onOpenBanner(b);
+            return;
+          }
+        }
+      },
     );
   }
 }

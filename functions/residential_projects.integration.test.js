@@ -328,13 +328,15 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     unitNumber: 'A-103', unitType: 'apartment', price: 110000000, status: 'available',
   }), { firestore: db });
 
-  // Reject any deposit/fee on appointment
-  const futureApptDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  // Reject any deposit/fee on appointment (using deterministic Asia/Baghdad fixed clock so test never flakes with wall-clock time)
+  const FIXED_NOW_MS = baghdadDateTimeToUtcMs('2026-12-28', '08:00'); // 05:00 UTC
+  const apptOpts = { firestore: db, nowMs: FIXED_NOW_MS };
+  const futureApptDate = '2026-12-29';
   await assert.rejects(
     () => _rpManageAppointmentCore(callReq(customerUid, {
       action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
       requestedDate: futureApptDate, requestedTime: '10:00', depositAmount: 50000,
-    }), { firestore: db }),
+    }), apptOpts),
     /مجاني بالكامل/
   );
 
@@ -343,7 +345,7 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'unit_viewing',
     customerNotes: 'أرغب بمعاينة الشقة صباحاً', idempotencyKey: 'g61_appt_1',
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(appt1.status, 'pending_review');
   assert.equal(appt1.depositAmount, 0);
   assert.equal(appt1.paymentRequired, false);
@@ -352,24 +354,24 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'unit_viewing',
     idempotencyKey: 'g61_appt_1',
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(appt1Retry.idempotent, true);
   assert.equal(appt1Retry.appointmentId, appt1.appointmentId);
 
   // Customer & Manager CANNOT confirm appointment (Admin ONLY)
   await assert.rejects(
-    () => _rpManageAppointmentCore(callReq(customerUid, { action: 'admin_confirm', appointmentId: appt1.appointmentId }), { firestore: db }),
+    () => _rpManageAppointmentCore(callReq(customerUid, { action: 'admin_confirm', appointmentId: appt1.appointmentId }), apptOpts),
     /محصور بالإدارة/
   );
   await assert.rejects(
-    () => _rpManageAppointmentCore(callReq(managerUid, { action: 'admin_confirm', appointmentId: appt1.appointmentId }), { firestore: db }),
+    () => _rpManageAppointmentCore(callReq(managerUid, { action: 'admin_confirm', appointmentId: appt1.appointmentId }), apptOpts),
     /محصور بالإدارة/
   );
 
   // Admin confirms appt1; second appointment at SAME manager+date+time MUST fail conflict check!
   const conf1 = await _rpManageAppointmentCore(callReq(adminUid, {
     action: 'admin_confirm', appointmentId: appt1.appointmentId, managerUid,
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(conf1.status, 'confirmed');
 
   // Verify unit status NEVER changed to reserved/sold because of appointment!
@@ -380,11 +382,11 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: futureApptDate, requestedTime: '10:00', appointmentType: 'project_viewing',
     idempotencyKey: 'g61_appt_2_conflict',
-  }), { firestore: db });
+  }), apptOpts);
   await assert.rejects(
     () => _rpManageAppointmentCore(callReq(adminUid, {
       action: 'admin_confirm', appointmentId: appt2.appointmentId, managerUid,
-    }), { firestore: db }),
+    }), apptOpts),
     /تعارض في جدول المشرف/
   );
 
@@ -392,17 +394,17 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
   const alt = await _rpManageAppointmentCore(callReq(adminUid, {
     action: 'admin_propose_alternative', appointmentId: appt2.appointmentId,
     alternativeDate: '2026-12-29', alternativeTime: '11:30', managerUid,
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(alt.status, 'customer_confirmation_pending');
   const acc = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'customer_accept_alternative', appointmentId: appt2.appointmentId,
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(acc.status, 'rescheduled');
 
   // Manager completes appt1
   const done1 = await _rpManageAppointmentCore(callReq(managerUid, {
     action: 'complete', appointmentId: appt1.appointmentId, meetingOutcome: 'تمت المعاينة بنجاح',
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(done1.status, 'completed');
 
   // Firestore Rules RBAC on rp_appointments & rp_appointment_slots
@@ -424,14 +426,14 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: '2026-12-30', requestedTime: '14:00', appointmentType: 'project_discussion',
     idempotencyKey: 'g62_rej_alt',
-  }), { firestore: db });
+  }), apptOpts);
   await _rpManageAppointmentCore(callReq(adminUid, {
     action: 'admin_propose_alternative', appointmentId: apptRejAlt.appointmentId,
     alternativeDate: '2026-12-30', alternativeTime: '16:00', managerUid,
-  }), { firestore: db });
+  }), apptOpts);
   const rejAltOut = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'customer_reject_alternative', appointmentId: apptRejAlt.appointmentId, reason: 'لا يناسبني',
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(rejAltOut.status, 'pending_review');
 
   // b) Two DIFFERENT managers CAN confirm the SAME date/time simultaneously (no false cross-manager collision)
@@ -439,15 +441,15 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: '2026-12-31', requestedTime: '11:00', appointmentType: 'project_viewing',
     idempotencyKey: 'g62_mgr_a',
-  }), { firestore: db });
+  }), apptOpts);
   const apptMgrB = await _rpManageAppointmentCore(callReq(customerUid, {
     action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
     requestedDate: '2026-12-31', requestedTime: '11:00', appointmentType: 'unit_viewing',
     idempotencyKey: 'g62_mgr_b',
-  }), { firestore: db });
+  }), apptOpts);
   const [confA, confB] = await Promise.all([
-    _rpManageAppointmentCore(callReq(adminUid, { action: 'admin_confirm', appointmentId: apptMgrA.appointmentId, managerUid }), { firestore: db }),
-    _rpManageAppointmentCore(callReq(adminUid, { action: 'admin_confirm', appointmentId: apptMgrB.appointmentId, managerUid: otherManagerUid }), { firestore: db }),
+    _rpManageAppointmentCore(callReq(adminUid, { action: 'admin_confirm', appointmentId: apptMgrA.appointmentId, managerUid }), apptOpts),
+    _rpManageAppointmentCore(callReq(adminUid, { action: 'admin_confirm', appointmentId: apptMgrB.appointmentId, managerUid: otherManagerUid }), apptOpts),
   ]);
   assert.equal(confA.status, 'confirmed');
   assert.equal(confB.status, 'confirmed');
@@ -459,7 +461,7 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
   assert.equal(runTooEarly.sent, 0);
 
   // 2. Cancel apptMgrB before reminder fires -> MUST NOT send reminder for apptMgrB!
-  await _rpManageAppointmentCore(callReq(customerUid, { action: 'cancel', appointmentId: apptMgrB.appointmentId }), { firestore: db });
+  await _rpManageAppointmentCore(callReq(customerUid, { action: 'cancel', appointmentId: apptMgrB.appointmentId }), apptOpts);
 
   // 3. Transient failure on first attempt for apptMgrA -> marks failed_retryable, then safe retry succeeds!
   let failOnce = true;
@@ -490,23 +492,40 @@ test('G59 End-to-End Residential Projects, Central Mediation, Concurrency, Commi
   const resched = await _rpManageAppointmentCore(callReq(adminUid, {
     action: 'admin_reschedule', appointmentId: apptMgrA.appointmentId,
     confirmedDate: '2027-01-02', confirmedTime: '15:00', managerUid,
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(resched.status, 'rescheduled');
   const newAtMs = baghdadDateTimeToUtcMs('2027-01-02', '15:00');
   const runAfterResched = await _rpSendAppointmentRemindersCore({ firestore: db, nowMs: newAtMs - 60 * 60 * 1000 });
   assert.equal(runAfterResched.sent, 1, 'Rescheduled appointment must receive fresh reminder for new slot');
 
-  // 7. G63: Server rejects past appointment date & supports no_show transition
+  // 7. G63 + G163: Deterministic Asia/Baghdad day-boundary & past-slot validation + no_show transition
   await assert.rejects(
     () => _rpManageAppointmentCore(callReq(customerUid, {
       action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
       requestedDate: '2020-01-01', requestedTime: '10:00', appointmentType: 'project_viewing',
-    }), { firestore: db }),
+    }), apptOpts),
     /تاريخ أو وقت سابق/
   );
+  // G163: Asia/Baghdad UTC+3 midnight rollover boundary (21:30 UTC on Dec 30 == 00:30 Baghdad on Dec 31)
+  const baghdadRolloverUtcMs = Date.UTC(2026, 11, 30, 21, 30, 0);
+  await assert.rejects(
+    () => _rpManageAppointmentCore(callReq(customerUid, {
+      action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
+      requestedDate: '2026-12-30', requestedTime: '23:30', appointmentType: 'project_viewing',
+      idempotencyKey: 'g163_tz_past',
+    }), { firestore: db, nowMs: baghdadRolloverUtcMs }),
+    /تاريخ أو وقت سابق/
+  );
+  const tzFutureAppt = await _rpManageAppointmentCore(callReq(customerUid, {
+    action: 'request', projectId: pCreated.projectId, unitId: u3.unitId,
+    requestedDate: '2026-12-31', requestedTime: '01:00', appointmentType: 'project_viewing',
+    idempotencyKey: 'g163_tz_future',
+  }), { firestore: db, nowMs: baghdadRolloverUtcMs });
+  assert.equal(tzFutureAppt.status, 'pending_review');
+
   const noShowOut = await _rpManageAppointmentCore(callReq(managerUid, {
     action: 'no_show', appointmentId: apptMgrA.appointmentId, meetingOutcome: 'لم يحضر العميل',
-  }), { firestore: db });
+  }), apptOpts);
   assert.equal(noShowOut.status, 'no_show');
 
   // 8. G129: Prevent duplicate & concurrent duplicate unitNumber within same project/building

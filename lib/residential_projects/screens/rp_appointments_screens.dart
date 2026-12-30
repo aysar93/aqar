@@ -125,8 +125,9 @@ class _RpRequestAppointmentScreenState
             ),
             title: const Text('طلب موعد معاينة'),
           ),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
+        body: RpSafeBody(
+          child: ListView(
+          padding: rpSafeScrollPadding(context, horizontal: 16, top: 16, bottom: 32),
           children: [
             Card(
               color: cardBg,
@@ -320,6 +321,7 @@ class _RpRequestAppointmentScreenState
             ),
           ],
         ),
+        ),
       ),
     ),
     );
@@ -458,14 +460,15 @@ class _RpCustomerAppointmentsScreenState
             ),
           ],
         ),
-        body: _loading
+        body: RpSafeBody(
+          child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? Center(child: Text(_error!))
                 : _items.isEmpty
                     ? const Center(child: Text('لا توجد مواعيد مسجلة حالياً'))
                     : ListView.builder(
-                        padding: const EdgeInsets.all(12),
+                        padding: rpSafeScrollPadding(context, horizontal: 12, top: 12, bottom: 28),
                         itemCount: _items.length,
                         itemBuilder: (_, i) {
                           final a = _items[i];
@@ -548,6 +551,7 @@ class _RpCustomerAppointmentsScreenState
                           );
                         },
                       ),
+        ),
       ),
     ),
     );
