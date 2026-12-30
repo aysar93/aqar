@@ -45,8 +45,11 @@ class _OfficeSubscriptionsManagementScreenState
     super.dispose();
   }
 
-  Stream<List<OfficeSubscriptionAdminItem>> _subscriptionsStream() =>
+  late final Stream<List<OfficeSubscriptionAdminItem>> _cachedSubscriptionsStream =
       _service.watchAdminSubscriptions(officeId: widget.officeId);
+
+  Stream<List<OfficeSubscriptionAdminItem>> _subscriptionsStream() =>
+      _cachedSubscriptionsStream;
 
   List<OfficeSubscriptionAdminItem> _filtered(
     List<OfficeSubscriptionAdminItem> items,

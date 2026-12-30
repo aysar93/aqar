@@ -587,18 +587,6 @@ class _BookingScreenState extends State<BookingScreen> {
                                               builder: (_) =>
                                                   const BookingSettingsScreen()))),
                                 ],
-                                if (finance)
-                                  PopupMenuButton<int>(
-                                      tooltip: 'المراجعة المالية',
-                                      icon:
-                                          const Icon(Icons.grid_view_outlined),
-                                      onSelected: (value) =>
-                                          setState(() => tab = value),
-                                      itemBuilder: (_) => const [
-                                            PopupMenuItem(
-                                                value: 4,
-                                                child: Text('المراجعة المالية'))
-                                          ])
                               ]
                             : [
                                 IconButton(
@@ -769,34 +757,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                     BookingFilterBar(
                                         welcome: true,
                                         onBack: widget.onBackToMain,
-                                        heroAction: isHosted && finance
-                                            ? PopupMenuButton<int>(
-                                                tooltip: 'المراجعة المالية',
-                                                icon: const Icon(
-                                                    Icons.apps_rounded,
-                                                    color: Color(0xFF0F172A)),
-                                                onSelected: (value) =>
-                                                    setState(() {
-                                                  tab = value;
-                                                  _bottomBarIndex = 0;
-                                                }),
-                                                itemBuilder: (_) => const [
-                                                  PopupMenuItem(
-                                                      value: 4,
-                                                      child: Row(
-                                                        children: [
-                                                          Icon(
-                                                              Icons
-                                                                  .account_balance,
-                                                              size: 20),
-                                                          SizedBox(width: 8),
-                                                          Text(
-                                                              'المراجعة المالية'),
-                                                        ],
-                                                      )),
-                                                ],
-                                              )
-                                            : null,
+                                        heroAction: null,
                                         filters: filters,
                                         onChanged: () => setState(() {})),
                                   if (tab == 1)
@@ -3258,7 +3219,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
   Uint8List? receiptBytes;
   String? receiptUid;
   int rating = 5;
-  bool busy = false, admin = false, finance = false;
+  bool busy = false, admin = false, finance = false, superAdmin = false;
   String method = 'qicard';
   String? displayedNumber;
   Map<String, dynamic> accounts = {};
@@ -3331,6 +3292,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
       setState(() {
         admin = false;
         finance = false;
+        superAdmin = false;
         privilegedUid = null;
       });
       if (uid == null) return;
@@ -3348,12 +3310,14 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             privilegedUid = null;
             admin = false;
             finance = false;
+            superAdmin = false;
           });
           return;
         }
         setState(() {
           privilegedUid = uid;
           admin = data['isAdmin'] == true;
+          superAdmin = admin && data['isSuperAdmin'] == true;
           finance = admin || data['canReviewBookingPayments'] == true;
         });
       }, onError: (_) {
@@ -3774,8 +3738,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                         ]);
                       }),
                   if (finance &&
-                      !owner &&
-                      !customer &&
+                      (superAdmin || (!owner && !customer)) &&
                       b['status'] == 'completed' &&
                       b['ownerSettlementStatus'] != 'settled')
                     BookingManualSettlement(
@@ -4066,8 +4029,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                     Text(
                         'مرجع الاسترداد: ${b['refundReference']}\nالمراجع: ${b['refundSettledBy'] ?? 'الإدارة'}\nوقت التسوية: ${b['refundSettledAt'] is num ? DateTime.fromMillisecondsSinceEpoch((b['refundSettledAt'] as num).toInt()).toString() : (b['refundSettledAt'] ?? 'غير محدد')}'),
                   if (finance &&
-                      !owner &&
-                      !customer &&
+                      (superAdmin || (!owner && !customer)) &&
                       b['refundStatus'] == 'pending')
                     BookingManualSettlement(
                         key: ValueKey(
@@ -4198,8 +4160,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                                 if (mounted) setState(() => busy = false);
                               }),
                   if (finance &&
-                      !owner &&
-                      !customer &&
+                      (superAdmin || (!owner && !customer)) &&
                       ['payment_review', 'cancel_requested']
                           .contains(b['status'])) ...[
                     button(

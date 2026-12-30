@@ -780,6 +780,10 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
     );
   }
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedCommentsStream =
+      widget.testCommentsStream ??
+          FirebaseFirestore.instance.collectionGroup('comments').snapshots();
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -800,10 +804,7 @@ class _CommentsManagementScreenState extends State<CommentsManagementScreen> {
           ),
         ),
         body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: widget.testCommentsStream ??
-              FirebaseFirestore.instance
-                  .collectionGroup('comments')
-                  .snapshots(),
+          stream: _cachedCommentsStream,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return _buildErrorState(snapshot.error.toString());

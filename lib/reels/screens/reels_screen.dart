@@ -393,6 +393,11 @@ class _ReelPlayerCardState extends State<ReelPlayerCard>
   @override
   void didUpdateWidget(covariant ReelPlayerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.reel.id != oldWidget.reel.id) {
+      _optimisticLiked = null;
+      _optimisticLikesCount = null;
+      _likeInFlight = false;
+    }
     if (_isImageMedia) {
       if (widget.active && !_trackedView) {
         _trackedView = true;
@@ -684,6 +689,48 @@ class _ReelPlayerCardState extends State<ReelPlayerCard>
     details.dispose();
   }
 
+  bool? _optimisticLiked;
+  int? _optimisticLikesCount;
+  bool _likeInFlight = false;
+
+  Future<void> _toggleLikeOptimistic(bool currentLiked) async {
+    if (_likeInFlight) return;
+    if (!await _requireLogin()) return;
+    final prevLiked = _optimisticLiked ?? currentLiked;
+    final prevCount = _optimisticLikesCount ?? widget.reel.likes;
+    final nextLiked = !prevLiked;
+    final nextCount = (prevCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 30);
+
+    setState(() {
+      _likeInFlight = true;
+      _optimisticLiked = nextLiked;
+      _optimisticLikesCount = nextCount;
+    });
+
+    try {
+      await ReelService.instance.toggleLike(widget.reel.id);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _optimisticLiked = prevLiked;
+          _optimisticLikesCount = prevCount;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFFDC2626),
+            content: Text('تعذر تنفيذ الإعجاب. تحقق من الاتصال وحاول مجدداً.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _likeInFlight = false);
+      } else {
+        _likeInFlight = false;
+      }
+    }
+  }
+
   Future<void> _runInteraction(Future<void> Function() op) async {
     if (_interactionBusy) return;
     _interactionBusy = true;
@@ -828,13 +875,17 @@ class _ReelPlayerCardState extends State<ReelPlayerCard>
               StreamBuilder<bool>(
                 key: ValueKey('like-$_actor'),
                 stream: _liked,
-                builder: (_, s) => _action(
-                    Icons.favorite_rounded, widget.reel.likes, () async {
-                  if (await _requireLogin()) {
-                    await _runInteraction(
-                        () => ReelService.instance.toggleLike(widget.reel.id));
-                  }
-                }, active: s.data == true),
+                builder: (_, s) {
+                  final streamLiked = s.data == true;
+                  final displayLiked = _optimisticLiked ?? streamLiked;
+                  final displayCount = _optimisticLikesCount ?? widget.reel.likes;
+                  return _action(
+                    Icons.favorite_rounded,
+                    displayCount,
+                    () => _toggleLikeOptimistic(streamLiked),
+                    active: displayLiked,
+                  );
+                },
               ),
               StreamBuilder<bool>(
                 key: ValueKey('save-$_actor'),

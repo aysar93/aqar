@@ -32,9 +32,17 @@ class BookingAdminBookingsTab extends StatefulWidget {
 
 class _BookingAdminBookingsTabState extends State<BookingAdminBookingsTab> with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchController = TextEditingController();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedBookingsStream;
   String _searchQuery = '';
   String _statusFilter = 'all';
   String _categoryFilter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedBookingsStream = widget.bookingsStream ??
+        FirebaseFirestore.instance.collection('bookings').snapshots();
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -51,7 +59,7 @@ class _BookingAdminBookingsTabState extends State<BookingAdminBookingsTab> with 
     final dark = BookingAdminTheme.isDark(context);
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: widget.bookingsStream ?? FirebaseFirestore.instance.collection('bookings').snapshots(),
+      stream: _cachedBookingsStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(
@@ -677,6 +685,7 @@ class BookingAdminDetailsSheet extends StatefulWidget {
 
 class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
   bool _busy = false;
+  bool _isSuperAdmin = false;
   late Stream<DocumentSnapshot<Map<String, dynamic>>> _docStream;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _auditStream;
   String? get _uid => widget.currentUid ?? _safeAuthUid();
@@ -686,6 +695,22 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
     super.initState();
     _docStream = widget.bookingDocStream ?? _safeBookingDocStream();
     _auditStream = widget.auditStream ?? _safeAuditStream();
+    _loadSuperAdmin();
+  }
+
+  Future<void> _loadSuperAdmin() async {
+    final uid = _uid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final doc = await FirebaseFirestore.instance.doc('users/$uid').get();
+      final d = doc.data();
+      final isSuper = d?['isBlocked'] != true &&
+          d?['isAdmin'] == true &&
+          d?['isSuperAdmin'] == true;
+      if (mounted && isSuper != _isSuperAdmin) {
+        setState(() => _isSuperAdmin = isSuper);
+      }
+    } catch (_) {}
   }
 
   String? _safeAuthUid() {
@@ -1073,7 +1098,8 @@ class _BookingAdminDetailsSheetState extends State<BookingAdminDetailsSheet> {
   Widget _buildAdminActions(String status, Map<String, dynamic> data) {
     final canReviewDeposit = status == 'payment_review' ||
         (status == 'cancel_requested' && data['depositVerified'] != true && data['receiptPath'] != null);
-    final isPartyToBooking = _uid != null &&
+    final isPartyToBooking = !_isSuperAdmin &&
+        _uid != null &&
         (_uid == data['ownerId']?.toString() || _uid == data['customerId']?.toString());
 
     return Container(

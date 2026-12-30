@@ -272,20 +272,36 @@ Future<void> runBookingStaging({FirebaseOptions? options}) async {
             darkTheme: AppTheme.darkTheme,
             themeMode: settings.themeMode,
             debugShowCheckedModeBanner: false,
-            builder: (context, child) => Directionality(
-                textDirection: TextDirection.rtl,
-                child: Column(children: [
-                  const Material(
-                      color: Colors.amber,
-                      child: SafeArea(
-                          bottom: false,
-                          child: Padding(
-                              padding: EdgeInsets.all(8),
-                              child: Text(
-                                  'STAGING — اختبار فقط — لا تحوّل أموالًا',
-                                  style: TextStyle(color: Colors.black))))),
-                  Expanded(child: BlockScope(child: child!))
-                ])),
+            builder: (context, child) => Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (event) {
+                  final currentFocus = FocusManager.instance.primaryFocus;
+                  if (currentFocus == null) return;
+                  final focusContext = currentFocus.context;
+                  if (focusContext != null) {
+                    final renderObject = focusContext.findRenderObject();
+                    if (renderObject is RenderBox && renderObject.hasSize) {
+                      final topLeft = renderObject.localToGlobal(Offset.zero);
+                      final rect = topLeft & renderObject.size;
+                      if (rect.contains(event.position)) return;
+                    }
+                  }
+                  currentFocus.unfocus();
+                },
+                child: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: Column(children: [
+                      const Material(
+                          color: Colors.amber,
+                          child: SafeArea(
+                              bottom: false,
+                              child: Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text(
+                                      'STAGING — اختبار فقط — لا تحوّل أموالًا',
+                                      style: TextStyle(color: Colors.black))))),
+                      Expanded(child: BlockScope(child: child!))
+                    ]))),
             home: const _StagingLogin()),
       )));
 }

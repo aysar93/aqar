@@ -16,6 +16,8 @@ class UsersManagementScreen extends StatefulWidget {
     required String action,
     required String targetUid,
     required bool targetIsAdmin,
+    bool targetIsSuperAdmin = false,
+    bool actorIsSuperAdmin = false,
     String? actorUid,
   }) {
     if (actorUid != null && targetUid == actorUid) {
@@ -24,6 +26,22 @@ class UsersManagementScreen extends StatefulWidget {
         'promote_rep' => 'لا يمكن للمدير ترقية حسابه الشخصي إلى مندوب',
         _ => 'لا يمكن تعديل صلاحيات حسابك الإداري بنفسك',
       };
+    }
+    if (targetIsSuperAdmin) {
+      return switch (action) {
+        'delete' => 'حساب المدير الرئيسي محمي ولا يمكن حذفه',
+        'promote_rep' => 'حساب المدير الرئيسي محمي ولا يمكن تحويله إلى مندوب',
+        _ => 'حساب المدير الرئيسي محمي ولا يمكن سحب صلاحيته',
+      };
+    }
+    if (action == 'revoke_admin') {
+      if (!actorIsSuperAdmin) {
+        return 'سحب صلاحية المدير متاح للمدير الرئيسي فقط';
+      }
+      return null;
+    }
+    if (action == 'set_admin' && !actorIsSuperAdmin) {
+      return 'ترقية أو تعديل صلاحية المدير متاح للمدير الرئيسي فقط';
     }
     if (targetIsAdmin) {
       return switch (action) {
@@ -45,6 +63,26 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
   ({int total, int admins})? _totals;
   final _pageKey = GlobalKey<PagedQueryBuilderState<Map<String, dynamic>>>();
   String? get _currentUid => FirebaseAuth.instance.currentUser?.uid;
+  bool _currentUserIsSuperAdmin = false;
+
+  Future<void> _loadCurrentActorPrivileges() async {
+    final uid = _currentUid;
+    if (uid == null) return;
+    try {
+      final doc = await FirebaseFirestore.instance.doc('users/$uid').get();
+      final data = doc.data();
+      final token = await FirebaseAuth.instance.currentUser?.getIdTokenResult();
+      final claims = token?.claims ?? const <String, dynamic>{};
+      final isSuper = data?['isBlocked'] != true &&
+          data?['isAdmin'] == true &&
+          (data?['isSuperAdmin'] == true ||
+              claims['superAdmin'] == true ||
+              claims['isSuperAdmin'] == true);
+      if (mounted && isSuper != _currentUserIsSuperAdmin) {
+        setState(() => _currentUserIsSuperAdmin = isSuper);
+      }
+    } catch (_) {}
+  }
 
   Future<void> _promoteToRepresentative(
     QueryDocumentSnapshot<Map<String, dynamic>> user,
@@ -180,6 +218,7 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
         .collection('users')
         .orderBy('createdAt', descending: true);
     _completeUsers = _usersQuery.snapshots();
+    _loadCurrentActorPrivileges();
     _refreshTotals();
   }
 
@@ -339,10 +378,13 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
 
     final data = user.data() as Map<String, dynamic>? ?? {};
     final targetIsAdmin = data['isAdmin'] == true;
+    final targetIsSuperAdmin = data['isSuperAdmin'] == true;
     final denial = UsersManagementScreen.validateTargetAction(
-      action: 'set_admin',
+      action: value ? 'set_admin' : 'revoke_admin',
       targetUid: user.id,
       targetIsAdmin: targetIsAdmin,
+      targetIsSuperAdmin: targetIsSuperAdmin,
+      actorIsSuperAdmin: _currentUserIsSuperAdmin,
       actorUid: _currentUid,
     );
     if (denial != null) {
@@ -355,7 +397,9 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
       return;
     }
     final name = _userName(data);
-    final action = value ? 'تعيين هذا المستخدم كمدير؟' : 'إزالة صلاحية المدير؟';
+    final action = value
+        ? 'تعيين هذا المستخدم كمدير؟'
+        : 'سحب صلاحية المدير وإعادته إلى مستخدم عادي؟';
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -405,14 +449,12 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
     setState(() => _busy = true);
 
     try {
-      await user.reference.set(
-        {
-          'isAdmin': value,
-          'adminUpdatedAt': FieldValue.serverTimestamp(),
-        },
-        SetOptions(merge: true),
-      );
+      await FirebaseFunctions.instance.httpsCallable('manageAdminRole').call({
+        'targetUid': user.id,
+        'action': value ? 'promote' : 'revoke',
+      });
       _refreshTotals();
+      _pageKey.currentState?.refresh();
 
       if (!mounted) return;
 
@@ -423,7 +465,19 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
           content: Text(
             value
                 ? 'تم تعيين ${name.isEmpty ? 'المستخدم' : name} كمدير بنجاح'
-                : 'تمت إزالة صلاحية المدير من ${name.isEmpty ? 'المستخدم' : name}',
+                : 'تم سحب صلاحية المدير من ${name.isEmpty ? 'المستخدم' : name} وإعادته كمستخدم عادي',
+          ),
+        ),
+      );
+    } on FirebaseFunctionsException catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: Colors.red.shade900,
+          content: Text(
+            e.message ?? 'تعذر تحديث صلاحية المستخدم (${e.code})',
           ),
         ),
       );
@@ -665,50 +719,53 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
               ),
           ],
         ),
-        body: _usersBuilder(
-          (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    'تعذر تحميل المستخدمين\n${snapshot.error}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.redAccent,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-              );
-            }
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SearchBarWidget(
+                controller: searchController,
+                hintText: 'ابحث بالاسم أو الهاتف أو البريد ',
+                onChanged: (value) {
+                  setState(() => _search = value.trim());
+                },
+              ),
+            ),
+            Expanded(
+              child: _usersBuilder(
+                (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'تعذر تحميل المستخدمين\n${snapshot.error}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.redAccent,
+                            height: 1.5,
+                          ),
+                        ),
+                      ),
+                    );
+                  }
 
-            if (snapshot.connectionState == ConnectionState.waiting &&
-                !snapshot.hasData) {
-              return const Center(
-                child: CircularProgressIndicator(),
-              );
-            }
+                  if (snapshot.connectionState == ConnectionState.waiting &&
+                      !snapshot.hasData) {
+                    return const Center(
+                      child: CircularProgressIndicator(),
+                    );
+                  }
 
-            final allDocs = snapshot.data?.docs ?? const [];
-            final docs = allDocs.where((doc) {
-              final data = doc.data();
-              return _matchesSearch(data) && _matchesFilter(data);
-            }).toList();
+                  final allDocs = snapshot.data?.docs ?? const [];
+                  final docs = allDocs.where((doc) {
+                    final data = doc.data();
+                    return _matchesSearch(data) && _matchesFilter(data);
+                  }).toList();
 
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: SearchBarWidget(
-                    controller: searchController,
-                    hintText: 'ابحث بالاسم أو الهاتف أو البريد ',
-                    onChanged: (value) {
-                      setState(() => _search = value.trim());
-                    },
-                  ),
-                ),
-                Padding(
+                  return Column(
+                    children: [
+                      Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
@@ -898,6 +955,13 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
                                         final isSelf =
                                             _currentUid != null &&
                                             user.id == _currentUid;
+                                        final isTargetSuperAdmin =
+                                            data['isSuperAdmin'] == true;
+                                        final isProtectedRoot =
+                                            isTargetSuperAdmin || isSelf;
+                                        final canRevokeAdmin = isAdmin &&
+                                            !isProtectedRoot &&
+                                            _currentUserIsSuperAdmin;
                                         final isProtectedAdmin =
                                             isAdmin || isSelf;
                                         return [
@@ -916,7 +980,8 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
                                                 ],
                                               ),
                                             ),
-                                          if (!isProtectedAdmin)
+                                          if (!isProtectedAdmin &&
+                                              _currentUserIsSuperAdmin)
                                             const PopupMenuItem(
                                               value: 'admin',
                                               child: Row(
@@ -932,18 +997,37 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
                                                 ],
                                               ),
                                             ),
-                                          if (isProtectedAdmin)
+                                          if (canRevokeAdmin)
                                             const PopupMenuItem(
-                                              enabled: false,
+                                              value: 'user',
                                               child: Row(
                                                 children: [
                                                   Icon(
+                                                    Icons
+                                                        .remove_moderator_outlined,
+                                                    color: Colors.redAccent,
+                                                    size: 19,
+                                                  ),
+                                                  SizedBox(width: 9),
+                                                  Text('سحب صلاحية المدير'),
+                                                ],
+                                              ),
+                                            ),
+                                          if (isProtectedAdmin &&
+                                              !canRevokeAdmin)
+                                            PopupMenuItem(
+                                              enabled: false,
+                                              child: Row(
+                                                children: [
+                                                  const Icon(
                                                     Icons.shield_outlined,
                                                     color: _gold,
                                                     size: 19,
                                                   ),
-                                                  SizedBox(width: 9),
-                                                  Text('حساب إدارة محمي'),
+                                                  const SizedBox(width: 9),
+                                                  Text(isTargetSuperAdmin
+                                                      ? 'حساب مدير رئيسي محمي'
+                                                      : 'حساب إدارة محمي'),
                                                 ],
                                               ),
                                             ),
@@ -977,6 +1061,9 @@ class _UsersManagementScreenState extends State<UsersManagementScreen> {
               ],
             );
           },
+        ),
+            ),
+          ],
         ),
       ),
     );

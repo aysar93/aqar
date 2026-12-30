@@ -248,8 +248,24 @@ class _PropertyManagementScreenState extends State<PropertyManagementScreen> {
             ),
           ),
         ),
-        body: _propertiesBuilder(
-          (context, snapshot) {
+        body: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                12,
+                horizontalPadding,
+                4,
+              ),
+              child: SearchBarWidget(
+                controller: searchController,
+                hintText: 'ابحث باسم العقار أو المدينة أو رقم الإعلان',
+                onChanged: _changeSearch,
+              ),
+            ),
+            Expanded(
+              child: _propertiesBuilder(
+                (context, snapshot) {
             if (snapshot.hasError) {
               return _ErrorState(
                 message: 'تعذر تحميل العقارات حاليًا',
@@ -293,13 +309,6 @@ class _PropertyManagementScreenState extends State<PropertyManagementScreen> {
                                   docs.length),
                           documents: allDocs,
                           counters: _counts,
-                        ),
-                        const SizedBox(height: 12),
-                        SearchBarWidget(
-                          controller: searchController,
-                          hintText:
-                              'ابحث باسم العقار أو المدينة أو رقم الإعلان',
-                          onChanged: _changeSearch,
                         ),
                         const SizedBox(height: 12),
                         _ResponsiveFilters(
@@ -360,6 +369,9 @@ class _PropertyManagementScreenState extends State<PropertyManagementScreen> {
               ],
             );
           },
+        ),
+            ),
+          ],
         ),
       ),
     );

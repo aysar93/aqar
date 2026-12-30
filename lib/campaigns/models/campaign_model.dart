@@ -381,7 +381,7 @@ class CampaignPlaybackConfig {
     this.pauseOnInteraction = true,
     this.showProgressBar = true,
     this.allowDismiss = false,
-    this.tiltedCollage = true,
+    this.tiltedCollage = false,
     this.defaultImageDurationSeconds = 5,
     this.maxVideoDurationSeconds = 15,
   });

@@ -33,11 +33,19 @@ exports.discardInvalidBookingReceipt = onCall({memory:'512MiB',timeoutSeconds:12
 });
 function policy(fn) { try { return fn(); } catch(e) { fail(e.message); } }
 function canAdminOrFinance(u) { return u.isAdmin === true || u.canReviewBookingPayments === true; }
+function isSuperAdminUser(u) {
+  return u && u.isBlocked !== true && u.isAdmin === true && (
+    u.isSuperAdmin === true ||
+    u.customClaims?.superAdmin === true ||
+    u.customClaims?.isSuperAdmin === true
+  );
+}
 // Authoritative backend guard for booking financial actions (confirmPayment,
 // rejectPayment, settleRefund, settleOwner, getBookingFinancePreview):
 // allows an approved Admin (users/{uid}.isAdmin === true) or an authorized
-// finance reviewer, while blocking any party to the booking (owner, customer,
-// or active venue staff) from self-approving or self-settling.
+// finance reviewer. Non-root reviewers/admins remain blocked from self-approving
+// or self-settling bookings where they are owner/customer/staff, while the
+// Root/Super Admin retains full financial authority even on personally owned venues.
 const BOOKING_FINANCE_BLOCKS = {
   admin_or_finance_required: 'هذا الإجراء متاح لحساب الإدارة أو المراجع المالي المعتمد فقط.',
   reviewer_is_venue_staff: 'لا يمكن لموظف لدى صاحب المكان اعتماد أو تسوية حجز يعمل فيه بنفسه.',
@@ -46,9 +54,10 @@ const BOOKING_FINANCE_BLOCKS = {
 };
 function bookingFinanceBlock(u, b, staffActive) {
   if (!canAdminOrFinance(u)) return 'admin_or_finance_required';
-  if (u.uid === b.ownerId) return 'reviewer_is_owner';
-  if (u.uid === b.customerId) return 'reviewer_is_customer';
-  if (staffActive) return 'reviewer_is_venue_staff';
+  const superAdmin = isSuperAdminUser(u);
+  if (u.uid === b.ownerId && !superAdmin) return 'reviewer_is_owner';
+  if (u.uid === b.customerId && !superAdmin) return 'reviewer_is_customer';
+  if (staffActive && !superAdmin) return 'reviewer_is_venue_staff';
   return null;
 }
 function requireBookingFinanceAuthority(u, b, staffActive) {
@@ -106,7 +115,7 @@ async function actor(request, tx) {
   const ref = db.doc(`users/${request.auth.uid}`);
   const user = (await (tx ? tx.get(ref) : ref.get())).data();
   if (!user || user.isBlocked) throw new HttpsError('permission-denied', 'الحساب غير متاح');
-  return {...user, uid: request.auth.uid};
+  return {...user, uid: request.auth.uid, customClaims: request.auth.token || {}};
 }
 function person(u) { return {name: text(u.name || u.displayName || u.userName, 200), phone: text(u.phone || u.phoneNumber, 50)}; }
 function displayNameOf(u, fallback = 'مستخدم') { const n = String(u?.name || u?.displayName || u?.userName || '').trim().slice(0, 200); return n || fallback; }
@@ -2081,3 +2090,6 @@ exports.deleteBookingVenue = onCall(async r => {
   });
   return { ok: true };
 });
+
+exports._bookingFinanceBlock = bookingFinanceBlock;
+exports._isSuperAdminUser = isSuperAdminUser;

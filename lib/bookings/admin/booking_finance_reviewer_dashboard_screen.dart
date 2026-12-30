@@ -62,15 +62,18 @@ class _BookingFinanceReviewerDashboardScreenState
 
   FinanceCallableFn get _call => widget.callFn ?? _defaultFinanceCall;
 
-  Stream<QuerySnapshot<Map<String, dynamic>>>? get _bookingsStream {
-    if (widget.bookingsStream != null) return widget.bookingsStream;
-    if (Firebase.apps.isEmpty) return null;
-    return FirebaseFirestore.instance
-        .collection('bookings')
-        .orderBy('updatedAt', descending: true)
-        .limit(120)
-        .snapshots();
-  }
+  late final Stream<QuerySnapshot<Map<String, dynamic>>>? _cachedBookingsStream =
+      widget.bookingsStream ??
+          (Firebase.apps.isEmpty
+              ? null
+              : FirebaseFirestore.instance
+                  .collection('bookings')
+                  .orderBy('updatedAt', descending: true)
+                  .limit(120)
+                  .snapshots());
+
+  Stream<QuerySnapshot<Map<String, dynamic>>>? get _bookingsStream =>
+      _cachedBookingsStream;
 
   @override
   void dispose() {
@@ -636,6 +639,28 @@ class _BookingFinanceReviewSheet extends StatefulWidget {
 class _BookingFinanceReviewSheetState extends State<_BookingFinanceReviewSheet> {
   final _noteCtrl = TextEditingController();
   bool _busy = false;
+  bool _isSuperAdmin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSuperAdmin();
+  }
+
+  Future<void> _loadSuperAdmin() async {
+    final uid = widget.actorUid;
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final doc = await FirebaseFirestore.instance.doc('users/$uid').get();
+      final d = doc.data();
+      final isSuper = d?['isBlocked'] != true &&
+          d?['isAdmin'] == true &&
+          d?['isSuperAdmin'] == true;
+      if (mounted && isSuper != _isSuperAdmin) {
+        setState(() => _isSuperAdmin = isSuper);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -644,6 +669,7 @@ class _BookingFinanceReviewSheetState extends State<_BookingFinanceReviewSheet> 
   }
 
   bool get _isParty {
+    if (_isSuperAdmin) return false;
     final uid = widget.actorUid;
     if (uid == null || uid.isEmpty) return false;
     return uid == widget.data['ownerId'] || uid == widget.data['customerId'];

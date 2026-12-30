@@ -179,8 +179,42 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
                 () => _completeSearchStream = _completeQuery.safeSnapshots());
           }
         },
-        child: _catalogBuilder(
-          (context, snapshot) {
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: SearchSection(
+                controller: searchController,
+                onChanged: (value) {
+                  _searchDebounce?.cancel();
+                  _searchDebounce =
+                      Timer(const Duration(milliseconds: 250), () {
+                    if (!mounted) return;
+                    setState(() {
+                      search = value.toLowerCase();
+                      _configureCatalog();
+                      _visibleCount = 20;
+                    });
+                  });
+                },
+                onSubmitted: (value) {
+                  _searchDebounce?.cancel();
+                  setState(() {
+                    search = value.toLowerCase();
+                    _configureCatalog();
+                    _visibleCount = 20;
+                  });
+                },
+                onFilterTap: () {
+                  setState(() {
+                    showFilters = !showFilters;
+                  });
+                },
+              ),
+            ),
+            Expanded(
+              child: _catalogBuilder(
+                (context, snapshot) {
             if (snapshot.hasError) {
               return Center(
                 child: Text(
@@ -277,42 +311,11 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
             return ListView(
               padding: EdgeInsets.fromLTRB(
                 16,
-                16,
+                8,
                 16,
                 16 + MediaQuery.viewPaddingOf(context).bottom,
               ),
               children: [
-                SearchSection(
-                  controller: searchController,
-                  onChanged: (value) {
-                    _searchDebounce?.cancel();
-                    _searchDebounce =
-                        Timer(const Duration(milliseconds: 250), () {
-                      if (!mounted) return;
-                      setState(() {
-                        search = value.toLowerCase();
-                        _configureCatalog();
-                        _visibleCount = 20;
-                      });
-                    });
-                  },
-                  onSubmitted: (value) {
-                    _searchDebounce?.cancel();
-                    setState(() {
-                      search = value.toLowerCase();
-                      _configureCatalog();
-                      _visibleCount = 20;
-                    });
-                  },
-                  onFilterTap: () {
-                    setState(() {
-                      showFilters = !showFilters;
-                    });
-                  },
-                ),
-                const SizedBox(
-                  height: 16,
-                ),
                 CategoriesSection(
                   selectedCategory: selectedCategory,
                   onCategorySelected: (category) {
@@ -1053,6 +1056,9 @@ class _AllPropertiesScreenState extends State<AllPropertiesScreen> {
               ],
             );
           },
+        ),
+            ),
+          ],
         ),
       ),
     );

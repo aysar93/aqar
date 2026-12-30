@@ -330,15 +330,26 @@ class _HomeResidentialComplexesSectionState
                             AnimatedBuilder(
                               animation: _pageController,
                               builder: (context, child) {
-                                final page = _pageController.hasClients
+                                final hasDims = _pageController.hasClients &&
+                                    _pageController.position.haveDimensions;
+                                final page = hasDims
                                     ? (_pageController.page ??
                                         _currentPage.toDouble())
                                     : _currentPage.toDouble();
                                 const maxOffset = 46.0 - 16.0;
-                                final offset = projects.length <= 1
+                                final maxPage = projects.length <= 1
+                                    ? 1.0
+                                    : (projects.length -
+                                            (1.0 /
+                                                _pageController
+                                                    .viewportFraction))
+                                        .clamp(
+                                            1.0,
+                                            (projects.length - 1).toDouble());
+                                final progress = projects.length <= 1
                                     ? 0.0
-                                    : (page / (projects.length - 1)) *
-                                        maxOffset;
+                                    : (page / maxPage).clamp(0.0, 1.0);
+                                final offset = progress * maxOffset;
 
                                 return Transform.translate(
                                   offset: Offset(-offset, 0),
