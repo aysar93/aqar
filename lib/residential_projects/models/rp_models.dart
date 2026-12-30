@@ -149,6 +149,17 @@ class RpLabels {
     }
   }
 
+  static String verificationSource(String source) {
+    switch (source) {
+      case 'admin_direct':
+        return 'توثيق مباشر من الإدارة';
+      case 'owner_request':
+        return 'طلب مقدم من المالك';
+      default:
+        return 'غير محدد';
+    }
+  }
+
   static String verificationDocType(String type) {
     switch (type) {
       case 'owner_identity':
@@ -308,6 +319,9 @@ class RpProject {
   final int availableUnitsCount;
   final String verificationStatus;
   final String verificationNote;
+  final String verificationSource;
+  final String verificationReviewedByUid;
+  final String verificationReviewedByName;
   final int? verificationReviewedAtMs;
   final int? verificationExpiresAtMs;
 
@@ -372,6 +386,9 @@ class RpProject {
     this.availableUnitsCount = 0,
     this.verificationStatus = 'not_submitted',
     this.verificationNote = '',
+    this.verificationSource = '',
+    this.verificationReviewedByUid = '',
+    this.verificationReviewedByName = '',
     this.verificationReviewedAtMs,
     this.verificationExpiresAtMs,
   });
@@ -458,6 +475,11 @@ class RpProject {
               (m['isVerified'] == true ? 'verified' : 'not_submitted'))
           .toString(),
       verificationNote: (m['verificationNote'] ?? '').toString(),
+      verificationSource: (m['verificationSource'] ?? '').toString(),
+      verificationReviewedByUid:
+          (m['verificationReviewedByUid'] ?? '').toString(),
+      verificationReviewedByName:
+          (m['verificationReviewedByName'] ?? '').toString(),
       verificationReviewedAtMs: (m['verificationReviewedAtMs'] is num)
           ? (m['verificationReviewedAtMs'] as num).toInt()
           : null,

@@ -298,22 +298,24 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            RpPortalSectionBar(
-              section: _sections[_selectedSection],
-              cardBg: cardBg,
-              menuTooltip: 'قائمة الأقسام',
-              onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _selectedSection == 0
-                      ? _buildKpisView(cardBg)
-                      : _buildSectionList(cardBg),
-            ),
-          ],
+        body: RpSafeBody(
+          child: Column(
+            children: [
+              RpPortalSectionBar(
+                section: _sections[_selectedSection],
+                cardBg: cardBg,
+                menuTooltip: 'قائمة الأقسام',
+                onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _selectedSection == 0
+                        ? _buildKpisView(cardBg)
+                        : _buildSectionList(cardBg),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -408,6 +410,7 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
     if (_selectedSection == 19) {
       return RpAdminVerificationReviewView(
         service: _service,
+        projects: _projects,
         onRefreshParent: _load,
       );
     }
@@ -575,6 +578,41 @@ class _RpAdminDashboardScreenState extends State<RpAdminDashboardScreen> {
                               builder: (_) => RpProjectDetailsScreen(
                                 project: p,
                                 service: _service,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: p.isVerified
+                            ? 'إدارة توثيق المجمع (موثّق)'
+                            : 'توثيق المجمع مباشرة',
+                        icon: Icon(
+                          p.isVerified
+                              ? Icons.verified
+                              : Icons.verified_user_outlined,
+                          size: RpPalette.iconSize,
+                          color: p.isVerified
+                              ? const Color(0xFF16A34A)
+                              : iconColor,
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => Scaffold(
+                                appBar: AppBar(
+                                  title: Text('توثيق المجمع · ${p.name}'),
+                                ),
+                                body: SafeArea(
+                                  top: false,
+                                  child: RpAdminVerificationReviewView(
+                                    service: _service,
+                                    projects: [p],
+                                    initialProjectId: p.projectId,
+                                    onRefreshParent: _load,
+                                  ),
+                                ),
                               ),
                             ),
                           );

@@ -150,20 +150,22 @@ class _RpOwnerPortalScreenState extends State<RpOwnerPortalScreen> {
             ),
           ],
         ),
-        body: Column(
-          children: [
-            RpPortalSectionBar(
-              section: _sections[_selectedIdx],
-              cardBg: cardBg,
-              menuTooltip: 'قائمة أقسام المالك',
-              onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _buildSectionBody(),
-            ),
-          ],
+        body: RpSafeBody(
+          child: Column(
+            children: [
+              RpPortalSectionBar(
+                section: _sections[_selectedIdx],
+                cardBg: cardBg,
+                menuTooltip: 'قائمة أقسام المالك',
+                onOpenMenu: () => _scaffoldKey.currentState?.openDrawer(),
+              ),
+              Expanded(
+                child: _loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : _buildSectionBody(),
+              ),
+            ],
+          ),
         ),
       ),
     ),

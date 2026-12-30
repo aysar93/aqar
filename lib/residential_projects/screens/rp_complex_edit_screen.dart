@@ -662,11 +662,17 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
               ),
             ],
           ),
-          body: Form(
+          body: RpSafeBody(
+            child: Form(
             key: _formKey,
             child: SingleChildScrollView(
               key: const ValueKey('rp_edit_list'),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: rpSafeScrollPadding(
+                context,
+                horizontal: 16,
+                top: 12,
+                bottom: 32,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1291,6 +1297,7 @@ class _RpComplexEditScreenState extends State<RpComplexEditScreen> {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),
