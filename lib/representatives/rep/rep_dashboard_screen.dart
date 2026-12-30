@@ -826,13 +826,19 @@ class _RepresentativeDashboardScreenState
     );
   }
 
+  final Map<String, Stream<QuerySnapshot<Map<String, dynamic>>>>
+      _cachedRepLeadsStreams = {};
+
   // ==========================================================================
   // TAB 2: LEADS — SEARCH, FILTER, TIMELINE, DETAIL & UPDATE
   // ==========================================================================
   Widget _buildLeadsTab(RepresentativeProfile rep) {
     final p = RepPalette.of(context);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _service.streamLeads(repId: rep.uid),
+      stream: _cachedRepLeadsStreams.putIfAbsent(
+        rep.uid,
+        () => _service.streamLeads(repId: rep.uid),
+      ),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
           return const RepLoadingState(label: 'جارٍ تحميل قائمة العملاء...');

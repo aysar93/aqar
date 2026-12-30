@@ -186,8 +186,35 @@ class _OfficePropertiesScreenState extends State<OfficePropertiesScreen> {
         ),
         body: !isOwner
             ? const _Message('ليس لديك صلاحية لإدارة عقارات هذا المكتب.')
-            : _propertiesBuilder(
-                (context, snapshot) {
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: _queryNotifier,
+                      builder: (context, query, _) => _PremiumSearchField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        query: query,
+                        total: 0,
+                        onChanged: (value) {
+                          _query = value.trim().toLowerCase();
+                          _queryNotifier.value = value;
+                          setState(_configurePages);
+                        },
+                        onClear: () {
+                          _searchController.clear();
+                          _query = '';
+                          _queryNotifier.value = '';
+                          setState(_configurePages);
+                          _searchFocusNode.requestFocus();
+                        },
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _propertiesBuilder(
+                      (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const Center(
                       child: CircularProgressIndicator(),
@@ -246,28 +273,6 @@ class _OfficePropertiesScreenState extends State<OfficePropertiesScreen> {
                                       used: featuredUsed,
                                       max: maxFeatured);
                                 },
-                              ),
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                                child: _PremiumSearchField(
-                                  controller: _searchController,
-                                  focusNode: _searchFocusNode,
-                                  query: query,
-                                  total: allProperties.length,
-                                  onChanged: (value) {
-                                    _query = value.trim().toLowerCase();
-                                    _queryNotifier.value = value;
-                                    setState(_configurePages);
-                                  },
-                                  onClear: () {
-                                    _searchController.clear();
-                                    _query = '';
-                                    _queryNotifier.value = '';
-                                    setState(_configurePages);
-                                    _searchFocusNode.requestFocus();
-                                  },
-                                ),
                               ),
                               Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -392,6 +397,9 @@ class _OfficePropertiesScreenState extends State<OfficePropertiesScreen> {
                     },
                   );
                 },
+              ),
+                  ),
+                ],
               ),
       ),
     );

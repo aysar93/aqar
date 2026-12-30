@@ -141,8 +141,52 @@ class _OfficeFollowersScreenState extends State<OfficeFollowersScreen> {
                 title: 'الوصول غير متاح',
                 message: 'ليس لديك صلاحية لعرض المتابعين',
               )
-            : _followersBuilder(
-                (context, snapshot) {
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    child: ValueListenableBuilder<String>(
+                      valueListenable: _queryNotifier,
+                      builder: (context, queryValue, _) => TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        onChanged: (value) {
+                          _queryNotifier.value = value;
+                          setState(_configurePages);
+                        },
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 21,
+                          ),
+                          suffixIcon: queryValue.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'مسح البحث',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    _queryNotifier.value = '';
+                                    setState(_configurePages);
+                                    _searchFocusNode.requestFocus();
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                          hintText: 'ابحث باسم المتابع',
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: _followersBuilder(
+                      (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
                     return const _FollowersLoading();
                   }
@@ -192,68 +236,6 @@ class _OfficeFollowersScreenState extends State<OfficeFollowersScreen> {
                                 return _FollowersHeader(
                                     totalCount: office.data!.followersCount);
                               }),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
-                              16,
-                              4,
-                              16,
-                              14,
-                            ),
-                            child: TextField(
-                              controller: _searchController,
-                              focusNode: _searchFocusNode,
-                              onChanged: (value) {
-                                _queryNotifier.value = value;
-                                setState(_configurePages);
-                              },
-                              textInputAction: TextInputAction.search,
-                              decoration: InputDecoration(
-                                prefixIcon: const Icon(
-                                  Icons.search_rounded,
-                                  size: 21,
-                                ),
-                                suffixIcon: queryValue.isEmpty
-                                    ? null
-                                    : IconButton(
-                                        tooltip: 'مسح البحث',
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          _queryNotifier.value = '';
-                                          setState(_configurePages);
-                                          _searchFocusNode.requestFocus();
-                                        },
-                                        icon: const Icon(
-                                          Icons.close_rounded,
-                                          size: 20,
-                                        ),
-                                      ),
-                                hintText: 'ابحث باسم المتابع',
-                                helperText: allFollowers.isEmpty
-                                    ? 'لا يوجد متابعون حتى الآن'
-                                    : 'المتابعون المحملون: ${followers.length}',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .outline
-                                        .withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(16),
-                                  borderSide: BorderSide(
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
-                                    width: 1.4,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
                           Expanded(
                             child: followers.isEmpty
                                 ? Column(children: [
@@ -307,6 +289,9 @@ class _OfficeFollowersScreenState extends State<OfficeFollowersScreen> {
                     },
                   );
                 },
+              ),
+                  ),
+                ],
               ),
       ),
     );

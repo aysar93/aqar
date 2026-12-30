@@ -20,6 +20,14 @@ class _BookingAdminDisputesTabState extends State<BookingAdminDisputesTab>
   String _statusFilter = 'all'; // all, open, under_review, awaiting_customer, awaiting_owner, resolved, closed
   String _searchQuery = '';
   final TextEditingController _searchCtrl = TextEditingController();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedDisputesStream =
+      widget.disputesStream ??
+          (Firebase.apps.isNotEmpty
+              ? FirebaseFirestore.instance
+                  .collection('booking_support')
+                  .orderBy('updatedAt', descending: true)
+                  .snapshots()
+              : const Stream.empty());
 
   @override
   bool get wantKeepAlive => true;
@@ -34,16 +42,8 @@ class _BookingAdminDisputesTabState extends State<BookingAdminDisputesTab>
   Widget build(BuildContext context) {
     super.build(context);
 
-    final stream = widget.disputesStream ??
-        (Firebase.apps.isNotEmpty
-            ? FirebaseFirestore.instance
-                .collection('booking_support')
-                .orderBy('updatedAt', descending: true)
-                .snapshots()
-            : const Stream.empty());
-
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: stream,
+      stream: _cachedDisputesStream,
       builder: (context, snap) {
         if (snap.hasError) {
           return Center(

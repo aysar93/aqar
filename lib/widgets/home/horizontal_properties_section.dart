@@ -56,14 +56,14 @@ class _HorizontalPropertiesSectionState
       _pageController = PageController(
         viewportFraction: viewportFraction,
         initialPage: initialPage,
-        keepPage: true,
+        keepPage: false,
       );
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     } else {
       _pageController = PageController(
         viewportFraction: viewportFraction,
         initialPage: initialPage,
-        keepPage: true,
+        keepPage: false,
       );
       _controllerInitialized = true;
     }
@@ -125,6 +125,11 @@ class _HorizontalPropertiesSectionState
         }
         if (_currentPage >= properties.length) {
           _currentPage = 0;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _pageController.hasClients) {
+              _pageController.jumpToPage(0);
+            }
+          });
         }
 
         return Container(
@@ -335,17 +340,29 @@ class _HorizontalPropertiesSectionState
                             AnimatedBuilder(
                               animation: _pageController,
                               builder: (context, child) {
-                                final page = _pageController.hasClients
+                                final hasDims = _pageController.hasClients &&
+                                    _pageController.position.haveDimensions;
+                                final page = hasDims
                                     ? (_pageController.page ??
                                         _currentPage.toDouble())
                                     : _currentPage.toDouble();
 
-                                final maxOffset = 46 - 16;
+                                const maxOffset = 46.0 - 16.0;
+                                final maxPage = properties.length <= 1
+                                    ? 1.0
+                                    : (properties.length -
+                                            (1.0 /
+                                                _pageController
+                                                    .viewportFraction))
+                                        .clamp(
+                                            1.0,
+                                            (properties.length - 1)
+                                                .toDouble());
 
-                                final offset = properties.length <= 1
+                                final progress = properties.length <= 1
                                     ? 0.0
-                                    : (page / (properties.length - 1)) *
-                                        maxOffset;
+                                    : (page / maxPage).clamp(0.0, 1.0);
+                                final offset = progress * maxOffset;
 
                                 return Transform.translate(
                                   offset: Offset(-offset, 0),

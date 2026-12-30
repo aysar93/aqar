@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+import '../../providers/app_settings_provider.dart';
 import 'admin_chat_list_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -97,6 +99,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }, SetOptions(merge: true));
 
     if (mounted) {
+      try {
+        await context.read<AppSettingsProvider>().loadSettings();
+      } catch (_) {}
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(

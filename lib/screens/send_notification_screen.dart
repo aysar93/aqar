@@ -506,6 +506,17 @@ class _SendNotificationScreenState extends State<SendNotificationScreen> {
     );
   }
 
+  final Map<String, Stream<QuerySnapshot<Map<String, dynamic>>>> _pickerStreams =
+      {};
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _streamForCollection(
+      String collection) {
+    return _pickerStreams.putIfAbsent(
+      collection,
+      () => FirebaseFirestore.instance.collection(collection).snapshots(),
+    );
+  }
+
   Widget _searchableReferencePicker({
     required String title,
     required String collection,
@@ -524,7 +535,7 @@ class _SendNotificationScreenState extends State<SendNotificationScreen> {
     return _section(
       title: title,
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection(collection).snapshots(),
+        stream: _streamForCollection(collection),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Padding(

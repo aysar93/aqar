@@ -168,6 +168,56 @@ class _AdminCampaignEditorScreenState extends State<AdminCampaignEditorScreen> {
     );
   }
 
+  Future<void> _pickAndUploadMultipleImages() async {
+    final tempFiles = <File>[];
+    try {
+      final pickedList = await _picker.pickMultiImage(
+        imageQuality: 85,
+        maxWidth: 1600,
+      );
+      if (pickedList.isEmpty) return;
+      setState(() => _uploading = true);
+      final newSlides = <CampaignSlide>[];
+      var seq = 0;
+      for (final xfile in pickedList) {
+        final f = File(xfile.path);
+        tempFiles.add(f);
+        final url = await _service.uploadCampaignImage(f);
+        if (!mounted) return;
+        newSlides.add(
+          CampaignSlide(
+            id: 'slide_${DateTime.now().millisecondsSinceEpoch}_${seq++}',
+            mediaType: CampaignMediaType.image,
+            mediaUrl: url,
+            durationSeconds: _playback.defaultImageDurationSeconds,
+          ),
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _slides.addAll(newSlides);
+        if (_coverImageUrl.isEmpty && newSlides.isNotEmpty) {
+          _coverImageUrl = newSlides.first.mediaUrl;
+        }
+        // Grouped multi-image stories play sequentially one image at a time
+        if (_slides.length > 1) {
+          _playback = _playback.copyWith(tiltedCollage: false);
+        }
+      });
+      _showMsg('تمت إضافة ${newSlides.length} صور ضمن نفس القصة الواحدة.');
+    } catch (e) {
+      if (!mounted) return;
+      _showMsg('تعذّر رفع الصور المتعددة: $e', isError: true);
+    } finally {
+      for (final f in tempFiles) {
+        try {
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
   Future<void> _pickAndUploadImage({int? replaceIndex}) async {
     File? pickedTempFile;
     try {
@@ -701,6 +751,13 @@ class _AdminCampaignEditorScreenState extends State<AdminCampaignEditorScreen> {
                       icon: const Icon(Icons.add_photo_alternate_rounded,
                           size: 18),
                       label: const Text('رفع صورة',
+                          style: TextStyle(fontFamily: 'Cairo', fontSize: 12.5)),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed:
+                          _uploading ? null : _pickAndUploadMultipleImages,
+                      icon: const Icon(Icons.collections_rounded, size: 18),
+                      label: const Text('رفع عدة صور (قصة واحدة)',
                           style: TextStyle(fontFamily: 'Cairo', fontSize: 12.5)),
                     ),
                     ElevatedButton.icon(

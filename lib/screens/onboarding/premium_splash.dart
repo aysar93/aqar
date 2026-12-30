@@ -1,5 +1,8 @@
 import 'dart:math' as math;
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../providers/app_settings_provider.dart';
 import '../../theme/app_theme.dart';
 
 /// One 4.6-second timeline. Text is shaped as complete Arabic strings.
@@ -11,8 +14,26 @@ class PremiumSplash extends StatelessWidget {
   double phase(double t, double start, double end) => Curves.easeOutCubic
       .transform(((t - start) / (end - start)).clamp(0.0, 1.0));
 
+  Widget _defaultAssetLogo(double markSize) => Transform.translate(
+        offset: Offset(0, markSize * .036),
+        child: Transform.scale(
+          scale: 1.42,
+          child: Image.asset(
+            'assets/images/logo.png',
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -.04),
+            filterQuality: FilterQuality.high,
+          ),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => ColoredBox(
+  Widget build(BuildContext context) {
+    String dynamicLogoUrl = '';
+    try {
+      dynamicLogoUrl = context.watch<AppSettingsProvider>().logoUrl.trim();
+    } catch (_) {}
+    return ColoredBox(
         color: background,
         child: AnimatedBuilder(
           animation: animation,
@@ -79,22 +100,19 @@ class PremiumSplash extends StatelessWidget {
                                         child: Stack(
                                           fit: StackFit.expand,
                                           children: [
-                                            // Display the official source at full resolution; the viewport
-                                            // isolates its circular seal without resampling the asset.
-                                            Transform.translate(
-                                              offset:
-                                                  Offset(0, markSize * .036),
-                                              child: Transform.scale(
-                                                  scale: 1.42,
-                                                  child: Image.asset(
-                                                    'assets/images/logo.png',
-                                                    fit: BoxFit.cover,
-                                                    alignment: const Alignment(
-                                                        0, -.04),
-                                                    filterQuality:
-                                                        FilterQuality.high,
-                                                  )),
-                                            ),
+                                            // Use dynamic Admin logo when configured (cached locally for instant startup),
+                                            // with zero-flicker fallback to official asset logo.
+                                            if (dynamicLogoUrl.startsWith('http'))
+                                              CachedNetworkImage(
+                                                imageUrl: dynamicLogoUrl,
+                                                fit: BoxFit.cover,
+                                                placeholder: (_, __) =>
+                                                    _defaultAssetLogo(markSize),
+                                                errorWidget: (_, __, ___) =>
+                                                    _defaultAssetLogo(markSize),
+                                              )
+                                            else
+                                              _defaultAssetLogo(markSize),
                                             if (!reduced && t > 1.35 && t < 2.3)
                                               CustomPaint(
                                                 painter: LogoLight(
@@ -138,6 +156,7 @@ class PremiumSplash extends StatelessWidget {
           },
         ),
       );
+  }
 
   Widget _text(
     String text,

@@ -142,8 +142,22 @@ class _OfficesScreenState extends State<OfficesScreen> {
           ),
         ),
       ),
-      body: _officeBuilder(
-        (context, snapshot) {
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: _SearchField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              goldColor: goldColor,
+              cardColor: cardColor,
+              onChanged: _onSearchChanged,
+              onClear: _clearSearch,
+            ),
+          ),
+          Expanded(
+            child: _officeBuilder(
+              (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(
@@ -182,28 +196,6 @@ class _OfficesScreenState extends State<OfficesScreen> {
                       8,
                     ),
                     child: _buildHeader(goldColor),
-                  ),
-                ),
-
-                // مهم:
-                // حقل البحث خارج ValueListenableBuilder.
-                // لذلك لن تتم إعادة إنشائه عند كل حرف.
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      16,
-                      8,
-                      16,
-                      14,
-                    ),
-                    child: _SearchField(
-                      controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      goldColor: goldColor,
-                      cardColor: cardColor,
-                      onChanged: _onSearchChanged,
-                      onClear: _clearSearch,
-                    ),
                   ),
                 ),
 
@@ -271,6 +263,9 @@ class _OfficesScreenState extends State<OfficesScreen> {
             ),
           );
         },
+      ),
+          ),
+        ],
       ),
     );
   }

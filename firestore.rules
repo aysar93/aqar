@@ -180,6 +180,16 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true;
     }
 
+    function isSuperAdmin() {
+      return activeUser() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true &&
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuperAdmin', false) == true ||
+          request.auth.token.get('superAdmin', false) == true ||
+          request.auth.token.get('isSuperAdmin', false) == true
+        );
+    }
+
     // UGC writes require an active account. Admin authority remains server-controlled.
     function activeUser() {
       return isSignedIn() &&
@@ -768,10 +778,21 @@ match /users/{userId} {
   allow create: if false;
 
   // التحديث:
-// 1. المستخدم يستطيع تعديل حسابه.
+// 1. المستخدم يستطيع تعديل حسابه (دون تعديل صلاحيات الإدارة أو الحقول المحمية).
 // 2. رقم الهاتف يمكن إضافته لأول مرة فقط.
-// 3. الأدمن يستطيع تعديل صلاحية isAdmin فقط.
+// 3. جميع ترقيات وسحب صلاحيات الأدمن تمر حصراً عبر Cloud Function (`manageAdminRole`).
+// 4. الأدمن يستطيع حظر/فك حظر المستخدمين غير الإداريين فقط.
 allow update: if isSignedIn() &&
+  !request.resource.data.diff(resource.data)
+    .affectedKeys()
+    .hasAny([
+      'isSuperAdmin',
+      'isAdmin',
+      'adminPromotedBy',
+      'adminRevokedAt',
+      'adminRevokedBy',
+      'adminUpdatedAt'
+    ]) &&
   (
     (
       request.auth.uid == userId &&
@@ -779,6 +800,8 @@ allow update: if isSignedIn() &&
       !request.resource.data.diff(resource.data)
         .affectedKeys()
         .hasAny([
+          'isAdmin',
+          'isSuperAdmin',
           'isRepresentative',
           'representativeCode',
           'representativeStatus',
@@ -837,11 +860,11 @@ allow update: if isSignedIn() &&
       isAdmin() &&
       request.auth.uid != userId &&
       resource.data.get('isAdmin', false) == false &&
+      resource.data.get('isSuperAdmin', false) == false &&
       request.resource.data.diff(resource.data)
         .affectedKeys()
         .hasOnly([
-          'isAdmin',
-          'adminUpdatedAt', 'isBlocked', 'blockedAt', 'blockedBy'
+          'isBlocked', 'blockedAt', 'blockedBy'
         ])
     )
   );
@@ -901,6 +924,11 @@ match /auth_rate_limits/{document=**} {
 
 match /account_security_audit/{logId} {
   allow read: if activeUser() && isAdmin();
+  allow write: if false;
+}
+
+match /admin_role_audit_logs/{logId} {
+  allow read: if isAdmin();
   allow write: if false;
 }
 

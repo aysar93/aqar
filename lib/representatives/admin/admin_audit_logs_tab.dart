@@ -201,11 +201,14 @@ class _AdminAuditLogsTabState extends State<AdminAuditLogsTab> {
     );
   }
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedAuditLogsStream =
+      widget.service.streamAuditLogs(limit: 120);
+
   @override
   Widget build(BuildContext context) {
     final p = RepPalette.of(context);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: widget.service.streamAuditLogs(limit: 120),
+      stream: _cachedAuditLogsStream,
       builder: (context, snap) {
         if (snap.hasError) {
           return RepErrorState(

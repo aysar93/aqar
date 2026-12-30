@@ -524,19 +524,7 @@ class _InteractiveStoryCampaignCardState
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (_slides.length > 1)
-                                      _glassIconButton(
-                                        key: const Key('campaign_pause_btn'),
-                                        icon: _isPaused
-                                            ? Icons.play_arrow_rounded
-                                            : Icons.pause_rounded,
-                                        tooltip: _isPaused
-                                            ? 'استئناف'
-                                            : 'إيقاف مؤقت',
-                                        onTap: _toggleManualPause,
-                                      ),
-                                    if (campaign.playback.allowDismiss) ...[
-                                      const SizedBox(width: 6),
+                                    if (campaign.playback.allowDismiss)
                                       _glassIconButton(
                                         key: const Key('campaign_dismiss_btn'),
                                         icon: Icons.close_rounded,
@@ -548,7 +536,6 @@ class _InteractiveStoryCampaignCardState
                                           widget.onDismissed?.call();
                                         },
                                       ),
-                                    ],
                                   ],
                                 ),
                               ],
@@ -588,28 +575,6 @@ class _InteractiveStoryCampaignCardState
                                     ),
                                   ),
                                 ),
-                                if (_slides.length > 1) ...[
-                                  Positioned(
-                                    left: 10,
-                                    top: mediaStageHeight * 0.36,
-                                    child: _glassIconButton(
-                                      key: const Key('campaign_next_slide_btn'),
-                                      icon: Icons.chevron_left_rounded,
-                                      tooltip: 'الشريحة التالية',
-                                      onTap: _goToNextSlide,
-                                    ),
-                                  ),
-                                  Positioned(
-                                    right: 10,
-                                    top: mediaStageHeight * 0.36,
-                                    child: _glassIconButton(
-                                      key: const Key('campaign_prev_slide_btn'),
-                                      icon: Icons.chevron_right_rounded,
-                                      tooltip: 'الشريحة السابقة',
-                                      onTap: _goToPreviousSlide,
-                                    ),
-                                  ),
-                                ],
                                 Positioned(
                                   bottom: 14,
                                   right: 16,

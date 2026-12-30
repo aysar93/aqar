@@ -61,7 +61,9 @@ class _BookingAccountScreenState extends State<BookingAccountScreen> {
         final doc = await FirebaseFirestore.instance.doc('users/$uid').get();
         if (mounted && doc.exists) {
           setState(() {
-            _canReviewFinance = doc.data()?['canReviewBookingPayments'] == true;
+            _canReviewFinance =
+                doc.data()?['canReviewBookingPayments'] == true ||
+                doc.data()?['isAdmin'] == true;
           });
         }
       }

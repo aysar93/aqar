@@ -17,7 +17,7 @@ class AppSettingsProvider extends ChangeNotifier {
   bool get isDarkMode => _themeMode == ThemeMode.dark;
 
   Future<void> loadSettings() async {
-    // 1. استعادة اختيار المظهر المحفوظ محلياً
+    // 1. استعادة اختيار المظهر والشعار والاسم المحفوظ محلياً فوراً (لشاشة البداية والعمل دون اتصال)
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedTheme = prefs.getString('app_theme_mode');
@@ -26,12 +26,20 @@ class AppSettingsProvider extends ChangeNotifier {
       } else {
         _themeMode = ThemeMode.dark;
       }
+      final cachedLogo = prefs.getString('cached_app_logo_url');
+      if (cachedLogo != null && cachedLogo.trim().isNotEmpty) {
+        logoUrl = cachedLogo.trim();
+      }
+      final cachedName = prefs.getString('cached_app_name');
+      if (cachedName != null && cachedName.trim().isNotEmpty) {
+        appName = cachedName.trim();
+      }
       notifyListeners();
     } catch (e) {
       debugPrint('Error loading saved theme: $e');
     }
 
-    // 2. تحميل إعدادات التطبيق من السحابة
+    // 2. تحميل إعدادات التطبيق من السحابة وتحديث التخزين المحلي
     try {
       final doc = await (_firestore ?? FirebaseFirestore.instance)
           .collection('settings')
@@ -40,11 +48,26 @@ class AppSettingsProvider extends ChangeNotifier {
       if (!doc.exists) return;
       final data = doc.data();
       if (data == null) return;
-      if (data['appName'] is String) appName = data['appName'] as String;
+      final prevLogo = logoUrl;
+      if (data['appName'] is String && (data['appName'] as String).trim().isNotEmpty) {
+        appName = (data['appName'] as String).trim();
+      }
       if (data['officeName'] is String) {
         officeName = data['officeName'] as String;
       }
-      if (data['logoUrl'] is String) logoUrl = data['logoUrl'] as String;
+      if (data['logoUrl'] is String) {
+        logoUrl = (data['logoUrl'] as String).trim();
+      }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('cached_app_logo_url', logoUrl);
+        await prefs.setString('cached_app_name', appName);
+      } catch (_) {}
+      if (prevLogo.isNotEmpty && prevLogo != logoUrl) {
+        try {
+          PaintingBinding.instance.imageCache.clear();
+        } catch (_) {}
+      }
       notifyListeners();
     } catch (_) {
       // Optional branding must not break startup when offline or denied.

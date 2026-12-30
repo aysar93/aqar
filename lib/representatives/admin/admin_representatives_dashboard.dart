@@ -241,7 +241,7 @@ class _AdminRepresentativesDashboardState
       stream: _service.streamRepresentatives(),
       builder: (context, repsSnap) {
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _service.streamLeads(),
+          stream: _cachedLeadsStream,
           builder: (context, leadsSnap) {
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: _service.streamCommissions(),
@@ -593,13 +593,18 @@ class _AdminRepresentativesDashboardState
     );
   }
 
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedRepsStream =
+      _service.streamRepresentatives();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedLeadsStream =
+      _service.streamLeads();
+
   // ==========================================================================
   // TAB 2: REPRESENTATIVES LIST + DIRECT PROMOTE LINK
   // ==========================================================================
   Widget _buildRepsListTab() {
     final p = RepPalette.of(context);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _service.streamRepresentatives(),
+      stream: _cachedRepsStream,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
           return const RepLoadingState(label: 'جارٍ تحميل قائمة المندوبين...');
@@ -821,7 +826,7 @@ class _AdminRepresentativesDashboardState
   Widget _buildLeadsTab() {
     final p = RepPalette.of(context);
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: _service.streamLeads(),
+      stream: _cachedLeadsStream,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
           return const RepLoadingState(label: 'جارٍ تحميل العملاء والإحالات...');

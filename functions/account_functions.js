@@ -608,6 +608,189 @@ exports.deleteUserAccount = onCall(identitySecretOptions(), async (request) => {
   });
 });
 
+function isSuperAdminActor(userData, tokenClaims) {
+  if (!userData || userData.isBlocked === true || userData.isAdmin !== true) {
+    return false;
+  }
+  return (
+    userData.isSuperAdmin === true ||
+    tokenClaims?.superAdmin === true ||
+    tokenClaims?.isSuperAdmin === true
+  );
+}
+
+async function manageAdminRoleCore({
+  actorUid,
+  tokenClaims = {},
+  targetUid,
+  action,
+  firestore = db,
+  authAdmin = null,
+}) {
+  const cleanActor = String(actorUid || '').trim();
+  const cleanTarget = String(targetUid || '').trim();
+  const cleanAction = String(action || '').trim().toLowerCase();
+
+  if (!cleanActor) {
+    throw new HttpsError('unauthenticated', 'يرجى تسجيل الدخول أولاً.');
+  }
+  if (!cleanTarget) {
+    throw new HttpsError('invalid-argument', 'معرّف المستخدم المستهدف مطلوب.');
+  }
+  if (cleanAction !== 'promote' && cleanAction !== 'revoke') {
+    throw new HttpsError('invalid-argument', 'الإجراء غير صالح. المسموح: promote أو revoke.');
+  }
+
+  const actorRef = firestore.doc(`users/${cleanActor}`);
+  const targetRef = firestore.doc(`users/${cleanTarget}`);
+
+  const auditCol = firestore.collection('admin_role_audit_logs');
+  const writeAudit = async (status, reason, prevAdmin, nextAdmin) => {
+    try {
+      await auditCol.add({
+        actorUid: cleanActor,
+        targetUid: cleanTarget,
+        action: cleanAction,
+        previousIsAdmin: prevAdmin === true,
+        newIsAdmin: nextAdmin === true,
+        result: status,
+        reason: String(reason || '').slice(0, 200),
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    } catch (_) {
+      // Non-blocking audit log write
+    }
+  };
+
+  const [actorSnap, targetSnap] = await Promise.all([actorRef.get(), targetRef.get()]);
+  const actorData = actorSnap.exists ? actorSnap.data() || {} : null;
+  const targetData = targetSnap.exists ? targetSnap.data() || {} : null;
+
+  if (!isSuperAdminActor(actorData, tokenClaims)) {
+    await writeAudit('denied', 'super_admin_required', targetData?.isAdmin, targetData?.isAdmin);
+    throw new HttpsError(
+      'permission-denied',
+      'هذا الإجراء متاح للمدير الرئيسي فقط.'
+    );
+  }
+
+  if (cleanActor === cleanTarget) {
+    await writeAudit('denied', 'self_role_change_forbidden', actorData?.isAdmin, actorData?.isAdmin);
+    throw new HttpsError(
+      'failed-precondition',
+      'لا يمكن للمدير الرئيسي تعديل أو سحب صلاحيته بنفسه.'
+    );
+  }
+
+  if (!targetData) {
+    await writeAudit('denied', 'target_not_found', false, false);
+    throw new HttpsError('not-found', 'حساب المستخدم المستهدف غير موجود.');
+  }
+
+  const targetIsSuper = targetData.isSuperAdmin === true;
+  const targetIsAdmin = targetData.isAdmin === true;
+
+  if (cleanAction === 'revoke') {
+    if (targetIsSuper) {
+      await writeAudit('denied', 'root_admin_protected', targetIsAdmin, targetIsAdmin);
+      throw new HttpsError(
+        'failed-precondition',
+        'حساب المدير الرئيسي محمي ولا يمكن سحب صلاحيته.'
+      );
+    }
+    if (!targetIsAdmin) {
+      return { ok: true, targetUid: cleanTarget, isAdmin: false, alreadyStandardUser: true };
+    }
+    // Guarantee at least one active Root Admin always remains
+    const rootSnap = await firestore
+      .collection('users')
+      .where('isSuperAdmin', '==', true)
+      .get();
+    const activeRoots = rootSnap.docs.filter((d) => {
+      const dd = d.data() || {};
+      return dd.isAdmin === true && dd.isBlocked !== true && d.id !== cleanTarget;
+    });
+    if (activeRoots.length < 1 && !isSuperAdminActor(actorData, tokenClaims)) {
+      await writeAudit('denied', 'last_root_admin_protected', targetIsAdmin, targetIsAdmin);
+      throw new HttpsError(
+        'failed-precondition',
+        'لا يمكن إزالة آخر مدير رئيسي في النظام.'
+      );
+    }
+
+    await targetRef.set(
+      {
+        isAdmin: false,
+        isSuperAdmin: false,
+        adminRevokedAt: FieldValue.serverTimestamp(),
+        adminRevokedBy: cleanActor,
+        adminUpdatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    if (authAdmin) {
+      try {
+        const userRec = await authAdmin.getUser(cleanTarget);
+        const existingClaims = { ...(userRec.customClaims || {}) };
+        delete existingClaims.admin;
+        delete existingClaims.isAdmin;
+        delete existingClaims.superAdmin;
+        delete existingClaims.isSuperAdmin;
+        await authAdmin.setCustomUserClaims(cleanTarget, existingClaims);
+        await authAdmin.revokeRefreshTokens(cleanTarget);
+      } catch (_) {
+        // User may not exist in Auth in synthetic tests; Firestore role is already revoked
+      }
+    }
+
+    await writeAudit('success', 'admin_revoked', true, false);
+    return { ok: true, targetUid: cleanTarget, isAdmin: false, revoked: true };
+  }
+
+  // action === 'promote'
+  if (targetData.isBlocked === true) {
+    await writeAudit('denied', 'target_blocked', targetIsAdmin, targetIsAdmin);
+    throw new HttpsError('failed-precondition', 'لا يمكن ترقية حساب محظور إلى مدير.');
+  }
+
+  await targetRef.set(
+    {
+      isAdmin: true,
+      adminPromotedBy: cleanActor,
+      adminUpdatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  if (authAdmin) {
+    try {
+      const userRec = await authAdmin.getUser(cleanTarget);
+      const existingClaims = { ...(userRec.customClaims || {}) };
+      existingClaims.isAdmin = true;
+      await authAdmin.setCustomUserClaims(cleanTarget, existingClaims);
+    } catch (_) {}
+  }
+
+  await writeAudit('success', 'admin_promoted', targetIsAdmin, true);
+  return { ok: true, targetUid: cleanTarget, isAdmin: true, promoted: true };
+}
+
+exports.manageAdminRole = onCall(async (request) => {
+  const actorUid = request.auth?.uid || '';
+  const data = request.data || {};
+  return manageAdminRoleCore({
+    actorUid,
+    tokenClaims: request.auth?.token || {},
+    targetUid: data.targetUid,
+    action: data.action,
+    firestore: db,
+    authAdmin: getAuth(),
+  });
+});
+
+exports._manageAdminRoleCore = manageAdminRoleCore;
+exports._isSuperAdminActor = isSuperAdminActor;
 exports._deleteUserAccountCore = deleteUserAccountCore;
 exports._completeFederatedSignInCore = completeFederatedSignInCore;
 exports._normalizePhoneStrict = normalizePhoneStrict;

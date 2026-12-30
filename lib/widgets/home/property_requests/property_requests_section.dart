@@ -80,14 +80,14 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
       _pageController = PageController(
         viewportFraction: viewportFraction,
         initialPage: initialPage,
-        keepPage: true,
+        keepPage: false,
       );
       WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     } else {
       _pageController = PageController(
         viewportFraction: viewportFraction,
         initialPage: initialPage,
-        keepPage: true,
+        keepPage: false,
       );
       _controllerInitialized = true;
     }
@@ -333,6 +333,7 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
                 const SizedBox(height: 14),
                 Center(
                   child: AnimatedSmoothIndicator(
+                    textDirection: TextDirection.rtl,
                     activeIndex: _safeCurrentPage(
                       requests.length,
                     ),
@@ -474,7 +475,13 @@ class _PropertyRequestsSectionState extends State<PropertyRequestsSection> {
     }
 
     if (_currentPage >= count) {
-      return count - 1;
+      _currentPage = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      });
+      return 0;
     }
 
     return _currentPage;

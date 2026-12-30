@@ -32,6 +32,9 @@ class BookingAdminVenuesTab extends StatefulWidget {
 class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
     with AutomaticKeepAliveClientMixin {
   final TextEditingController _searchController = TextEditingController();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _cachedVenuesStream =
+      widget.venuesStream ??
+          FirebaseFirestore.instance.collection('booking_venues').snapshots();
   String _filterMode =
       'all'; // all, published, pending, needs_revision, inactive
   String _searchQuery = '';
@@ -55,8 +58,7 @@ class _BookingAdminVenuesTabState extends State<BookingAdminVenuesTab>
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: widget.venuesStream ??
-          FirebaseFirestore.instance.collection('booking_venues').snapshots(),
+      stream: _cachedVenuesStream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Center(

@@ -326,26 +326,27 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem>
     super.dispose();
   }
 
+  Future<void> _openFullScreen() async {
+    if (_controller?.value.isPlaying ?? false) {
+      await _controller?.pause();
+    }
+    if (!mounted) return;
+    await openPropertyVideoFullScreen(
+      context,
+      videoUrl: widget.videoUrl,
+    );
+    if (mounted) setState(() => _showControls = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        if (_controller != null && _isInitialized) {
-          if (_controller!.value.isPlaying) {
-            if (_showControls) {
-              _togglePlayPause();
-            } else {
-              setState(() {
-                _showControls = true;
-              });
-              _startHideControlsTimer();
-            }
-          } else {
-            _togglePlayPause();
-          }
-        } else if (_hasError) {
+        if (_hasError) {
           _initController();
+        } else {
+          _openFullScreen();
         }
       },
       child: Container(
@@ -439,8 +440,8 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem>
                 ),
               ),
             Positioned(
-              top: 20,
-              left: 20,
+              bottom: 52,
+              left: 16,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -476,25 +477,16 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem>
                   ),
                   const SizedBox(width: 8),
                   Material(
-                    color: Colors.black54,
+                    key: const Key('property_video_fullscreen_btn'),
+                    color: Colors.black.withValues(alpha: 0.72),
                     borderRadius: BorderRadius.circular(20),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(20),
-                      onTap: () async {
-                        if (_controller?.value.isPlaying ?? false) {
-                          await _controller?.pause();
-                        }
-                        if (!mounted) return;
-                        await openPropertyVideoFullScreen(
-                          context,
-                          videoUrl: widget.videoUrl,
-                        );
-                        if (mounted) setState(() => _showControls = true);
-                      },
+                      onTap: _openFullScreen,
                       child: const Padding(
                         padding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
+                          horizontal: 12,
+                          vertical: 7,
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -502,15 +494,15 @@ class _PropertyGalleryVideoItemState extends State<PropertyGalleryVideoItem>
                             Icon(
                               Icons.fullscreen_rounded,
                               color: Colors.white,
-                              size: 16,
+                              size: 18,
                             ),
-                            SizedBox(width: 4),
+                            SizedBox(width: 5),
                             Text(
                               'مشاهدة كاملة',
                               style: TextStyle(
                                 color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
