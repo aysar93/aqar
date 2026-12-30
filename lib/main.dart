@@ -176,15 +176,23 @@ class AqarApp extends StatelessWidget {
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) => GestureDetector(
+      builder: (context, child) => Listener(
         behavior: HitTestBehavior.translucent,
-        onTap: () {
+        onPointerDown: (event) {
           final currentFocus = FocusManager.instance.primaryFocus;
-          if (currentFocus != null && !currentFocus.hasPrimaryFocus) {
-            currentFocus.unfocus();
-          } else if (currentFocus != null) {
-            currentFocus.unfocus();
+          if (currentFocus == null) return;
+          final focusContext = currentFocus.context;
+          if (focusContext != null) {
+            final renderObject = focusContext.findRenderObject();
+            if (renderObject is RenderBox && renderObject.hasSize) {
+              final topLeft = renderObject.localToGlobal(Offset.zero);
+              final rect = topLeft & renderObject.size;
+              if (rect.contains(event.position)) {
+                return;
+              }
+            }
           }
+          currentFocus.unfocus();
         },
         child: Directionality(
           textDirection: TextDirection.rtl,
