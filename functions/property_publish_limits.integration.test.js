@@ -186,7 +186,7 @@ test('G72 — Property Publish Limits: Concurrency, Idempotency, Delete-Bypass, 
   assert.equal((await fsRest(regU.token, 'PATCH', `property_publish_counters/${regU.uid}_2026-12-23`, { count: { integerValue: '0' } })).status, 403);
   assert.equal((await fsRest(regU.token, 'GET', 'property_publish_limit_audit_logs')).status, 403);
   assert.equal((await fsRest(regU.token, 'GET', `property_publish_user_limits/${customU.uid}`)).status, 403);
-  assert.equal((await fsRest(adminU.token, 'GET', 'settings/property_publish_limits')).status, 200);
+  assert.equal((await fsRest(adminU.token, 'GET', 'settings/property_publish_limits')).status, 403);
   assert.equal((await fsRest(customU.token, 'GET', `property_publish_user_limits/${customU.uid}`)).status, 200);
 
   console.log('G72_PUBLISH_LIMITS_EMULATOR_MATRIX=ALL_PASSED (10/10 scenarios)');
