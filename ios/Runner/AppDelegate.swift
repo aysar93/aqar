@@ -21,8 +21,20 @@ import UserNotifications
     if scheme == "aqar" {
       return true
     }
+    let host = url.host?.lowercased() ?? ""
     if scheme == "https",
-       url.host?.lowercased() == "aysar93.github.io",
+       host == "aqarat-alanbar.web.app",
+       (url.path == "/ref" ||
+         url.path.hasPrefix("/ref/") ||
+         url.path.hasPrefix("/referral") ||
+         url.path.hasPrefix("/property/") ||
+         url.path.hasPrefix("/office/") ||
+         url.path.hasPrefix("/project/") ||
+         url.path.hasPrefix("/booking/")) {
+      return true
+    }
+    if scheme == "https",
+       host == "aysar93.github.io",
        (url.path == "/aqar-anbar/ref" ||
          url.path.hasPrefix("/aqar-anbar/ref/") ||
          url.path.hasPrefix("/aqar-pages/")) {

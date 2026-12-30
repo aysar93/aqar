@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0F172A" />
+    <meta name="robots" content="noindex" />
+    <title>الصفحة غير موجودة | عقارات الانبار</title>
+    <script>
+      (function () {
+        var path = window.location.pathname;
+        var extraQuery = window.location.search ? '&' + window.location.search.slice(1) : '';
+        var safeSeg = function (v) { return /^[A-Za-z0-9_-]{1,128}$/.test(v || ''); };
+
+        var venueMatch = path.match(/^\/booking\/venue\/([^\/\?#]+)\/?$/);
+        if (venueMatch && safeSeg(venueMatch[1]) && venueMatch[1] !== 'venue') {
+          window.location.replace('/booking/venue/?id=' + encodeURIComponent(venueMatch[1]) + extraQuery);
+          return;
+        }
+        var bookingMatch = path.match(/^\/booking\/([^\/\?#]+)\/?$/);
+        if (bookingMatch && safeSeg(bookingMatch[1]) && bookingMatch[1] !== 'venue') {
+          window.location.replace('/booking/?id=' + encodeURIComponent(bookingMatch[1]) + extraQuery);
+          return;
+        }
+        var propMatch = path.match(/^\/property\/([^\/\?#]+)\/?$/);
+        if (propMatch && safeSeg(propMatch[1])) {
+          window.location.replace('/property/?id=' + encodeURIComponent(propMatch[1]) + extraQuery);
+          return;
+        }
+        var officeMatch = path.match(/^\/office\/([^\/\?#]+)\/?$/);
+        if (officeMatch && safeSeg(officeMatch[1])) {
+          window.location.replace('/office/?id=' + encodeURIComponent(officeMatch[1]) + extraQuery);
+          return;
+        }
+        var projectMatch = path.match(/^\/project\/([^\/\?#]+)\/?$/);
+        if (projectMatch && safeSeg(projectMatch[1])) {
+          window.location.replace('/project/?id=' + encodeURIComponent(projectMatch[1]) + extraQuery);
+          return;
+        }
+        var refMatch = path.match(/^\/ref\/([^\/\?#]+)\/?$/);
+        if (refMatch && /^[A-Za-z0-9-]{4,24}$/.test(refMatch[1])) {
+          window.location.replace('/ref/?code=' + encodeURIComponent(refMatch[1].toUpperCase()) + extraQuery);
+          return;
+        }
+      })();
+    </script>
+    <link rel="icon" href="/assets/app-icon-192.png" type="image/png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body class="error-page">
+    <main class="error-shell">
+      <a class="brand" href="/" aria-label="عقارات الانبار - الرئيسية">
+        <img class="brand-logo" src="/assets/app-icon.webp" alt="عقارات الانبار" width="48" height="48" />
+        <span class="brand-copy"><strong>عقارات الانبار</strong><small>أول منصة عقارية متكاملة في الانبار</small></span>
+      </a>
+      <div class="error-code" aria-hidden="true">404</div>
+      <h1>الصفحة التي تبحث عنها غير موجودة</h1>
+      <p>يمكن أن يكون الرابط تغيّر أو كُتب بصورة غير صحيحة.</p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="/">العودة إلى الرئيسية</a>
+        <a class="button button-ghost" href="https://play.google.com/store/apps/details?id=com.andalus.aqar" target="_blank" rel="noopener noreferrer">تحميل التطبيق</a>
+      </div>
+    </main>
+  </body>
+</html>
+

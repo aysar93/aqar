@@ -1349,6 +1349,11 @@ class _PropertyDetailsState extends State<PropertyDetails> {
             ? widget.ownerPhone.trim()
             : widget.publisherPhone.trim());
 
+    final shareDocId = (widget.docId ?? '').trim();
+    final shareUrlLine = shareDocId.isNotEmpty
+        ? '\n🔗 تفاصيل العقار:\nhttps://aqarat-alanbar.web.app/property/?id=${Uri.encodeQueryComponent(shareDocId)}\n'
+        : '';
+
     await Share.share('''
 🏡 ${widget.title}
 
@@ -1363,7 +1368,7 @@ class _PropertyDetailsState extends State<PropertyDetails> {
 $phone
 
 ${isOfficeProperty ? '🏢 المكتب: ' : '👤 الناشر: '}$name
-''', sharePositionOrigin: shareOrigin(context));
+$shareUrlLine''', sharePositionOrigin: shareOrigin(context));
   }
 
   void openPropertyCard() {

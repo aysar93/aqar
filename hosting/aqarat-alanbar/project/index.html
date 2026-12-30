@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="robots" content="noindex,nofollow">
+  <title>مشروع سكني | عقارات الانبار</title>
+  <meta name="description" content="استعرض تفاصيل المشروع السكني واحجز موعداً مع مركز المبيعات المعتمد عبر تطبيق عقارات الانبار.">
+  <meta property="og:title" content="مشروع سكني | عقارات الانبار">
+  <meta property="og:description" content="أول منصة عقارية متكاملة في الانبار — افتح المشروع داخل التطبيق للاطلاع على الوحدات وحجز موعد.">
+  <meta property="og:image" content="https://aqarat-alanbar.web.app/assets/app-icon-512.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="apple-itunes-app" content="app-id=6815804115">
+  <link rel="icon" href="/assets/app-icon-192.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css">
+  <style>
+    :root{--aq-navy:#0F172A;--aq-surface:#152033;--aq-gold:#C5A16B;--aq-gold-light:#E5C896;--aq-pearl:#F8FAFC;--aq-muted:#CBD5E1;--aq-line:rgba(197,161,107,.28)}
+    body{background:var(--aq-navy);color:var(--aq-pearl);font-family:'Tajawal','Cairo',system-ui,sans-serif}
+    .detail-page{padding:7.5rem 0 4rem}
+    .detail-card{overflow:hidden;border:1px solid var(--aq-line);border-radius:1.25rem;background:var(--aq-surface);box-shadow:0 24px 60px rgba(0,0,0,.38)}
+    .hero-img{width:100%;height:min(48vw,30rem);object-fit:cover;display:block;background:#0b1220}
+    .content{padding:clamp(1.25rem,4vw,2.5rem)}
+    .kicker{color:var(--aq-gold-light);font-weight:800;margin:0 0 .35rem}
+    h1{margin:.25rem 0 .5rem;font-size:clamp(1.5rem,5vw,2.35rem);color:var(--aq-pearl)}
+    .muted{color:var(--aq-muted);line-height:1.85;white-space:pre-line}
+    .mediation-note{margin:1.25rem 0;padding:.95rem 1.1rem;border-radius:.9rem;background:rgba(197,161,107,.08);border:1px solid var(--aq-line);color:var(--aq-gold-light);font-size:.92rem}
+    .actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.5rem}
+    .actions a{display:inline-flex;align-items:center;justify-content:center;min-height:3.1rem;padding:0 1.4rem;border-radius:.85rem;font-weight:800;text-decoration:none}
+    .btn-gold{background:var(--aq-gold);color:var(--aq-navy);flex:1 1 14rem}
+    .btn-outline{border:1px solid var(--aq-line);color:var(--aq-pearl);flex:1 1 9rem}
+  </style>
+</head>
+<body>
+  <header class="site-header inner-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/assets/app-icon.webp" alt="عقارات الانبار" width="48" height="48">
+        <span class="brand-copy"><strong>عقارات الانبار</strong><small>المشاريع السكنية</small></span>
+      </a>
+      <a class="button button-small header-cta" href="https://play.google.com/store/apps/details?id=com.andalus.aqar" target="_blank" rel="noopener noreferrer">حمّل التطبيق</a>
+    </div>
+  </header>
+  <main class="detail-page"><div class="container" id="app"><div class="detail-card"><div class="content"><p class="muted">جارٍ تحميل تفاصيل المشروع السكني…</p></div></div></div></main>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const root = document.querySelector('#app');
+    const id = (new URLSearchParams(location.search).get('id') || '').trim();
+    const VALID_ID = /^[A-Za-z0-9_-]{1,128}$/;
+    const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.andalus.aqar';
+    const APPSTORE_URL = 'https://apps.apple.com/iq/app/%D8%B9%D9%82%D8%A7%D8%B1%D8%A7%D8%AA-%D8%A7%D9%84%D8%A7%D9%86%D8%A8%D8%A7%D8%B1/id6815804115?l=ar';
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const httpUrl = (s) => typeof s === 'string' && /^https:\/\//i.test(s.trim()) ? s.trim() : '';
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+    const showMissing = () => {
+      root.innerHTML = `<section class="detail-card"><div class="content" style="text-align:center;padding:3rem 1.5rem"><h1>المشروع غير متاح حالياً</h1><p class="muted">قد يكون المشروع غير منشور أو أن الرابط غير صحيح.</p><div class="actions" style="justify-content:center"><a class="btn-gold" href="/">العودة للموقع</a><a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">تحميل التطبيق</a></div></div></section>`;
+    };
+
+    if (!id || !VALID_ID.test(id)) {
+      showMissing();
+    } else {
+      try {
+        const app = initializeApp({ apiKey: 'AIzaSyCrrMFoyg66WCDleskA4PUuia3g7AOZRQQ', authDomain: 'aqar-9f3f9.firebaseapp.com', projectId: 'aqar-9f3f9' });
+        const snap = await getDoc(doc(getFirestore(app), 'rp_projects', id));
+        if (!snap.exists()) { showMissing(); } else {
+          const pr = snap.data();
+          if (pr.status !== 'published' || pr.isVisible !== true) { showMissing(); } else {
+            // SECURITY & MEDIATION RULE:
+            // Never display owner phone, email, UID, or direct owner contact details on the public web.
+            const name = pr.name || 'مشروع سكني في الأنبار';
+            const cover = httpUrl(pr.coverUrl || pr.heroImageUrl || (Array.isArray(pr.images) ? pr.images[0] : '') || '');
+            const loc = [pr.city, pr.area].filter(Boolean).join(' - ') || 'الأنبار';
+            const appHref = isAndroid
+              ? `intent://project/${encodeURIComponent(id)}#Intent;scheme=aqar;package=com.andalus.aqar;S.browser_fallback_url=${encodeURIComponent(PLAY_URL)};end`
+              : APPSTORE_URL;
+            document.title = `${name} | عقارات الانبار`;
+            root.innerHTML = `
+              <article class="detail-card">
+                ${cover ? `<img class="hero-img" src="${esc(cover)}" alt="${esc(name)}" onerror="this.style.display='none'">` : ''}
+                <section class="content">
+                  <div class="kicker">مشروع سكني معتمد</div>
+                  <h1>${esc(name)}</h1>
+                  <p class="muted">📍 ${esc(loc)}</p>
+                  ${pr.description ? `<p class="muted">${esc(pr.description)}</p>` : ''}
+                  <div class="mediation-note">تتم جميع الاستفسارات وحجوزات المواعيد للمشاريع السكنية عبر مركز المبيعات المعتمد داخل تطبيق عقارات الانبار لضمان حماية حقوق جميع الأطراف.</div>
+                  <div class="actions">
+                    <a class="btn-gold" href="${esc(appHref)}">افتح المشروع في التطبيق</a>
+                    <a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">Google Play</a>
+                    <a class="btn-outline" href="${APPSTORE_URL}" target="_blank" rel="noopener noreferrer">App Store</a>
+                  </div>
+                </section>
+              </article>`;
+          }
+        }
+      } catch (_) {
+        showMissing();
+      }
+    }
+  </script>
+</body>
+</html>
+

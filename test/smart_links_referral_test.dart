@@ -261,7 +261,7 @@ void main() {
   });
 
   group('RepresentativeProfile — Official QR & Share URL Generation', () {
-    test('always generates official aqar-anbar/ref URL while preserving short & legacy codes', () {
+    test('always generates official aqarat-alanbar.web.app/ref URL while preserving short & legacy codes', () {
       final shortRep = RepresentativeProfile.fromMap('u1', {
         'uid': 'u1',
         'displayName': 'مندوب 1',
@@ -272,7 +272,7 @@ void main() {
       });
       expect(
         shortRep.effectiveReferralLink,
-        'https://aysar93.github.io/aqar-anbar/ref/?code=R-7K9P2',
+        'https://aqarat-alanbar.web.app/ref/?code=R-7K9P2',
       );
 
       final legacyRep = RepresentativeProfile.fromMap('u2', {
@@ -285,7 +285,7 @@ void main() {
       });
       expect(
         legacyRep.effectiveReferralLink,
-        'https://aysar93.github.io/aqar-anbar/ref/?code=REP-AB12CD',
+        'https://aqarat-alanbar.web.app/ref/?code=REP-AB12CD',
       );
     });
   });
@@ -505,7 +505,7 @@ void main() {
       expect(dualCodeRep.effectiveShortId, 'R-7K9P2');
       expect(
         dualCodeRep.effectiveReferralLink,
-        'https://aysar93.github.io/aqar-anbar/ref/?code=R-7K9P2',
+        'https://aqarat-alanbar.web.app/ref/?code=R-7K9P2',
       );
       expect(
         dualCodeRep.effectiveReferralLink,
@@ -522,7 +522,7 @@ void main() {
       expect(legacyOnlyRep.effectiveShortId, 'REP-AB12CD');
       expect(
         legacyOnlyRep.effectiveReferralLink,
-        'https://aysar93.github.io/aqar-anbar/ref/?code=REP-AB12CD',
+        'https://aqarat-alanbar.web.app/ref/?code=REP-AB12CD',
       );
     });
   });

@@ -77,7 +77,42 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Android App Links: رابط الإحالة الرسمي الجديد لنظام المندوبين فقط -->
+            <!-- Android App Links: الموقع الرسمي الجديد عقارات الانبار -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/property/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/office/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/project/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/booking/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:path="/ref"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/ref/"/>
+                <data
+                    android:scheme="https"
+                    android:host="aqarat-alanbar.web.app"
+                    android:pathPrefix="/referral"/>
+            </intent-filter>
+
+            <!-- Android App Links (توافق خلفي): رابط الإحالة القديم لنظام المندوبين -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>

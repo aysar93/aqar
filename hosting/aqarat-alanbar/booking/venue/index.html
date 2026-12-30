@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="robots" content="index,follow">
+  <title>تفاصيل مكان الحجز | عقارات الانبار</title>
+  <meta name="description" content="احجز شاليهات، مزارع، استراحات، وقاعات مناسبات في الأنبار بكل سهولة وأمان عبر تطبيق عقارات الانبار.">
+  <meta property="og:title" content="تفاصيل مكان الحجز | عقارات الانبار">
+  <meta property="og:description" content="أول منصة عقارية متكاملة في الانبار — احجز الشاليهات والمزارع والقاعات بأمان.">
+  <meta property="og:image" content="https://aqarat-alanbar.web.app/assets/app-icon-512.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="apple-itunes-app" content="app-id=6815804115">
+  <link rel="icon" href="/assets/app-icon-192.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css">
+  <style>
+    :root{--aq-navy:#0F172A;--aq-surface:#152033;--aq-gold:#C5A16B;--aq-gold-light:#E5C896;--aq-pearl:#F8FAFC;--aq-muted:#CBD5E1;--aq-line:rgba(197,161,107,.28)}
+    body{background:var(--aq-navy);color:var(--aq-pearl);font-family:'Tajawal','Cairo',system-ui,sans-serif}
+    .venue-page{padding:7rem 0 4rem}
+    .venue-card{overflow:hidden;border:1px solid var(--aq-line);border-radius:1.25rem;background:var(--aq-surface);box-shadow:0 24px 60px rgba(0,0,0,.38)}
+    .venue-image{width:100%;height:min(50vw,32rem);object-fit:cover;display:block;background:#0b1220}
+    .venue-content{padding:clamp(1.25rem,4vw,2.5rem)}
+    .venue-kicker{color:var(--aq-gold-light);font-weight:800;margin-bottom:.35rem}
+    .venue-title{margin:.25rem 0 .5rem;font-size:clamp(1.6rem,5vw,2.4rem);color:var(--aq-pearl)}
+    .venue-location{color:var(--aq-muted);margin-bottom:1rem}
+    .venue-price-box{margin:1.25rem 0;padding:1.1rem 1.4rem;background:rgba(15,23,42,.7);border:1px solid var(--aq-line);border-radius:1rem;display:flex;flex-wrap:wrap;align-items:baseline;gap:.65rem}
+    .venue-price-amount{color:var(--aq-gold-light);font-size:clamp(1.5rem,4.5vw,2.2rem);font-weight:900}
+    .venue-deposit{color:var(--aq-muted);font-size:.9rem;width:100%;margin-top:.25rem;border-top:1px dashed var(--aq-line);padding-top:.5rem}
+    .venue-facts{display:flex;flex-wrap:wrap;gap:.65rem;margin:1.25rem 0}
+    .venue-facts span{padding:.45rem .85rem;border:1px solid var(--aq-line);border-radius:999px;color:var(--aq-muted);font-size:.9rem}
+    .venue-terms{margin:1.5rem 0;padding:1.1rem 1.4rem;background:rgba(197,161,107,.06);border:1px solid var(--aq-line);border-radius:1rem}
+    .venue-terms h3{margin:0 0 .5rem;color:var(--aq-gold-light)}
+    .venue-terms p{margin:0;white-space:pre-line;color:var(--aq-muted);line-height:1.75}
+    .venue-actions{display:flex;flex-wrap:wrap;gap:.85rem;margin-top:2rem}
+    .venue-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:3.15rem;padding:0 1.4rem;border-radius:.85rem;font-weight:800;text-decoration:none}
+    .btn-gold{background:var(--aq-gold);color:var(--aq-navy);flex:1 1 14rem}
+    .btn-outline{border:1px solid var(--aq-line);color:var(--aq-pearl);flex:1 1 10rem}
+    .venue-error{text-align:center;padding:4rem 1.5rem}
+    .venue-loading{display:grid;place-items:center;min-height:45vh;color:var(--aq-muted)}
+  </style>
+</head>
+<body>
+  <header class="site-header inner-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/assets/app-icon.webp" alt="عقارات الانبار" width="48" height="48">
+        <span class="brand-copy"><strong>عقارات الانبار</strong><small>قسم الحجوزات</small></span>
+      </a>
+      <a class="button button-small header-cta" href="https://play.google.com/store/apps/details?id=com.andalus.aqar" target="_blank" rel="noopener noreferrer">حمّل التطبيق</a>
+    </div>
+  </header>
+  <main class="venue-page"><div class="container" id="app"><div class="venue-loading">جارٍ تحميل تفاصيل المكان…</div></div></main>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const root = document.querySelector('#app');
+    const id = (new URLSearchParams(location.search).get('id') || '').trim();
+    const VALID_ID = /^[A-Za-z0-9_-]{1,128}$/;
+    const PROD_FIREBASE = { apiKey: 'AIzaSyCrrMFoyg66WCDleskA4PUuia3g7AOZRQQ', authDomain: 'aqar-9f3f9.firebaseapp.com', projectId: 'aqar-9f3f9' };
+    const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.andalus.aqar';
+    const APPSTORE_URL = 'https://apps.apple.com/iq/app/%D8%B9%D9%82%D8%A7%D8%B1%D8%A7%D8%AA-%D8%A7%D9%84%D8%A7%D9%86%D8%A8%D8%A7%D8%B1/id6815804115?l=ar';
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const httpUrl = (s) => typeof s === 'string' && /^https:\/\//i.test(s.trim()) ? s.trim() : '';
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+    const fmtPrice = (v) => new Intl.NumberFormat('ar-IQ').format(Number(v || 0));
+    const categoryNames = { chalet: 'شاليه', farm: 'مزرعة', resort: 'منتجع', hall: 'قاعة مناسبات', villa: 'فيلا خاصة', resthouse: 'استراحة', camp: 'مخيم' };
+    const showError = (title, msg) => {
+      root.innerHTML = `<section class="venue-card venue-error"><h1>${esc(title)}</h1><p style="color:var(--aq-muted)">${esc(msg)}</p><div class="venue-actions" style="justify-content:center"><a class="btn-gold" href="/">العودة للرئيسية</a><a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">تحميل التطبيق</a></div></section>`;
+    };
+
+    if (!id || !VALID_ID.test(id)) {
+      showError('معرّف المكان غير صحيح', 'لم يتم تحديد معرّف مكان صالح في الرابط.');
+    } else {
+      try {
+        const snap = await getDoc(doc(getFirestore(initializeApp(PROD_FIREBASE)), 'booking_venues', id));
+        if (!snap.exists()) { showError('المكان غير متاح حالياً', 'قد يكون هذا المكان قيد المراجعة أو تم حذفه.'); } else {
+          const v = snap.data();
+          if (v.active !== true || !['verified', 'approved'].includes(v.verificationStatus)) {
+            showError('المكان غير متاح حالياً', 'قد يكون هذا المكان قيد المراجعة أو غير مفعّل.');
+          } else {
+            const title = v.name || 'مكان للحجز في الأنبار';
+            const cat = categoryNames[v.category] || v.category || 'مكان حجز';
+            const hourly = v.pricingMode === 'hourly';
+            const price = (hourly ? v.hourlyPrice : v.price) || 0;
+            const deposit = v.deposit || 0;
+            const cover = httpUrl(v.coverUrl || (Array.isArray(v.images) ? v.images[0] : '') || v.imageUrl || '');
+            const appHref = isAndroid
+              ? `intent://booking/venue?id=${encodeURIComponent(id)}#Intent;scheme=aqar;package=com.andalus.aqar;S.browser_fallback_url=${encodeURIComponent(PLAY_URL)};end`
+              : APPSTORE_URL;
+            document.title = `${title} | عقارات الانبار`;
+            root.innerHTML = `
+              <article class="venue-card">
+                ${cover ? `<img class="venue-image" src="${esc(cover)}" alt="صورة ${esc(title)}" onerror="this.style.display='none'">` : ''}
+                <section class="venue-content">
+                  <div class="venue-kicker">${esc(cat)} • متاح للحجز</div>
+                  <h1 class="venue-title">${esc(title)}</h1>
+                  <div class="venue-location">📍 ${esc(v.location || 'الأنبار')}</div>
+                  <div class="venue-price-box">
+                    <span>السعر:</span>
+                    <span class="venue-price-amount">${fmtPrice(price)} د.ع</span>
+                    <span>/ ${hourly ? 'الساعة' : v.pricingMode === 'shift' ? 'الفترة' : 'اليوم'}</span>
+                    ${deposit > 0 ? `<div class="venue-deposit">العربون المطلوب لتأكيد الحجز: <strong>${fmtPrice(deposit)} د.ع</strong></div>` : ''}
+                  </div>
+                  <div class="venue-facts">
+                    <span>نوع الحجز: ${esc(cat)}</span>
+                    <span>نظام التسعير: ${hourly ? 'بالساعة' : v.pricingMode === 'shift' ? 'فترات محددة' : 'يومي'}</span>
+                  </div>
+                  ${v.terms ? `<div class="venue-terms"><h3>شروط وسياسة المكان</h3><p>${esc(v.terms)}</p></div>` : ''}
+                  <div class="venue-actions">
+                    <a class="btn-gold" href="${esc(appHref)}">افتح في التطبيق للحجز</a>
+                    <a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">Google Play</a>
+                    <a class="btn-outline" href="${APPSTORE_URL}" target="_blank" rel="noopener noreferrer">App Store</a>
+                  </div>
+                </section>
+              </article>`;
+          }
+        }
+      } catch (_) {
+        showError('تعذر تحميل بيانات المكان', 'حدث خطأ أثناء الاتصال بالخادم. يرجى المحاولة لاحقاً.');
+      }
+    }
+  </script>
+</body>
+</html>
+

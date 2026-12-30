@@ -1,0 +1,21 @@
+# G9 ANDROID RELEASE BUILD REPORT
+
+- **Date**: 2026-12-29
+- **Command**: `flutter build apk --release --flavor production`
+- **Status**: **PASS (Exit code 0)**
+- **Output APK**: `D:\Projects\aqar\build\app\outputs\flutter-apk\app-production-release.apk`
+- **Size**: `135,610,135` bytes (`129.3 MB`)
+- **Package Name**: `com.andalus.aqar`
+- **Version**: `versionName='1.0.9'`, `versionCode='33'`
+- **SDK**: `compileSdkVersion=36`, `targetSdk=36`
+- **Flavor Verified**: `production` only (`bookingsLocalDiagnostic` NOT compiled).
+- **Signing Certificate (apksigner)**:
+  - DN: `CN=aysar, OU=aysar.aliraqe, O=Development, L=Ramadi, ST=Al Anbar, C=IQ`
+  - SHA-256: **`71:50:41:05:EA:3B:22:93:54:E2:A8:FA:94:2C:88:2E:1E:09:08:42:22:9D:07:B0:0B:5B:55:2F:09:09:22:8E`**
+  - Matches fingerprint **#2** in live `https://aqarat-alanbar.web.app/.well-known/assetlinks.json`!
+- **Merged `AndroidManifest.xml` Verified (`aapt dump xmltree`)**:
+  - `android:autoVerify="true"` for `aqarat-alanbar.web.app` (7 entries covering `/property/`, `/office/`, `/project/`, `/booking/`, `/ref`, `/ref/`, `/referral`).
+  - `android:autoVerify="true"` for `aysar93.github.io` (`/aqar-anbar/ref`, `/aqar-anbar/ref/`) preserved.
+  - `android:autoVerify="false"` for `aysar93.github.io` (`/aqar-pages/...`) preserved.
+- **Automated Tests Run**:
+  - `flutter test test/g143_residential_ui_redesign_test.dart test/final_closure_gaps_test.dart test/smart_links_referral_test.dart` → **30/30 PASS (`All tests passed!`)**

@@ -107,7 +107,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   staleFollowUpDays: 7,
   maxLeadsPerHour: 20,
   maxVisitsPerHour: 40,
-  referralBaseUrl: 'https://aysar93.github.io/aqar-anbar/ref/',
+  referralBaseUrl: 'https://aqarat-alanbar.web.app/ref/',
 });
 
 const DEFAULT_AREAS = Object.freeze([

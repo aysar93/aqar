@@ -23,7 +23,7 @@ typedef ReferralAttributionFn = Future<void> Function(
 class ReferralContextService {
   static const _prefsKey = 'aqar_pending_referral_context_v1';
   static const String officialReferralBaseUrl =
-      'https://aysar93.github.io/aqar-anbar/ref/';
+      'https://aqarat-alanbar.web.app/ref/';
 
   /// New short code format (e.g. R-7K9P2 — excludes ambiguous 0, O, 1, I, L)
   static final RegExp shortCodePattern = RegExp(r'^R-[A-HJ-NP-Z2-9]{4,8}$');

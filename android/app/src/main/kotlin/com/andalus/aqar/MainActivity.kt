@@ -68,9 +68,22 @@ class MainActivity : FlutterActivity() {
         if (scheme == "aqar") {
             return uri.toString()
         }
+        val host = uri.host?.lowercase() ?: return null
         val path = uri.path ?: ""
         if (scheme == "https" &&
-            uri.host?.lowercase() == "aysar93.github.io" &&
+            host == "aqarat-alanbar.web.app" &&
+            (path == "/ref" ||
+                path.startsWith("/ref/") ||
+                path.startsWith("/referral") ||
+                path.startsWith("/property/") ||
+                path.startsWith("/office/") ||
+                path.startsWith("/project/") ||
+                path.startsWith("/booking/"))
+        ) {
+            return uri.toString()
+        }
+        if (scheme == "https" &&
+            host == "aysar93.github.io" &&
             (path == "/aqar-anbar/ref" ||
                 path.startsWith("/aqar-anbar/ref/") ||
                 path.startsWith("/aqar-pages/"))

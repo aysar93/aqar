@@ -11,9 +11,39 @@ void main() {
   group('DeepLinkService.parseLink', () {
     test('parses HTTPS and custom scheme links for property, office, booking, and venue', () {
       final p1 = DeepLinkService.parseLink(
-          'https://aysar93.github.io/aqar-pages/property/?id=prop_Abc123');
+          'https://aqarat-alanbar.web.app/property/?id=prop_Abc123');
       expect(p1?.type, DeepLinkType.property);
       expect(p1?.id, 'prop_Abc123');
+
+      final pLegacy = DeepLinkService.parseLink(
+          'https://aysar93.github.io/aqar-pages/property/?id=prop_Abc123');
+      expect(pLegacy?.type, DeepLinkType.property);
+      expect(pLegacy?.id, 'prop_Abc123');
+
+      final pr1 = DeepLinkService.parseLink(
+          'https://aqarat-alanbar.web.app/project/?id=proj_101');
+      expect(pr1?.type, DeepLinkType.residentialProject);
+      expect(pr1?.id, 'proj_101');
+
+      final oNew = DeepLinkService.parseLink(
+          'https://aqarat-alanbar.web.app/office/?id=off_45');
+      expect(oNew?.type, DeepLinkType.office);
+      expect(oNew?.id, 'off_45');
+
+      final bNew = DeepLinkService.parseLink(
+          'https://aqarat-alanbar.web.app/booking/?id=bk_2026');
+      expect(bNew?.type, DeepLinkType.booking);
+      expect(bNew?.id, 'bk_2026');
+
+      final vNew = DeepLinkService.parseLink(
+          'https://aqarat-alanbar.web.app/booking/venue/?id=vn_88');
+      expect(vNew?.type, DeepLinkType.venue);
+      expect(vNew?.id, 'vn_88');
+
+      final rNew = DeepLinkService.parseLink(
+          'https://aqarat-alanbar.web.app/ref/?code=R-7K9P2');
+      expect(rNew?.type, DeepLinkType.referral);
+      expect(rNew?.id, 'R-7K9P2');
 
       final p2 = DeepLinkService.parseLink('aqar://property/prop_99');
       expect(p2?.type, DeepLinkType.property);
@@ -148,7 +178,7 @@ void main() {
       expect(wrongBooking.isSecureCheckIn, isFalse);
       expect(
         wrongBooking.payload,
-        'https://aysar93.github.io/aqar-pages/booking/?id=bk_77',
+        'https://aqarat-alanbar.web.app/booking/?id=bk_77',
       );
       expect(wrongBooking.payload.contains('aqar-anbar.iq'), isFalse);
 
@@ -156,7 +186,7 @@ void main() {
       expect(archival.isSecureCheckIn, isFalse);
       expect(
         archival.payload,
-        'https://aysar93.github.io/aqar-pages/booking/?id=bk_88',
+        'https://aqarat-alanbar.web.app/booking/?id=bk_88',
       );
     });
   });

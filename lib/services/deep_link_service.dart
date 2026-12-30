@@ -46,13 +46,15 @@ class DeepLinkTarget {
 /// خدمة معالجة Deep Links وApp Links وUniversal Links
 ///
 /// الروابط المدعومة:
-/// - https://aysar93.github.io/aqar-anbar/ref/?code=<CODE> (الرابط الرسمي الجديد للمندوبين)
-/// - https://aysar93.github.io/aqar-pages/ref/?code=<CODE> (توافق خلفي)
-/// - aqar://ref/<CODE> أو aqar://ref?code=<CODE>
-/// - https://aysar93.github.io/aqar-pages/property/?id=<docId>  أو aqar://property/<docId>
-/// - https://aysar93.github.io/aqar-pages/office/?id=<docId>    أو aqar://office/<docId>
-/// - https://aysar93.github.io/aqar-pages/booking/?id=<docId>   أو aqar://booking/<docId>
-/// - https://aysar93.github.io/aqar-pages/booking/venue/?id=<docId> أو aqar://venue/<docId>
+/// - https://aqarat-alanbar.web.app/ref/?code=<CODE> (الموقع الرسمي الجديد)
+/// - https://aqarat-alanbar.web.app/property/?id=<docId>
+/// - https://aqarat-alanbar.web.app/office/?id=<docId>
+/// - https://aqarat-alanbar.web.app/project/?id=<docId>
+/// - https://aqarat-alanbar.web.app/booking/?id=<docId>
+/// - https://aqarat-alanbar.web.app/booking/venue/?id=<docId>
+/// - https://aysar93.github.io/aqar-anbar/ref/?code=<CODE> (توافق خلفي)
+/// - https://aysar93.github.io/aqar-pages/... (توافق خلفي)
+/// - aqar://ref/<CODE> أو aqar://property/<docId> أو aqar://office/<docId> أو aqar://project/<docId> أو aqar://booking/<docId> أو aqar://venue/<docId>
 class DeepLinkService {
   DeepLinkService._();
 
@@ -105,6 +107,12 @@ class DeepLinkService {
         uri.pathSegments.where((s) => s.trim().isNotEmpty).toList();
     if (scheme == 'aqar' && (host == 'ref' || host == 'referral')) {
       return true;
+    }
+    if (scheme == 'https' && host == 'aqarat-alanbar.web.app') {
+      if (segments.isNotEmpty &&
+          (segments[0] == 'ref' || segments[0] == 'referral')) {
+        return true;
+      }
     }
     if (scheme == 'https' && host == 'aysar93.github.io') {
       if (segments.length >= 2 &&
@@ -182,12 +190,17 @@ class DeepLinkService {
       }
     }
 
-    // HTTPS Universal / App Links strictly on https://aysar93.github.io
-    if (scheme == 'https' && host == 'aysar93.github.io') {
+    // HTTPS Universal / App Links on the official host https://aqarat-alanbar.web.app
+    // and legacy host https://aysar93.github.io (backward compatibility)
+    if (scheme == 'https' &&
+        (host == 'aqarat-alanbar.web.app' || host == 'aysar93.github.io')) {
       if (segments.isEmpty) return null;
 
-      // Official Smart Link path: https://aysar93.github.io/aqar-anbar/ref/?code=R-7K9P2
-      if (segments.first == 'aqar-anbar') {
+      List<String> rest;
+      if (host == 'aqarat-alanbar.web.app') {
+        rest = segments;
+      } else if (segments.first == 'aqar-anbar') {
+        // Legacy Smart Link path: https://aysar93.github.io/aqar-anbar/ref/?code=R-7K9P2
         if (segments.length < 2 || segments[1] != 'ref') return null;
         final code = cleanReferralCode(uri.queryParameters['code']) ??
             cleanReferralCode(uri.queryParameters['id']) ??
@@ -195,11 +208,11 @@ class DeepLinkService {
         return code == null
             ? null
             : DeepLinkTarget(type: DeepLinkType.referral, id: code);
+      } else {
+        // Legacy GitHub Pages paths: https://aysar93.github.io/aqar-pages/...
+        if (segments.first != 'aqar-pages') return null;
+        rest = segments.sublist(1);
       }
-
-      // Legacy GitHub Pages paths: https://aysar93.github.io/aqar-pages/...
-      if (segments.first != 'aqar-pages') return null;
-      final rest = segments.sublist(1);
       if (rest.isEmpty) return null;
 
       if (rest[0] == 'property') {

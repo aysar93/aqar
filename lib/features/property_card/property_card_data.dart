@@ -91,7 +91,7 @@ class PropertyCardData {
 
   /// رابط صفحة العقار على الويب
   String get publicUrl =>
-      'https://aysar93.github.io/aqar-pages/property/?id=${Uri.encodeComponent(id)}';
+      'https://aqarat-alanbar.web.app/property/?id=${Uri.encodeComponent(id)}';
 
   /// الأنواع التي لا تستخدم غرف النوم والحمامات وغرف المعيشة والكراج
   static const _landTypes = {'أرض', 'land', 'ارض'};

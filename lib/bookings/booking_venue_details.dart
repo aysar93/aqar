@@ -568,7 +568,7 @@ class BookingVenueDetailsState extends State<BookingVenueDetails> {
                       backgroundColor: bookingNavy.withValues(alpha: .72),
                       foregroundColor: Colors.white),
                   onPressed: () => Share.share(
-                        '${v['name']}\n${v['location'] ?? ''}',
+                        '${v['name']}\n${v['location'] ?? ''}\n\nاحجز الآن عبر عقارات الانبار:\nhttps://aqarat-alanbar.web.app/booking/venue/?id=${Uri.encodeQueryComponent(effectiveVenueId)}',
                         sharePositionOrigin: shareOrigin(shareCtx),
                       ),
                   icon: const Icon(Icons.ios_share_outlined)))),

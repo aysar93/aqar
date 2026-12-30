@@ -59,6 +59,7 @@ const EVENT_DEDUP_WINDOWS_MS = Object.freeze({
 });
 
 const ALLOWED_WEB_ORIGINS = new Set([
+  "https://aqarat-alanbar.web.app",
   "https://aqar-9f3f9.web.app",
   "https://aqar-9f3f9.firebaseapp.com",
   "https://aysar93.github.io",

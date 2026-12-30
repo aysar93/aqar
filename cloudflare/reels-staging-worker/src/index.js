@@ -34,6 +34,7 @@ const PENDING_UPLOAD_TTL_MS = 15 * 60 * 1000;
 const CLEANUP_ORPHANS_BATCH_LIMIT = 20;
 
 const ALLOWED_WEB_ORIGINS = new Set([
+  "https://aqarat-alanbar.web.app",
   "https://aysar93.github.io",
   "https://aqar-bookings-test-20261009.web.app",
   "https://aqar-bookings-test-20261009.firebaseapp.com",

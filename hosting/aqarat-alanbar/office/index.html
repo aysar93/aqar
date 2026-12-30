@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="robots" content="noindex,nofollow">
+  <title>ملف المكتب العقاري | عقارات الانبار</title>
+  <meta name="description" content="تصفح المكتب العقاري وعروضه الموثّقة داخل تطبيق عقارات الانبار — أول منصة عقارية متكاملة في الانبار.">
+  <meta property="og:title" content="مكتب عقاري | عقارات الانبار">
+  <meta property="og:description" content="أول منصة عقارية متكاملة في الانبار — افتح صفحة المكتب داخل التطبيق لاستعراض جميع العقارات.">
+  <meta property="og:image" content="https://aqarat-alanbar.web.app/assets/app-icon-512.png">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="apple-itunes-app" content="app-id=6815804115">
+  <link rel="icon" href="/assets/app-icon-192.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/styles.css">
+  <style>
+    :root{--aq-navy:#0F172A;--aq-surface:#152033;--aq-gold:#C5A16B;--aq-gold-light:#E5C896;--aq-pearl:#F8FAFC;--aq-muted:#CBD5E1;--aq-line:rgba(197,161,107,.28)}
+    body{background:var(--aq-navy);color:var(--aq-pearl);font-family:'Tajawal','Cairo',system-ui,sans-serif}
+    .detail-page{padding:7.5rem 0 4rem}
+    .detail-card{max-width:46rem;margin:0 auto;overflow:hidden;border:1px solid var(--aq-line);border-radius:1.25rem;background:var(--aq-surface);box-shadow:0 24px 60px rgba(0,0,0,.38);padding:clamp(1.5rem,4vw,2.5rem);text-align:center}
+    .office-logo{width:96px;height:96px;border-radius:20px;object-fit:cover;border:2px solid var(--aq-line);margin:0 auto 1rem;display:block;background:#0b1220}
+    .kicker{color:var(--aq-gold-light);font-weight:800;font-size:.9rem}
+    h1{margin:.35rem 0;font-size:clamp(1.5rem,5vw,2.2rem);color:var(--aq-pearl)}
+    .muted{color:var(--aq-muted);line-height:1.8}
+    .actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.75rem;justify-content:center}
+    .actions a{display:inline-flex;align-items:center;justify-content:center;min-height:3.1rem;padding:0 1.4rem;border-radius:.85rem;font-weight:800;text-decoration:none}
+    .btn-gold{background:var(--aq-gold);color:var(--aq-navy);flex:1 1 13rem}
+    .btn-outline{border:1px solid var(--aq-line);color:var(--aq-pearl);flex:1 1 9rem}
+  </style>
+</head>
+<body>
+  <header class="site-header inner-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">
+        <img class="brand-logo" src="/assets/app-icon.webp" alt="عقارات الانبار" width="48" height="48">
+        <span class="brand-copy"><strong>عقارات الانبار</strong><small>أول منصة عقارية متكاملة في الانبار</small></span>
+      </a>
+      <a class="button button-small header-cta" href="https://play.google.com/store/apps/details?id=com.andalus.aqar" target="_blank" rel="noopener noreferrer">حمّل التطبيق</a>
+    </div>
+  </header>
+  <main class="detail-page"><div class="container" id="app"><div class="detail-card"><p class="muted">جارٍ تحميل بيانات المكتب العقاري…</p></div></div></main>
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+    const root = document.querySelector('#app');
+    const id = (new URLSearchParams(location.search).get('id') || '').trim();
+    const VALID_ID = /^[A-Za-z0-9_-]{1,128}$/;
+    const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.andalus.aqar';
+    const APPSTORE_URL = 'https://apps.apple.com/iq/app/%D8%B9%D9%82%D8%A7%D8%B1%D8%A7%D8%AA-%D8%A7%D9%84%D8%A7%D9%86%D8%A8%D8%A7%D8%B1/id6815804115?l=ar';
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const httpUrl = (s) => typeof s === 'string' && /^https:\/\//i.test(s.trim()) ? s.trim() : '';
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+    const showMissing = () => {
+      root.innerHTML = `<section class="detail-card"><h1>المكتب غير متاح حالياً</h1><p class="muted">قد يكون المكتب غير نشط أو أن الرابط غير صحيح.</p><div class="actions"><a class="btn-gold" href="/">العودة للموقع</a><a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">تحميل التطبيق</a></div></section>`;
+    };
+
+    if (!id || !VALID_ID.test(id)) {
+      showMissing();
+    } else {
+      try {
+        const app = initializeApp({ apiKey: 'AIzaSyCrrMFoyg66WCDleskA4PUuia3g7AOZRQQ', authDomain: 'aqar-9f3f9.firebaseapp.com', projectId: 'aqar-9f3f9' });
+        const snap = await getDoc(doc(getFirestore(app), 'offices', id));
+        if (!snap.exists()) { showMissing(); } else {
+          const o = snap.data();
+          if (o.status !== 'active') { showMissing(); } else {
+            const name = o.name || o.officeName || 'مكتب عقاري';
+            const logo = httpUrl(o.logoUrl || o.imageUrl || '');
+            const loc = o.address || [o.city, o.area || o.district].filter(Boolean).join(' - ') || 'الأنبار';
+            const appHref = isAndroid
+              ? `intent://office/${encodeURIComponent(id)}#Intent;scheme=aqar;package=com.andalus.aqar;S.browser_fallback_url=${encodeURIComponent(PLAY_URL)};end`
+              : APPSTORE_URL;
+            document.title = `${name} | عقارات الانبار`;
+            root.innerHTML = `
+              <article class="detail-card">
+                ${logo ? `<img class="office-logo" src="${esc(logo)}" alt="${esc(name)}" onerror="this.style.display='none'">` : `<img class="office-logo" src="/assets/app-icon-192.png" alt="عقارات الانبار">`}
+                <div class="kicker">مكتب عقاري معتمد</div>
+                <h1>${esc(name)}</h1>
+                <p class="muted">📍 ${esc(loc)}</p>
+                ${o.description ? `<p class="muted">${esc(o.description)}</p>` : ''}
+                <div class="actions">
+                  <a class="btn-gold" href="${esc(appHref)}">افتح المكتب في التطبيق</a>
+                  <a class="btn-outline" href="${PLAY_URL}" target="_blank" rel="noopener noreferrer">Google Play</a>
+                  <a class="btn-outline" href="${APPSTORE_URL}" target="_blank" rel="noopener noreferrer">App Store</a>
+                </div>
+              </article>`;
+          }
+        }
+      } catch (_) {
+        showMissing();
+      }
+    }
+  </script>
+</body>
+</html>
+

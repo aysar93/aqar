@@ -44,7 +44,7 @@ class BookingReceiptService {
     }
     return BookingReceiptQrInfo(
       payload:
-          'https://aysar93.github.io/aqar-pages/booking/?id=${Uri.encodeQueryComponent(bookingId)}',
+          'https://aqarat-alanbar.web.app/booking/?id=${Uri.encodeQueryComponent(bookingId)}',
       isSecureCheckIn: false,
     );
   }

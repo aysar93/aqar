@@ -400,10 +400,13 @@ class _OfficeProfileScreenState extends State<OfficeProfileScreen>
 
     final location = _locationText(office);
 
+    final officeId = widget.officeId.trim();
     final text = [
       'مكتب $name',
       if (location.isNotEmpty) 'الموقع: $location',
       'يمكنك مشاهدة صفحة المكتب داخل تطبيق عقارات الانبار',
+      if (officeId.isNotEmpty)
+        'https://aqarat-alanbar.web.app/office/?id=${Uri.encodeQueryComponent(officeId)}',
     ].join('\n');
 
     try {

@@ -348,18 +348,18 @@ class RepresentativeProfile {
   String get effectiveShortId =>
       shortId.isNotEmpty ? shortId : representativeCode;
 
-  /// Canonical official referral link using the new GitHub User Site URL:
-  /// `https://aysar93.github.io/aqar-anbar/ref/?code=<CODE>`
+  /// Canonical official referral link using the official website URL:
+  /// `https://aqarat-alanbar.web.app/ref/?code=<CODE>`
   /// Preserves both new `R-XXXXX` and legacy `REP-XXXXXX` codes without
   /// modifying representative IDs or stored codes.
   String get effectiveReferralLink {
     final code = effectiveShortId.trim().toUpperCase();
     if (code.isNotEmpty) {
-      return 'https://aysar93.github.io/aqar-anbar/ref/?code=${Uri.encodeQueryComponent(code)}';
+      return 'https://aqarat-alanbar.web.app/ref/?code=${Uri.encodeQueryComponent(code)}';
     }
     return referralLink.isNotEmpty
         ? referralLink
-        : 'https://aysar93.github.io/aqar-anbar/ref/';
+        : 'https://aqarat-alanbar.web.app/ref/';
   }
 
   double get conversionRate =>

@@ -10,6 +10,7 @@
 	</array>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>applinks:aqarat-alanbar.web.app</string>
 		<string>applinks:aysar93.github.io</string>
 	</array>
 </dict>

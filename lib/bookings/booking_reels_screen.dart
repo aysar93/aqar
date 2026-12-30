@@ -945,7 +945,7 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
   void _shareReel() {
     if (_canShowBookButton) {
       final shareUrl =
-          'https://aysar93.github.io/aqar-pages/booking/venue/?id=${widget.reel.venueId}';
+          'https://aqarat-alanbar.web.app/booking/venue/?id=${widget.reel.venueId}';
       Share.share(
         'شاهد هذا المكان المميز في عقارات الأنبار:\n${widget.reel.displayTitle}${widget.reel.location.isNotEmpty ? ' — ${widget.reel.location}' : ''}${widget.reel.price > 0 ? '\nالسعر: ${widget.reel.price} د.ع' : ''}\n\nاحجز الآن عبر الرابط:\n$shareUrl',
         subject: widget.reel.displayTitle,
@@ -956,7 +956,7 @@ class _BookingReelCardState extends State<BookingReelCard> with WidgetsBindingOb
           ? '\n${widget.reel.description}'
           : '';
       Share.share(
-        '${widget.reel.displayTitle}$desc\n\nعقارات الأنبار:\nhttps://aysar93.github.io/aqar-pages/',
+        '${widget.reel.displayTitle}$desc\n\nعقارات الانبار:\nhttps://aqarat-alanbar.web.app/',
         subject: widget.reel.displayTitle,
         sharePositionOrigin: shareOrigin(context),
       );

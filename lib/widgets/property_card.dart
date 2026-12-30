@@ -356,31 +356,33 @@ class _PropertyCardState extends State<PropertyCard> {
                                     ),
                                   ],
                                 ),
-                                _goldDivider(),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.location_on_outlined,
-                                      color: Color(0xffC5A16B),
-                                      size: 13,
-                                    ),
-                                    const SizedBox(width: 3),
-                                    Expanded(
-                                      child: Text(
-                                        widget.location,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: isDark
-                                              ? Colors.white.withValues(alpha: .58)
-                                              : const Color(0xFF64748B),
-                                          fontSize: 9.5,
+                                if (widget.location.trim().isNotEmpty) ...[
+                                  _goldDivider(),
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.location_on_outlined,
+                                        color: Color(0xffC5A16B),
+                                        size: 13,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Expanded(
+                                        child: Text(
+                                          widget.location,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isDark
+                                                ? Colors.white.withValues(alpha: .58)
+                                                : const Color(0xFF64748B),
+                                            fontSize: 9.5,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                ],
                                 _goldDivider(),
                                 Row(
                                   children: [
